@@ -13,22 +13,22 @@
             {
                 "type": "IsMP",
                 "args": ["?robot"],
-                "active_timesteps": [0, 18]
+                "active_timesteps": [0, 38]
             },
             {
                 "type": "PointingAtTargetDotProd",
                 "args": ["?robot", "?target"],
-                "active_timesteps": [1, 5]
+                "active_timesteps": [1, 20]
             },
             {
                 "type": "RobotAtSoftTarget",
                 "args": ["?robot", "?softtarget"],
-                "active_timesteps": [19, 19]
+                "active_timesteps": [39, 39]
             },
             {
                 "type": "CompletedMovement",
                 "args": ["?robot"],
-                "active_timesteps": [19, 19]
+                "active_timesteps": [39, 39]
             }
         ]
     },
@@ -50,19 +50,19 @@
             {
                 "type": "IsStationary",
                 "args": ["?robot"],
-                "active_timesteps": [0, 18]
+                "active_timesteps": [0, 38]
             },
             {
                 "type": "~CompletedMovement",
                 "args": ["?robot"],
-                "active_timesteps": [19, 19]
+                "active_timesteps": [39, 39]
             },
             {
                 "forall": ["?w", "Obstacle"],
                 "pred": {
                     "type": "BAvoidObs",
                     "args": ["?robot", "?w"],
-                    "active_timesteps": [19, 18]
+                    "active_timesteps": [39, 38]
                 }
             }
         ],
@@ -180,35 +180,30 @@
             {
                 "type": "IsMP",
                 "args": ["?robot"],
-                "active_timesteps": [0, 18]
+                "active_timesteps": [0, 38]
             },
             {
                 "forall": ["?w", "Obstacle"],
                 "pred": {
                     "type": "BAvoidObs",
                     "args": ["?robot", "?w"],
-                    "active_timesteps": [1, 19]
+                    "active_timesteps": [1, 39]
                 }
             },
             {
                 "type": "RobotInWalls",
                 "args": ["?robot"],
-                "active_timesteps": [0, 19]
+                "active_timesteps": [0, 39]
             },
             {
                 "type": "RobotAtTarget",
                 "args": ["?robot", "?target"],
-                "active_timesteps": [19, 19]
-            },
-            {
-                "type": "PointingAtTargetDotProd",
-                "args": ["?robot", "?target"],
-                "active_timesteps": [1, 10]
+                "active_timesteps": [39, 39]
             },
             {
                 "type": "CompletedMovement",
                 "args": ["?robot"],
-                "active_timesteps": [19, 19]
+                "active_timesteps": [39, 39]
             }
         ]
     }

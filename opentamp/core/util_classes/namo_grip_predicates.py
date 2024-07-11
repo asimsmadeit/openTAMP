@@ -4476,7 +4476,8 @@ class MLAvoidObs(ExprPredicate):
         super(MLAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
 
     def f(self, x):
-        norm = np.sum(np.power(x[:2] - x[2:], 2))
+        diff_vec = x[:2] - x[2:]
+        norm = np.sum(diff_vec * diff_vec)
         # return np.array([diff, -diff])
         return -norm
 
@@ -4501,23 +4502,25 @@ class BAvoidObs(ExprPredicate):
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 1.0
+        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 2.0
         # val = np.zeros((1, 1))
         e = LEqEpsExpr(col_expr, val, conf=0.95)
         super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
 
     def f(self, x):
-        norm = np.sum(np.power(x - self.rt.belief.samples[:,:,-1].detach().numpy().T, 2), axis=0).reshape(-1, 1)
+        diff_vec = x - self.rt.belief.samples[:,:,-1].detach().numpy().T
+        norm = np.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
         # return np.array([diff, -diff])
-        return -norm
+        # if not np.isnan(x).any():
+        #     breakpoint()
+        return np.maximum(-norm, -2.0)
 
     def grad_f(self, x):
         diff = x.T - self.rt.belief.samples[:,:,-1].detach().numpy()
         grad = 2 * diff
         eval_x = self.f(x)
-        # grad = np.where(eval_x > -1.1, grad, np.zeros(grad.shape)) ## only zero constrains out when 
-        # return np.array([grad[0], -grad[0]])
-        return -grad
+        grad = np.where(eval_x > -2.0, grad, np.zeros(grad.shape)) ## only zero constrains out when 
+        return -grad / self.rt.belief.samples.shape[0]
 
 
 class RobotWithinFinishofTarg(ExprPredicate):

@@ -177,6 +177,7 @@ class MotionServer(Server):
 
             ## get a true belief state, to plan against in the problem (if not given by a rollout)
             if not node.belief_true:
+                self.agent.gym_env.reset_to_state(node.x0)
                 node.belief_true = self.agent.gym_env.sample_belief_true()
                 print('Node Belief True: ', node.belief_true)
 
@@ -230,6 +231,13 @@ class MotionServer(Server):
         
         ## if provided, construct initalization path for optimizer
         init_traj = []
+        
+        # with open('sample_trajectory.pkl','rb') as f:
+        #     init_traj = pickle.load(f)
+
+        # plan.state_inds = self.agent.state_inds
+
+
         if len(node.path):
             init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
             for s in node.path:
@@ -239,7 +247,7 @@ class MotionServer(Server):
 
         refine_success = self.agent.ll_solver._backtrack_solve(plan,
                                                       anum=plan.start,
-                                                      n_resamples=5,
+                                                      n_resamples=2,
                                                       init_traj=init_traj,
                                                       st=cur_t, 
                                                       conditioned_obs=node.conditioned_obs)
@@ -481,6 +489,7 @@ class MotionServer(Server):
         step = 0
         while not self.stopped:
             node = self.pop_queue(self.in_queue)
+
             if node is None:
                 time.sleep(0.01)
                 if self.debug or self.plan_only:

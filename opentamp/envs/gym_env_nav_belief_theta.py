@@ -12,7 +12,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
 OBS_DIM = 21
-NUM_OBSTACLES = 3
+NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
     def __init__(self, deterministic=False):

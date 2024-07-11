@@ -22,14 +22,14 @@ BASE_MOVE_COEFF = 1.0
 TRAJOPT_COEFF = 5e1
 TRANSFER_COEFF = 1e-1
 FIXED_COEFF = 1e3
-INIT_TRAJ_COEFF = 1e0 # 1e-2
+INIT_TRAJ_COEFF = 1e2 # 1e-2
 RS_COEFF = 1e2  # 1e2
 COL_COEFF = 0
 SAMPLE_SIZE = 5
 BASE_SAMPLE_SIZE = 5
 OSQP_EPS_ABS = 1e-06
 OSQP_EPS_REL = 1e-09
-OSQP_MAX_ITER = int(3e04)
+OSQP_MAX_ITER = int(1e05)
 OSQP_SIGMA = 1e-5
 INIT_TRUST_REGION_SIZE = 1e-2
 INIT_PENALTY_COEFF = 1
@@ -438,19 +438,21 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
 
         # produce a GIF of optimization failure upon task refinement failure
         # if not success:
-        #     from PIL import Image
-        #     images_proc = [Image.open(frame) for frame in frames]
-        #     images_proc[0].save('callback.gif', save_all=True, append_images=images_proc[1:], duration=500, loop=0)
-            
-        #     max_vio = 0.0
-        #     max_cnt = None
-        #     for bound_expr in self._prob._nonlin_cnt_exprs:
-        #         cnt_vio = self._prob._compute_cnt_violation(bound_expr)
-        #         cnt_max_vio = np.amax(cnt_vio)
-        #         max_vio = np.maximum(max_vio, cnt_max_vio)
-        #         max_cnt = bound_expr
-            
-        #     breakpoint()
+        #     if frames:
+        #         from PIL import Image
+        #         images_proc = [Image.open(frame) for frame in frames]
+        #         # breakpoint()
+        #         images_proc[0].save('callback.gif', save_all=True, append_images=images_proc[1:], duration=500, loop=0)
+                
+        #         max_vio = 0.0
+        #         max_cnt = None
+        #         for bound_expr in self._prob._nonlin_cnt_exprs:
+        #             cnt_vio = self._prob._compute_cnt_violation(bound_expr)
+        #             cnt_max_vio = np.amax(cnt_vio)
+        #             max_vio = np.maximum(max_vio, cnt_max_vio)
+        #             max_cnt = bound_expr
+                
+        #         breakpoint()
 
         return success
 
@@ -641,7 +643,6 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
             buf = BytesIO()
             plt.savefig(buf, format='png')
             plt.clf() 
-            
             frames.append(buf)
 
         ## initializes the callback to local scope
@@ -1376,46 +1377,47 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         transfer_objs = []
         if norm == "min-vel":
             for p_name, attr_name in plan.state_inds:
-                param = plan.params[p_name]
-                if param.is_symbol():
-                    continue
+                if p_name == 'pr2' and attr_name == 'pose':  ## TESTING -- TO SEE IF OTHER STATE ATTRS MESSING UP
+                    param = plan.params[p_name]
+                    if param.is_symbol():
+                        continue
 
-                attr_type = param.get_attr_type(attr_name)
-                param_ll = self._param_to_ll[param]
-                K = attr_type.dim
-                T = min(len(mean), param_ll._horizon)
+                    attr_type = param.get_attr_type(attr_name)
+                    param_ll = self._param_to_ll[param]
+                    K = attr_type.dim
+                    T = min(len(mean), param_ll._horizon)
 
-                if len(mean) >= param_ll.active_ts[1]:
-                    attr_val = mean[param_ll.active_ts[0] : param_ll.active_ts[1] + 1][
-                        :, plan.state_inds[p_name, attr_name]
-                    ]
-                else:
-                    attr_val = mean[-T:][:, plan.state_inds[p_name, attr_name]]
+                    if len(mean) >= param_ll.active_ts[1]:
+                        attr_val = mean[param_ll.active_ts[0] : param_ll.active_ts[1] + 1][
+                            :, plan.state_inds[p_name, attr_name]
+                        ]
+                    else:
+                        attr_val = mean[-T:][:, plan.state_inds[p_name, attr_name]]
 
-                attr_val = -attr_val.T
+                    attr_val = attr_val.T
 
-                T = attr_val.shape[1]
+                    T = attr_val.shape[1]
 
-                if DEBUG:
-                    assert (K, T) == attr_val.shape
-                KT = K * T
-                v = -1 * np.ones((KT - K, 1))
-                d = np.vstack((np.ones((KT - K, 1)), np.zeros((K, 1))))
-                P = np.diag(v[:, 0], K) + np.diag(d[:, 0])
-                Q = np.dot(np.transpose(P), P) if not param.is_symbol() else np.eye(KT)
-                cur_val = attr_val.reshape((KT, 1), order="F")
-                A = -2 * cur_val.T.dot(Q)
-                b = cur_val.T.dot(Q.dot(cur_val))
-                transfer_coeff = coeff / float(plan.horizon)
+                    if DEBUG:
+                        assert (K, T) == attr_val.shape
+                    KT = K * T
+                    v = -1 * np.ones((KT - K, 1))
+                    d = np.vstack((np.ones((KT - K, 1)), np.zeros((K, 1))))
+                    P = np.diag(v[:, 0], K) + np.diag(d[:, 0])
+                    Q = np.dot(np.transpose(P), P) if not param.is_symbol() else np.eye(KT)
+                    cur_val = attr_val.reshape((KT, 1), order="F")
+                    A = -2 * cur_val.T.dot(Q)
+                    b = cur_val.T.dot(Q.dot(cur_val))
+                    transfer_coeff = coeff / float(plan.horizon)
 
-                quad_expr = QuadExpr(
-                    2 * transfer_coeff * Q, transfer_coeff * A, transfer_coeff * b
-                )
-                ll_attr_val = getattr(param_ll, attr_name)[:, :T]
-                param_ll_var_names = ll_attr_val.reshape((KT, 1), order="F")
-                sco_var = self.create_variable(param_ll_var_names, cur_val)
-                bexpr = BoundExpr(quad_expr, sco_var)
-                transfer_objs.append(bexpr)
+                    quad_expr = QuadExpr(
+                        2 * transfer_coeff * Q, transfer_coeff * A, transfer_coeff * b
+                    )
+                    ll_attr_val = getattr(param_ll, attr_name)[:, :T]
+                    param_ll_var_names = ll_attr_val.reshape((KT, 1), order="F")
+                    sco_var = self.create_variable(param_ll_var_names, cur_val)
+                    bexpr = BoundExpr(quad_expr, sco_var)
+                    transfer_objs.append(bexpr)
 
         return transfer_objs
 

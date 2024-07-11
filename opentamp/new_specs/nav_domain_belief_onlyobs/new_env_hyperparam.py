@@ -154,7 +154,7 @@ def skolem_populate_fcn(plan):
             is_collide = False
             for samp_idx in range(plan.params['obs1'].belief.samples.shape[0]):
                 dist = np.linalg.norm(plan.params['obs1'].belief.samples[samp_idx,:,belief_ts] - plan.params['pr2'].pose[:, i])
-                if dist < 2.0 and -1.5 < plan.params['pr2'].pose[1, i] < 1.5:
+                if dist < 4.0 and -1.5 < plan.params['pr2'].pose[1, i] < 1.5:
                     is_collide = True
                     break
             if is_collide:
