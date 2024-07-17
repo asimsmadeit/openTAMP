@@ -21,6 +21,7 @@ class GymEnvNavTheta(GymEnvNav):
         self.curr_state = np.array([0.0]*(7+2*NUM_OBSTACLES))
         self.curr_obs = np.array([0.0]*OBS_DIM)
         self.obs_dist, self.target_dist = self.assemble_dist()
+        self.curr_angle = 0.0
         self.belief_true = {}
         self.constraint_viol = False
 
@@ -206,9 +207,9 @@ class GymEnvNavTheta(GymEnvNav):
 
     def reset(self):
         self.curr_state = np.array([0.0]*(7+2*NUM_OBSTACLES))
+        self.curr_angle = 0.0
         self.curr_obs = self.compute_observation()
         self.constraint_viol = False
-        self.curr_angle = 0.0
         return self.curr_obs
 
     def render(self, mode='rgb_array'):
