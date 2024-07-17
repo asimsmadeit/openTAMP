@@ -54,17 +54,7 @@ class GymEnvNavTheta(GymEnvNav):
         # dist = distros.Normal(torch.tensor([0.0, 0.0]), 1.0)
         return obs_dist, target_dist
 
-
-    def step(self, action):
-        # make single step in direction of target
-        # self.curr_state[:2] += action[:2]  # move by action
-        reg_val = action[:2] / ACTION_SCALE
-        self.curr_angle += reg_val[1]
-        xy_vals = np.array([reg_val[0] * np.cos(self.curr_angle), reg_val[0] * np.sin(self.curr_angle)])
-        self.curr_state[:2] += xy_vals
-        self.curr_state[2] += action[2] # increment angle gradually
-        goal_rel_pos = (self.curr_state[3:5] - self.curr_state[:2]) * 1  ## return relative position
-        
+    def compute_observation(self):
         obstacle_rel_distances = []
         obstacle_mod_angles = []
         curr_idx = 7
@@ -148,6 +138,20 @@ class GymEnvNavTheta(GymEnvNav):
             if min_dist:
                 obstacle_lidar[i] = min_dist
 
+        return np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_angle % (2*np.pi), (self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
+
+
+    def step(self, action):
+        # make single step in direction of target
+        # self.curr_state[:2] += action[:2]  # move by action
+        reg_val = action[:2] / ACTION_SCALE
+        self.curr_angle += reg_val[1]
+        xy_vals = np.array([reg_val[0] * np.cos(self.curr_angle), reg_val[0] * np.sin(self.curr_angle)])
+        self.curr_state[:2] += xy_vals
+        self.curr_state[2] += action[2] # increment angle gradually
+        
+        self.curr_obs = self.compute_observation()
+
         # for i in range(len(thresholds)-1):
         #     if thresholds[i] < modulo_rel_targ_angle < thresholds[i+1]:
         #         target_lidar[i] = target_rel_distance
@@ -169,8 +173,6 @@ class GymEnvNavTheta(GymEnvNav):
         #     obstacle_lidar[6] = obstacle_rel_distance
         # if 3/8 * np.pi < modulo_rel_obs_angle < 1/2 * np.pi:
         #     obstacle_lidar[7] = obstacle_rel_distance
-
-        self.curr_obs = np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_angle % (2*np.pi), (self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
         # if too close to object, indicate that the current trajectory violated a safety constraint
         if obstacle_rel_distance <= 1.5:
@@ -204,7 +206,7 @@ class GymEnvNavTheta(GymEnvNav):
 
     def reset(self):
         self.curr_state = np.array([0.0]*(7+2*NUM_OBSTACLES))
-        self.curr_obs = np.array([0.0]*OBS_DIM)
+        self.curr_obs = self.compute_observation()
         self.constraint_viol = False
         self.curr_angle = 0.0
         return self.curr_obs
@@ -276,7 +278,7 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         # self.curr_state[5:7] = state[5:7]
         self.curr_state = state
         self.curr_angle = 0.0
-        self.curr_obs = np.array([0.0]*OBS_DIM)
+        self.curr_obs = self.compute_observation()
         self.constraint_viol = False
         return self.curr_obs
 
@@ -394,7 +396,7 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         self.curr_angle = self.compute_angle(self.curr_state[3:5])
 
         ## initalize to center
-        return np.concatenate([np.array([0.0, 0.0]), np.array([obstacle_angle]), goal_pos, np.array([8.0,0.])] + obs_arr)
+        return np.concatenate([np.array([0.0, 0.0]), np.array([0.0]), goal_pos, np.array([8.0,0.])] + obs_arr)
 
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):
