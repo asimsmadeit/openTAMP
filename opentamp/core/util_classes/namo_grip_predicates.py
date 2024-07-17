@@ -6,7 +6,7 @@ from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.core.util_classes.torch_funcs import GaussianBump, ThetaDir
 from opentamp.errors_exceptions import PredicateException
 
-from sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
+from opentamp.sco_py.sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
 from opentamp.core.util_classes.prob_expr import LEqEpsExpr
 
 from collections import OrderedDict
@@ -24,7 +24,7 @@ This file implements the predicates for the 2D NAMO domain.
 
 dsafe = 1e-3
 # dmove = 1.1e0 # 5e-1
-dmove = 1  # 5e-1
+dmove = 1e0  # 5e-1
 contact_dist = 2e-1  # dsafe
 gripdist = 0.61  # 75
 
@@ -4470,7 +4470,7 @@ class MLAvoidObs(ExprPredicate):
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((1, 1)) * 2
+        val = -np.ones((1, 1)) * 4
         # val = np.zeros((1, 1))
         e = LEqExpr(col_expr, val)
         super(MLAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
@@ -4502,10 +4502,10 @@ class BAvoidObs(ExprPredicate):
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 2.0
+        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 4.0
         # val = np.zeros((1, 1))
         e = LEqEpsExpr(col_expr, val, conf=0.95)
-        super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
+        super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=1)
 
     def f(self, x):
         diff_vec = x - self.rt.belief.samples[:,:,-1].detach().numpy().T
@@ -4513,13 +4513,13 @@ class BAvoidObs(ExprPredicate):
         # return np.array([diff, -diff])
         # if not np.isnan(x).any():
         #     breakpoint()
-        return np.maximum(-norm, -2.0)
+        return np.maximum(-norm, -4.0)
 
     def grad_f(self, x):
         diff = x.T - self.rt.belief.samples[:,:,-1].detach().numpy()
         grad = 2 * diff
         eval_x = self.f(x)
-        grad = np.where(eval_x > -2.0, grad, np.zeros(grad.shape)) ## only zero constrains out when 
+        grad = np.where(eval_x > -4.0, grad, np.zeros(grad.shape)) ## only zero constrains out when 
         return -grad / self.rt.belief.samples.shape[0]
 
 

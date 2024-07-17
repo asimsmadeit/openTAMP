@@ -3,10 +3,10 @@ import random
 
 import numpy as np
 
-from sco_py.expr import AffExpr, BoundExpr, QuadExpr
-from sco_py.sco_osqp.prob import Prob
-from sco_py.sco_osqp.solver import Solver
-from sco_py.sco_osqp.variable import Variable
+from opentamp.sco_py.sco_py.expr import AffExpr, BoundExpr, QuadExpr
+from opentamp.sco_py.sco_py.sco_osqp.prob import Prob
+from opentamp.sco_py.sco_py.sco_osqp.solver import Solver
+from opentamp.sco_py.sco_py.sco_osqp.variable import Variable
 
 from opentamp.core.internal_repr.parameter import Object
 from opentamp.core.util_classes.matrix import Vector
@@ -29,7 +29,7 @@ SAMPLE_SIZE = 5
 BASE_SAMPLE_SIZE = 5
 OSQP_EPS_ABS = 1e-06
 OSQP_EPS_REL = 1e-09
-OSQP_MAX_ITER = int(1e05)
+OSQP_MAX_ITER = int(1e04)
 OSQP_SIGMA = 1e-5
 INIT_TRUST_REGION_SIZE = 1e-2
 INIT_PENALTY_COEFF = 1

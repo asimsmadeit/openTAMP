@@ -2,7 +2,7 @@
     "types": ["Robot", "Target", "SoftTarget",  "Obstacle"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d","Vector3d"],
-        "opentamp.core.util_classes.beliefs": ["MixedIsotropic2DGaussianPrior"]
+        "opentamp.core.util_classes.beliefs": ["UniformPrior"]
     },
     "predicates_import_path": "opentamp.core.util_classes.namo_grip_predicates",
     "type_attrs": {
@@ -14,7 +14,7 @@
         },
         "Obstacle": {
             "value": "Vector2d",
-            "belief": "MixedIsotropic2DGaussianPrior"
+            "belief": "UniformPrior"
         },
         "Robot": {
             "pose": "Vector2d",

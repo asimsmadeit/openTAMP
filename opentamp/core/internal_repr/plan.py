@@ -46,7 +46,7 @@ class Plan(object):
         self.sampling_trace = []
         self.hl_preds = []
         self.start = 0
-        self.num_belief_samples = 200
+        self.num_belief_samples = 400
         self.num_warmup_steps = 50
         self.mc_lock = None
         if determine_free:
@@ -458,7 +458,6 @@ class Plan(object):
     # wrapper for particle filter called in 
     def particle_filter(self, active_ts, provided_goal=None, past_obs={}):
         obs = self.observation_model.forward_model(copy.deepcopy(self.params), active_ts, provided_state=provided_goal)
-        breakpoint()
         particles = self.observation_model.filter_samples(copy.deepcopy(self.params), active_ts, obs) ## TODO method that generates list of likely particles
         return particles, obs
 

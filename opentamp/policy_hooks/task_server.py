@@ -53,6 +53,15 @@ class TaskServer(Server):
                 return ## don't overwhelm the motion servers, MCMC updates are slow
             else:
                 node = self.spawn_problem()
+
+        # with open('sample_trajectory.pkl','rb') as f:
+        #     init_traj = pickle.load(f)
+
+        # node = self.spawn_problem(x0=init_traj[0,:])  # spawn a planning instance
+        # # node.path = paths[i]
+        # node.belief_true = {}
+        # node.observation_model = self._hyperparams['observation_model']()
+
             
             ## instatiate new observation model class for new problem
             if 'observation_model' in self._hyperparams.keys():

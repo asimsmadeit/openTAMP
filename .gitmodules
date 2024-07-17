@@ -9,3 +9,6 @@
 	path = opentamp/drake_gym_sim
 	url = https://github.com/rachelma80000/drake_gym_sim.git
 	branch = version4
+[submodule "opentamp/sco_py"]
+	path = opentamp/sco_py
+	url = https://github.com/Algorithmic-Alignment-Lab/sco_py.git

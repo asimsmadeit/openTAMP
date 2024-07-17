@@ -219,7 +219,7 @@ class TorchNet(nn.Module):
         self.fc_input_dim = functools.reduce(operator.mul, shape)
 
     def _build_recur_layers(self):
-        hist_len = 20 ## TODO FEED IN DATA FROM HYPERPARAMS
+        hist_len = 40 ## TODO FEED IN DATA FROM HYPERPARAMS
         overall_recur_dim = len(self.recur_idx)
         self.num_recur_features = int(overall_recur_dim / hist_len)
         recur_hidden_size = self.config.get('recur_dim_hidden', 128)

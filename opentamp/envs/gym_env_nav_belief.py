@@ -22,7 +22,7 @@ class GymEnvNav(Env):
     def assemble_dist(self):
         weights = torch.tensor([0.6,0.4])
         locs = torch.tensor([[6., 0.],
-                             [6., 5.]])
+                             [6., 10.]])
         scales = torch.tensor([1., 1.])
         cat_dist = distros.Categorical(probs=weights)
         stack_eye = torch.tile(torch.eye(2).unsqueeze(dim=0), dims=(2, 1, 1))
@@ -243,8 +243,8 @@ class GymEnvNav(Env):
 
     ## get random sample to initialize uncertain problem
     def sample_belief_true(self):
-        return {'obs1': self.obs_dist.sample(),
-                'target1': self.target_dist.sample()}
+        return {'obs1': torch.from_numpy(self.curr_state[7:9]),
+                'target1': torch.from_numpy(self.curr_state[3:5])}
         # return {'obs1': torch.tensor([0.0, 0.0])}
         # rand = random.random() * 8
         # if rand < 1.0:
@@ -272,8 +272,6 @@ class GymEnvNav(Env):
 
 class GymEnvNavWrapper(GymEnvNav):
     def reset_to_state(self, state):
-        # self.curr_state[:3] = state[:3]
-        # self.curr_state[5:7] = state[5:7]
         self.curr_state = state
         self.curr_obs = np.array([0.0]*6)
         self.constraint_viol = False

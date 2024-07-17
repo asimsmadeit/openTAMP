@@ -325,8 +325,10 @@ class ParticleFilterObstacleObservationModel(ObservationModel):
     def __init__(self):
         # uninitialized parameters
         self.approx_params = {'weights'+str(os.getpid()): None, 'locs'+str(os.getpid()): None, 'scales'+str(os.getpid()): None}
-        self.active_planned_observations = {'obs1': torch.empty((2,)).detach()}
         self.obs_dist = 6.0
+        self.num_obstacles = 1
+        self.active_planned_observations = {'obs'+str(i+1): torch.empty((2,)).detach() for i in range(self.num_obstacles)}
+
     
     def is_in_ray(self, a_pose, target):
         ray_width = np.pi / 4  ## has 45-degree field of view on either side
@@ -341,80 +343,86 @@ class ParticleFilterObstacleObservationModel(ObservationModel):
 
     def get_unnorm_obs_log_likelihood(self, params, prefix_obs, fail_ts):
         log_likelihood = torch.zeros((params['obs1'].belief.samples.shape[0], ))
+        for i in range(self.num_obstacles):
+            obs_id = 'obs'+str(i+1)
+            for idx in range(params[obs_id].belief.samples.shape[0]):
+                ## initialize log_likelihood to prior probability
 
-        for idx in range(params['obs1'].belief.samples.shape[0]):
-            ## initialize log_likelihood to prior probability
+                log_likelihood[idx] = params[obs_id].belief.dist.log_prob(params[obs_id].belief.samples[idx, :, fail_ts]).sum().item()
 
-            log_likelihood[idx] = params['obs1'].belief.dist.log_prob(params['obs1'].belief.samples[idx, :, fail_ts]).sum().item()
-
-            ## add in terms for the forward model
-            for obs_active_ts in prefix_obs:
-                obs_vec = params['obs1'].belief.samples[idx,:,fail_ts]
-                mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
-                rel_vec = mod_obs_vec - params['pr2'].pose[:,obs_active_ts[1]-1]
-                if self.is_in_ray(params['pr2'].theta[0,obs_active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
-                    ## sample around the true belief, with extremely low variation / error
-                    log_likelihood[idx] += dist.MultivariateNormal(params['obs1'].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts]['obs1'])
-                else:
-                    ## sample from prior dist -- have no additional knowledge, don't read it
-                    log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts]['obs1'])
+                ## add in terms for the forward model
+                for obs_active_ts in prefix_obs:
+                    obs_vec = params[obs_id].belief.samples[idx,:,fail_ts]
+                    mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
+                    rel_vec = mod_obs_vec - params['pr2'].pose[:,obs_active_ts[1]-1]
+                    if self.is_in_ray(params['pr2'].theta[0,obs_active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
+                        ## sample around the true belief, with extremely low variation / error
+                        log_likelihood[idx] += dist.MultivariateNormal(params[obs_id].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts][obs_id])
+                    else:
+                        ## sample from prior dist -- have no additional knowledge, don't read it
+                        log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
         return log_likelihood
 
-    def forward_model(self, params, active_ts, provided_state=None, past_obs={}):                
+    def forward_model(self, params, active_ts, provided_state=None, past_obs={}):       
+        max_obs_dict = {}
         if provided_state:
-            ## overrides the current belief sample with a true state
-            b_global_samp = np.sign(provided_state['obs1'].to(DEVICE)) * (np.abs(provided_state['obs1'].to(DEVICE)))
+            for i in range(self.num_obstacles):
+                obs_id = 'obs'+str(i+1)        
+                ## overrides the current belief sample with a true state
+                b_global_samp = np.sign(provided_state[obs_id].to(DEVICE)) * (np.abs(provided_state[obs_id].to(DEVICE)))
 
-            samps = {}
-
-            mod_obs = torch.sign(b_global_samp.detach().to('cpu')) * (torch.abs(b_global_samp.detach().to('cpu')))
-            rel_vec = mod_obs  - params['pr2'].pose[:,active_ts[1]-1]
-            if self.is_in_ray(params['pr2'].theta[0,active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
-                ## sample around the true belief, with extremely low variation / error
-                samps['obs1'] = pyro.sample('obs1.'+str(active_ts[0]), dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
-            else:
-                ## sample from prior dist -- have no additional knowledge, don't read it
-                samps['obs1'] = pyro.sample('obs1.'+str(active_ts[0]), dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
-
-            # return tensors on CPU for compatib
-            for samp in samps:
-                samps[samp].to('cpu')
-
-            return samps
-        else:
-            ## give most-likely observation on current particle set
-            obstacle_particles = params['obs1'].belief.samples[:,:,-1]
-
-            observations = {}
-
-            for idx in range(obstacle_particles.shape[0]):
-                ## obtain sample observation for this particle
-                rel_vec = obstacle_particles[idx, :]  - params['pr2'].pose[:,active_ts[1]-1]
+                mod_obs = torch.sign(b_global_samp.detach().to('cpu')) * (torch.abs(b_global_samp.detach().to('cpu')))
+                rel_vec = mod_obs  - params['pr2'].pose[:,active_ts[1]-1]
                 if self.is_in_ray(params['pr2'].theta[0,active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
-                    tmp_observation = pyro.sample('obs1.'+str(active_ts[0]), dist.MultivariateNormal(torch.tensor(obstacle_particles[idx, :]).float(), 0.01 * torch.eye(2).to(DEVICE)))
-                else: 
-                    tmp_observation = pyro.sample('obs1.'+str(active_ts[0]), dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
+                    ## sample around the true belief, with extremely low variation / error
+                    max_obs_dict[obs_id] = pyro.sample(obs_id+'.'+str(active_ts[0]), dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
+                else:
+                    ## sample from prior dist -- have no additional knowledge, don't read it
+                    max_obs_dict[obs_id] = pyro.sample(obs_id+'.'+str(active_ts[0]), dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
 
-                # enter observation into dict
-                is_present = False
-                for proposal_observation in observations.keys():
-                    if torch.linalg.vector_norm(proposal_observation - tmp_observation) < 0.1:
-                        observations[proposal_observation] += 1
-                        is_present = True
-                        break
+                # return tensors on CPU for compatib
+                for samp in max_obs_dict:
+                    max_obs_dict[samp].to('cpu')
+            return max_obs_dict
+        
+        else:
+            for i in range(self.num_obstacles): 
+                obs_id = 'obs'+str(i+1)        
+                ## give most-likely observation on current particle set
+                obstacle_particles = params[obs_id].belief.samples[:,:,-1]
 
-                if not is_present:
-                    observations[tmp_observation] = 1
+                observations = {}
 
-            max_count = None
-            max_obs = None    
-            for obs in observations:
-                if max_count is None or max_count < observations[obs]:
-                    max_count = observations[obs]
-                    max_obs = obs
-            
-            return {'obs1': max_obs}
+                for idx in range(obstacle_particles.shape[0]):
+                    ## obtain sample observation for this particle
+                    rel_vec = obstacle_particles[idx, :]  - params['pr2'].pose[:,active_ts[1]-1]
+                    if self.is_in_ray(params['pr2'].theta[0,active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
+                        tmp_observation = pyro.sample(obs_id+'.'+str(active_ts[0]), dist.MultivariateNormal(torch.tensor(obstacle_particles[idx, :]).float(), 0.01 * torch.eye(2).to(DEVICE)))
+                    else: 
+                        tmp_observation = pyro.sample(obs_id+'.'+str(active_ts[0]), dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2).to(DEVICE)))
+
+                    # enter observation into dict
+                    is_present = False
+                    for proposal_observation in observations.keys():
+                        if torch.linalg.vector_norm(proposal_observation - tmp_observation) < 0.1:
+                            observations[proposal_observation] += 1
+                            is_present = True
+                            break
+
+                    if not is_present:
+                        observations[tmp_observation] = 1
+
+                max_count = None
+                max_obs = None    
+                for obs in observations:
+                    if max_count is None or max_count < observations[obs]:
+                        max_count = observations[obs]
+                        max_obs = obs
+
+                max_obs_dict[obs_id] = max_obs
+        
+            return max_obs_dict
 
         ## sample through strict prefix of current obs
         # for obs_active_ts in past_obs:
@@ -431,30 +439,33 @@ class ParticleFilterObstacleObservationModel(ObservationModel):
         
     
     def filter_samples(self, params, active_ts, curr_obs):
-        ## TODO: generate an list of the current obstacle particles
-        obstacle_particles = params['obs1'].belief.samples[:,:,-1]
+        particles = {}
+        for i in range(self.num_obstacles):
+            obs_id = 'obs'+str(i+1)
+            obstacle_particles = params[obs_id].belief.samples[:,:,-1]
 
-        rejuv_dist = torch.distributions.multivariate_normal.MultivariateNormal(torch.tensor([0.0, 0.0]), covariance_matrix= 0.001* torch.eye(2))
-        rejuv_samples = torch.tensor([obstacle_particles[i,:].detach().numpy() + rejuv_dist.sample_n(obstacle_particles.shape[0])[i,:].detach().numpy() for i in range(obstacle_particles.shape[0])])
+            # rejuv_dist = torch.distributions.multivariate_normal.MultivariateNormal(torch.tensor([0.0, 0.0]), covariance_matrix= 0.001* torch.eye(2))
+            # rejuv_samples = torch.tensor([obstacle_particles[i,:].detach().numpy() + rejuv_dist.sample_n(obstacle_particles.shape[0])[i,:].detach().numpy() for i in range(obstacle_particles.shape[0])])
+            rejuv_samples = torch.tensor([obstacle_particles[i,:].detach().numpy() for i in range(obstacle_particles.shape[0])])
 
-        probs = torch.zeros((rejuv_samples.shape[0], ))
+            probs = torch.zeros((rejuv_samples.shape[0], ))
 
-        ## TODO: create an array of conditional probabilities p(o|s)
-        for idx in range(rejuv_samples.shape[0]):
-            rel_vec = rejuv_samples[idx, :]  - params['pr2'].pose[:,active_ts[1]-1]
-            if self.is_in_ray(params['pr2'].theta[0,active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
-                probs[idx] = torch.exp(dist.MultivariateNormal(rejuv_samples[idx, :].float(), 0.01 * torch.eye(2)).log_prob(curr_obs['obs1']))
-            else: 
-                probs[idx] = torch.exp(dist.MultivariateNormal(torch.zeros((2,)), 0.01 * torch.eye(2)).log_prob(curr_obs['obs1']))
-        
-        try:
-            select_idx = torch.multinomial(probs, num_samples=rejuv_samples.shape[0], replacement=True)
+            ## TODO: create an array of conditional probabilities p(o|s)
+            for idx in range(rejuv_samples.shape[0]):
+                rel_vec = rejuv_samples[idx, :]  - params['pr2'].pose[:,active_ts[1]-1]
+                if self.is_in_ray(params['pr2'].theta[0,active_ts[1]-1], rel_vec) and np.linalg.norm(rel_vec) <= self.obs_dist:
+                    probs[idx] = torch.exp(dist.MultivariateNormal(rejuv_samples[idx, :].float(), 0.01 * torch.eye(2)).log_prob(curr_obs[obs_id]))
+                else: 
+                    probs[idx] = torch.exp(dist.MultivariateNormal(torch.zeros((2,)), 0.01 * torch.eye(2)).log_prob(curr_obs[obs_id]))
+            
+            try:
+                select_idx = torch.multinomial(probs, num_samples=rejuv_samples.shape[0], replacement=True)
 
-            particles = {}
-            particles['belief_obs1'] = rejuv_samples[select_idx, :]
-        except:
-            ## if, e.g., the probs array is numerically challenged, then simply don't alter the particles upon this observation
-            particles = obstacle_particles
+                particles['belief_'+obs_id] = rejuv_samples[select_idx, :]
+            except:
+                print('WARN -- particle filtering encountered numerical error')
+                ## if, e.g., the probs array is numerically challenged, then simply don't alter the particles upon this observation
+                particles['belief_'+obs_id] = obstacle_particles
 
         return particles
 

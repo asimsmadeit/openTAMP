@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 21
+OBS_DIM = 14
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -62,7 +62,7 @@ class GymEnvNavTheta(GymEnvNav):
         self.curr_angle += reg_val[1]
         xy_vals = np.array([reg_val[0] * np.cos(self.curr_angle), reg_val[0] * np.sin(self.curr_angle)])
         self.curr_state[:2] += xy_vals
-        self.curr_state[2] = action[2] # set angle explicitly
+        self.curr_state[2] += action[2] # increment angle gradually
         goal_rel_pos = (self.curr_state[3:5] - self.curr_state[:2]) * 1  ## return relative position
         
         obstacle_rel_distances = []
@@ -73,7 +73,7 @@ class GymEnvNavTheta(GymEnvNav):
             obstacle_rel_pose = self.curr_state[curr_idx:curr_idx+2] - self.curr_state[:2]
             obstacle_rel_distance = np.linalg.norm(obstacle_rel_pose, ord=2)
             obstacle_angle = self.compute_angle(obstacle_rel_pose)
-            obstacle_rel_angle = obstacle_angle - self.curr_angle
+            obstacle_rel_angle = obstacle_angle - self.curr_state[2] ## relative angle calculated with respect to CAMERA ANGLE
             obstacle_mod_angle = obstacle_rel_angle % (2*np.pi)
             obstacle_rel_distances.append(obstacle_rel_distance)
             obstacle_mod_angles.append(obstacle_mod_angle)
@@ -129,17 +129,21 @@ class GymEnvNavTheta(GymEnvNav):
         
         modulo_rel_targ_angle = rel_target_angle % (2 * np.pi)
 
-        obstacle_lidar = np.ones((16,)) * 20
+        obstacle_lidar = np.ones((8,)) * 20
 
-        target_lidar = np.ones((16,)) * 20
+        target_lidar = np.ones((8,)) * 20
 
-        thresholds = np.arange(0, 17/8 * np.pi, 1/8 * np.pi)
+        thresholds = np.arange(-np.pi / 4, 5/16 * np.pi, 1/16 * np.pi)
 
         for i in range(len(thresholds)-1):
             min_dist = None
             for j in range(len(obstacle_rel_distances)):
-                if thresholds[i] < obstacle_mod_angles[j] < thresholds[i+1]:
-                    if not min_dist or obstacle_rel_distances[j] < min_dist:
+                upper_thresh = thresholds[i+1] % (2*np.pi)
+                ## covers corner case of interval directly to the left of the camera angle
+                if np.linalg.norm(upper_thresh) < 0.01:
+                    upper_thresh = 2 * np.pi
+                if thresholds[i] % (2*np.pi) < obstacle_mod_angles[j] < upper_thresh:
+                    if (not min_dist or obstacle_rel_distances[j] < min_dist) and obstacle_rel_distances[j] < 6.0:
                         min_dist = obstacle_rel_distances[j]
             if min_dist:
                 obstacle_lidar[i] = min_dist
@@ -166,7 +170,7 @@ class GymEnvNavTheta(GymEnvNav):
         # if 3/8 * np.pi < modulo_rel_obs_angle < 1/2 * np.pi:
         #     obstacle_lidar[7] = obstacle_rel_distance
 
-        self.curr_obs = np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar])
+        self.curr_obs = np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_state[2] - self.curr_angle])])
 
         # if too close to object, indicate that the current trajectory violated a safety constraint
         if obstacle_rel_distance <= 1.5:
@@ -193,6 +197,11 @@ class GymEnvNavTheta(GymEnvNav):
 
         return self.curr_obs, 1.0, False, {}
     
+    def sample_belief_true(self):
+        belief_true =  {'obs'+str(i+1): torch.from_numpy(self.curr_state[7 + 2*i:9+2*i]) for i in range(NUM_OBSTACLES)}
+        belief_true.update({'target1': torch.from_numpy(self.curr_state[3:5])})
+        return belief_true
+
     def reset(self):
         self.curr_state = np.array([0.0]*(7+2*NUM_OBSTACLES))
         self.curr_obs = np.array([0.0]*OBS_DIM)
@@ -237,7 +246,7 @@ class GymEnvNavTheta(GymEnvNav):
         curr_idx = 7
 
         for _ in range(NUM_OBSTACLES):
-            color_arr = np.where(is_close_to_obj_vectorized(self.curr_state[curr_idx:curr_idx+2], x_coords, y_coords, r=1.0),
+            color_arr = np.where(is_close_to_obj_vectorized(self.curr_state[curr_idx:curr_idx+2], x_coords, y_coords, r=1.5),
                                         orange, 
                                         color_arr)
 
@@ -266,7 +275,7 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         # self.curr_state[:3] = state[:3]
         # self.curr_state[5:7] = state[5:7]
         self.curr_state = state
-        self.curr_angle = self.compute_angle(self.curr_state[3:5])
+        self.curr_angle = 0.0
         self.curr_obs = np.array([0.0]*OBS_DIM)
         self.constraint_viol = False
         return self.curr_obs
@@ -276,11 +285,6 @@ class GymEnvNavWrapper(GymEnvNavTheta):
             'pr2': ['pose', 'theta'],
             'target1': ['value'],
             'softtarget1': ['value'],
-            # 'obs1': ['value'],
-            # 'obs2': ['value'],
-            # 'obs3': ['value'],
-            # 'obs4': ['value'],
-            # 'obs5': ['value']
         }
         state_vector_include.update({'obs'+str(i): ['value'] for i in range(1, NUM_OBSTACLES+1)})
         
@@ -398,7 +402,7 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         goal_rel_pose = self.curr_state[3:5] - self.curr_state[:2]
         # if pointing directly at the object
 
-        if np.linalg.norm(goal_rel_pose) <= 1.0:
+        if np.linalg.norm(goal_rel_pose) <= 2.0:
             return 0.0
         else:
             return 1.0

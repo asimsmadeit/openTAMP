@@ -6,11 +6,11 @@ import numpy as np
 from opentamp.core.util_classes import common_predicates
 from opentamp.core.util_classes.matrix import Vector, Vector2d
 
-from sco_py.expr import AffExpr, BoundExpr, EqExpr, QuadExpr
-from sco_py.sco_osqp.osqp_utils import OSQPLinearConstraint, OSQPVar
-from sco_py.sco_osqp.prob import Prob
-from sco_py.sco_osqp.solver import Solver
-from sco_py.sco_osqp.variable import Variable
+from opentamp.sco_py.sco_py.expr import AffExpr, BoundExpr, EqExpr, QuadExpr
+from opentamp.sco_py.sco_py.sco_osqp.osqp_utils import OSQPLinearConstraint, OSQPVar
+from opentamp.sco_py.sco_py.sco_osqp.prob import Prob
+from opentamp.sco_py.sco_py.sco_osqp.solver import Solver
+from opentamp.sco_py.sco_py.sco_osqp.variable import Variable
 
 MAX_PRIORITY = 5
 WIDTH = 7

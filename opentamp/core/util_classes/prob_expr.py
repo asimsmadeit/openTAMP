@@ -1,4 +1,4 @@
-from sco_py.expr import LEqExpr, DEFAULT_TOL
+from opentamp.sco_py.sco_py.expr import LEqExpr, DEFAULT_TOL
 import numpy as np
 
 class LEqEpsExpr(LEqExpr):

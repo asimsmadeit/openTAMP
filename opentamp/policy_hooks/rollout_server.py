@@ -221,7 +221,7 @@ class RolloutServer(Server):
             self.agent.reset_to_state(x0)
             samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
             self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 20), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=45)
+            val, path = self.test_run(None, [], self.config.get('horizon', 60), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=60)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -435,7 +435,7 @@ class RolloutServer(Server):
                         node.observation_model = self._hyperparams['observation_model']()
                         self.push_queue(node, self.task_queue)
 
-
+                self.last_hl_test = time.time()
                 # if failure:
                 #     node = self.spawn_problem(x0=x0)  # spawn a planning instance
                 #     node.path = path
@@ -475,10 +475,10 @@ class RolloutServer(Server):
             # if len(cont_samples):
             #     self.update_cont_network(cont_samples)
 
-            # self.write_log()
+            self.write_log()
 
-            # if self.debug or self.plan_only:
-            #     break # stop iteration after one loop
+            if self.debug or self.plan_only:
+                break # stop iteration after one loop
 
 
     def send_rollout(self, node):

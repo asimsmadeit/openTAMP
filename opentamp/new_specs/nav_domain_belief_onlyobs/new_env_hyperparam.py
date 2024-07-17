@@ -17,7 +17,7 @@ import opentamp.new_specs.nav_domain_belief.gym_prob as prob
 from opentamp.policy_hooks.utils.file_utils import LOG_DIR
 from opentamp.policy_hooks.observation_models import *
 
-from opentamp.envs.gym_env_nav_belief import GymEnvNavWrapper
+from opentamp.envs.gym_env_nav_belief_theta import GymEnvNavWrapper
 
 import torch.nn.functional as F
 from opentamp.policy_hooks.tamp_agent import ACTION_SCALE
@@ -43,6 +43,8 @@ N_OPTIMIZERS = 0
 N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
+
+OBS_DIM = 14
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
@@ -77,7 +79,7 @@ def sample_fill_method(path, plan, agent, x0):
         targ_ang *= ACTION_SCALE
                 
         mjc_obs_array = []
-        mjc_obs_array = torch.tensor([[0.]*6] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
+        mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
         mjc_obs_array = torch.flatten(mjc_obs_array.T)
         mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
         
@@ -103,7 +105,7 @@ def sample_fill_method(path, plan, agent, x0):
 
 def rollout_fill_method(path, agent):
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*6] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
+    mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
     
@@ -147,16 +149,21 @@ def skolem_populate_fcn(plan):
 
 
     # else:
+    num_obstacles = 1
+
     for i in range(plan.actions[plan.start].active_timesteps[0], plan.horizon):
         if np.isnan(plan.params['pr2'].pose[:, i]).any():
             break
         else:
+            # iterate over all obstacles, break if any one of them
             is_collide = False
-            for samp_idx in range(plan.params['obs1'].belief.samples.shape[0]):
-                dist = np.linalg.norm(plan.params['obs1'].belief.samples[samp_idx,:,belief_ts] - plan.params['pr2'].pose[:, i])
-                if dist < 4.0 and -1.5 < plan.params['pr2'].pose[1, i] < 1.5:
-                    is_collide = True
-                    break
+            for j in range(num_obstacles):
+                obs_id = 'obs'+str(j+1)
+                for samp_idx in range(plan.params[obs_id].belief.samples.shape[0]):
+                    dist = np.linalg.norm(plan.params[obs_id].belief.samples[samp_idx,:,belief_ts] - plan.params['pr2'].pose[:, i])
+                    if dist < 3.0 and -4.0 < plan.params['pr2'].pose[1, i] < 4.0:
+                        is_collide = True
+                        break
             if is_collide:
                 break
     if i > 0:

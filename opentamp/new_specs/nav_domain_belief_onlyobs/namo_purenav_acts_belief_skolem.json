@@ -191,6 +191,14 @@
                 }
             },
             {
+                "forall": ["?w", "Obstacle"],
+                "pred": {
+                    "type": "MLAvoidObs",
+                    "args": ["?robot", "?w"],
+                    "active_timesteps": [1, 39]
+                }
+            },
+            {
                 "type": "RobotInWalls",
                 "args": ["?robot"],
                 "active_timesteps": [0, 39]
