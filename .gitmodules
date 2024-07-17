@@ -11,4 +11,4 @@
 	branch = version4
 [submodule "opentamp/sco_py"]
 	path = opentamp/sco_py
-	url = https://github.com/Algorithmic-Alignment-Lab/sco_py.git
+	url = https://github.com/philljkc/sco_py.git
