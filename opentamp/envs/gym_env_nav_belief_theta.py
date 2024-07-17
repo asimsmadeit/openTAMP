@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 14
+OBS_DIM = 15
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -170,7 +170,7 @@ class GymEnvNavTheta(GymEnvNav):
         # if 3/8 * np.pi < modulo_rel_obs_angle < 1/2 * np.pi:
         #     obstacle_lidar[7] = obstacle_rel_distance
 
-        self.curr_obs = np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_state[2] - self.curr_angle])])
+        self.curr_obs = np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_angle % (2*np.pi), (self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
         # if too close to object, indicate that the current trajectory violated a safety constraint
         if obstacle_rel_distance <= 1.5:
