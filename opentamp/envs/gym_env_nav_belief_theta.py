@@ -175,8 +175,23 @@ class GymEnvNavTheta(GymEnvNav):
         # if 3/8 * np.pi < modulo_rel_obs_angle < 1/2 * np.pi:
         #     obstacle_lidar[7] = obstacle_rel_distance
 
+        obstacle_rel_distances = []
+        obstacle_mod_angles = []
+        curr_idx = 7
+
+        for i in range(NUM_OBSTACLES):
+            obstacle_rel_pose = self.curr_state[curr_idx:curr_idx+2] - self.curr_state[:2]
+            obstacle_rel_distance = np.linalg.norm(obstacle_rel_pose, ord=2)
+            obstacle_angle = self.compute_angle(obstacle_rel_pose)
+            obstacle_rel_angle = obstacle_angle - self.curr_state[2] ## relative angle calculated with respect to CAMERA ANGLE
+            obstacle_mod_angle = obstacle_rel_angle % (2*np.pi)
+            obstacle_rel_distances.append(obstacle_rel_distance)
+            obstacle_mod_angles.append(obstacle_mod_angle)
+            curr_idx += 2
+
+
         # if too close to object, indicate that the current trajectory violated a safety constraint
-        if obstacle_rel_distance <= 1.5:
+        if (np.array(obstacle_rel_distances) <= 1.5).any(): ## TODO: DEBUG
             self.constraint_viol = True
 
         # self.curr_obs = np.concatenate((self.curr_obs)) ## add norm of destination as proxy for speed
