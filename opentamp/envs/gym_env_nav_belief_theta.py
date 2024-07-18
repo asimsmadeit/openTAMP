@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 15
+OBS_DIM = 14
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -139,7 +139,7 @@ class GymEnvNavTheta(GymEnvNav):
             if min_dist:
                 obstacle_lidar[i] = min_dist
 
-        return np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([self.curr_angle % (2*np.pi), (self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
+        return np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
 
     def step(self, action):
@@ -378,11 +378,11 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         # if rand_side_goal == 3:
         #     goal_pos = np.array([goal_coords, 3.])
 
-        goal_pos = -init_pos
-        soft_goal_pos = init_pos * 2/3
-        proposal_obs = goal_pos
-        obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
-        obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
+        # goal_pos = -init_pos
+        # soft_goal_pos = init_pos * 2/3
+        # proposal_obs = goal_pos
+        # obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
+        # obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
 
         obs_arr = []
 
@@ -412,7 +412,7 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         self.curr_angle = self.compute_angle(self.curr_state[3:5])
 
         ## initalize to center
-        return np.concatenate([np.array([0.0, 0.0]), np.array([0.0]), goal_pos, np.array([8.0,0.])] + obs_arr)
+        return np.concatenate([np.array([0.0, 0.0]), np.array([self.curr_angle]), goal_pos, np.array([8.0,0.])] + obs_arr)
 
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):
