@@ -60,7 +60,7 @@ ATTRMAP = {
     "Grasp": (("value", np.array(list(range(2)), dtype=np.int_)),),
 }
 
-USE_TF = True
+USE_TF = False
 if USE_TF:
     TF_SESS = [None]
     tf_cache = {}

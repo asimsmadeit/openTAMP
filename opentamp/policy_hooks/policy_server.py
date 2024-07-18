@@ -21,6 +21,9 @@ UPDATE_TIME = 60
 
 class PolicyServer(object):
     def __init__(self, hyperparams):
+        os.environ['OMP_NUM_THREADS'] = '32'
+        os.environ['CUDA_VISIBLE_DEVICES'] = '0,1'
+        
         self.config = hyperparams
         self.group_id = hyperparams['group_id']
         self.task = hyperparams['scope']
@@ -87,8 +90,6 @@ class PolicyServer(object):
         self.plan_only = hyperparams['plan_only']
 
         self._setup_log_info()
-
-        os.environ['OMP_NUM_THREADS'] = '32'
 
 
     def _compute_idx(self):
