@@ -216,7 +216,7 @@ class RolloutServer(Server):
 
         print('Initialized policies: ', self.agent.policies_initialized())
 
-        for i in range(100):
+        for i in range(10):
             x0 = self.agent.gym_env.get_random_init_state()
             self.agent.reset_to_state(x0)
             samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
@@ -410,7 +410,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # make it so not running constantly!
-            if self.run_hl_test and time.time() - self.last_hl_test > 120:
+            if self.run_hl_test and time.time() - self.last_hl_test > 240:
                 self.agent._eval_mode = True
                 self.agent.replace_cond(0)
                 self.agent.reset(0)
