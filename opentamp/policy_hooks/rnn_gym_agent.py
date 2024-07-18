@@ -32,7 +32,7 @@ class RnnGymAgent(GymAgent):
         self.curr_obs = self.gym_env.reset()
         self.curr_state = self.gym_env.curr_state
         self.past_task_arr = np.array([-1.] * self.horizon)
-        self.past_obs_arr = np.array([-1] * self.gym_env.observation_space.shape[0] * self.horizon)
+        self.past_obs_arr = np.array([-1.] * self.gym_env.observation_space.shape[0] * self.horizon)
 
     ## subclass as needed for different kinds of sample populations (e.g. RNN stuff)
     def fill_sample(self, cond, sample, mp_state, t, task, fill_obs=False, targets=None):
