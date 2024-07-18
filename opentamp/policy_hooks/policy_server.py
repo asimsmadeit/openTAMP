@@ -88,6 +88,8 @@ class PolicyServer(object):
 
         self._setup_log_info()
 
+        os.environ['OMP_NUM_THREADS'] = 32
+
 
     def _compute_idx(self):
         # List of indices for state (vector) data and image (tensor) data in observation.
