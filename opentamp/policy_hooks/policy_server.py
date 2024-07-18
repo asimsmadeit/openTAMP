@@ -88,7 +88,7 @@ class PolicyServer(object):
 
         self._setup_log_info()
 
-        os.environ['OMP_NUM_THREADS'] = 32
+        os.environ['OMP_NUM_THREADS'] = '32'
 
 
     def _compute_idx(self):
