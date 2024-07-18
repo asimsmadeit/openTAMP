@@ -1,5 +1,5 @@
-import pyro
-import pyro.distributions as distros
+import torch
+import torch.distributions as distros
 import torch
 import opentamp.core.util_classes.matrix as matrix
 import numpy as np

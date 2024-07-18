@@ -3,7 +3,7 @@ from gym import spaces
 import random
 import numpy as np
 import torch
-import pyro.distributions as distros
+import torch.distributions as distros
 
 from opentamp.policy_hooks.tamp_agent import *
 
