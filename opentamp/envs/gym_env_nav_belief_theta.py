@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 14
+OBS_DIM = 11
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -139,7 +139,7 @@ class GymEnvNavTheta(GymEnvNav):
             if min_dist:
                 obstacle_lidar[i] = min_dist
 
-        return np.concatenate([self.curr_state[:3], np.array([rel_target_angle, target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
+        return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
 
     def step(self, action):

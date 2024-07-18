@@ -44,7 +44,7 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 
-OBS_DIM = 14
+OBS_DIM = 11
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
