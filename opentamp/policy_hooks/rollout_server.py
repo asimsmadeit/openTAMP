@@ -216,12 +216,12 @@ class RolloutServer(Server):
 
         print('Initialized policies: ', self.agent.policies_initialized())
 
-        for i in range(10):
+        for i in range(100):
             x0 = self.agent.gym_env.get_random_init_state()
             self.agent.reset_to_state(x0)
             samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
             self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 40), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=40)
+            val, path = self.test_run(None, [], self.config.get('horizon', 50), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=50)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
