@@ -410,7 +410,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # make it so not running constantly!
-            if self.run_hl_test:
+            if self.run_hl_test and time.time() - self.last_hl_test > 600:
                 self.agent._eval_mode = True
                 self.agent.replace_cond(0)
                 self.agent.reset(0)
@@ -435,7 +435,7 @@ class RolloutServer(Server):
                         node.observation_model = self._hyperparams['observation_model']()
                         self.push_queue(node, self.task_queue)
 
-                self.last_hl_test = time.time()
+                # self.last_hl_test = time.time()
                 # if failure:
                 #     node = self.spawn_problem(x0=x0)  # spawn a planning instance
                 #     node.path = path
