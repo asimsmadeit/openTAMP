@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 11
+OBS_DIM = 19
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -120,25 +120,27 @@ class GymEnvNavTheta(GymEnvNav):
         
         modulo_rel_targ_angle = rel_target_angle % (2 * np.pi)
 
-        obstacle_lidar = np.ones((8,)) * 20
+        obstacle_lidar = np.ones((16,)) * 20
 
         target_lidar = np.ones((8,)) * 20
 
-        thresholds = np.arange(-np.pi / 4, 5/16 * np.pi, 1/16 * np.pi)
+        # thresholds = np.arange(-np.pi / 4, 5/16 * np.pi, 1/16 * np.pi)
+        thresholds = np.arange(0, (17/16)*np.pi, 1/16 * np.pi)
 
         for i in range(len(thresholds)-1):
             min_dist = None
             for j in range(len(obstacle_rel_distances)):
-                upper_thresh = thresholds[i+1] % (2*np.pi)
-                ## covers corner case of interval directly to the left of the camera angle
-                if np.linalg.norm(upper_thresh) < 0.01:
-                    upper_thresh = 2 * np.pi
-                if thresholds[i] % (2*np.pi) < obstacle_mod_angles[j] < upper_thresh:
-                    if (not min_dist or obstacle_rel_distances[j] < min_dist) and obstacle_rel_distances[j] < 6.0:
+                # upper_thresh = thresholds[i+1] % (2*np.pi)
+                # ## covers corner case of interval directly to the left of the camera angle
+                # if np.linalg.norm(upper_thresh) < 0.01:
+                #     upper_thresh = 2 * np.pi
+                if thresholds[i] < obstacle_mod_angles[j] < thresholds[i]:
+                    if (not min_dist or obstacle_rel_distances[j] < min_dist):
                         min_dist = obstacle_rel_distances[j]
             if min_dist:
                 obstacle_lidar[i] = min_dist
 
+        # return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
         return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
 
