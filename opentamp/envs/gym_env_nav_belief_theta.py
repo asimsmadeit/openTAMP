@@ -193,7 +193,7 @@ class GymEnvNavTheta(GymEnvNav):
 
 
         # if too close to object, indicate that the current trajectory violated a safety constraint
-        if (np.array(obstacle_rel_distances) <= 1.5).any(): ## TODO: DEBUG
+        if (np.array(obstacle_rel_distances) <= 1.0).any(): ## TODO: DEBUG
             self.constraint_viol = True
 
         # self.curr_obs = np.concatenate((self.curr_obs)) ## add norm of destination as proxy for speed
@@ -266,7 +266,7 @@ class GymEnvNavTheta(GymEnvNav):
         curr_idx = 7
 
         for _ in range(NUM_OBSTACLES):
-            color_arr = np.where(is_close_to_obj_vectorized(self.curr_state[curr_idx:curr_idx+2], x_coords, y_coords, r=1.5),
+            color_arr = np.where(is_close_to_obj_vectorized(self.curr_state[curr_idx:curr_idx+2], x_coords, y_coords, r=1.0),
                                         orange, 
                                         color_arr)
 

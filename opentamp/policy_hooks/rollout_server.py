@@ -410,7 +410,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # make it so not running constantly!
-            if self.run_hl_test and time.time() - self.last_hl_test > 240:
+            if self.run_hl_test:
                 self.agent._eval_mode = True
                 self.agent.replace_cond(0)
                 self.agent.reset(0)

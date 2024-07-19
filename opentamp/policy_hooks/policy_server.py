@@ -20,10 +20,7 @@ MAX_QUEUE_SIZE = 10
 UPDATE_TIME = 60
 
 class PolicyServer(object):
-    def __init__(self, hyperparams):
-        os.environ['OMP_NUM_THREADS'] = '32'
-        os.environ['CUDA_VISIBLE_DEVICES'] = '0,1'
-        
+    def __init__(self, hyperparams):        
         self.config = hyperparams
         self.group_id = hyperparams['group_id']
         self.task = hyperparams['scope']
