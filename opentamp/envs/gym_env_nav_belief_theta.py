@@ -134,10 +134,10 @@ class GymEnvNavTheta(GymEnvNav):
                 # ## covers corner case of interval directly to the left of the camera angle
                 # if np.linalg.norm(upper_thresh) < 0.01:
                 #     upper_thresh = 2 * np.pi
-                if thresholds[i] < obstacle_mod_angles[j] < thresholds[i]:
+                if thresholds[i] < obstacle_mod_angles[j] < thresholds[i+1]:
                     if (not min_dist or obstacle_rel_distances[j] < min_dist):
                         min_dist = obstacle_rel_distances[j]
-            if min_dist:
+            if min_dist is not None:
                 obstacle_lidar[i] = min_dist
 
         # return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
