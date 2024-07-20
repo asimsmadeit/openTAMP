@@ -49,7 +49,7 @@ class RnnGymAgent(GymAgent):
         # sample.set(utils.PAST_MJCOBS_ARR_CURR_ENUM, sample., t)
         past_mjc_obs_curr_arr = np.array([-1.] * self.gym_env.observation_space.shape[0] * self.horizon)
         past_mjc_obs_curr_arr[:t*self.gym_env.observation_space.shape[0]] = sample.get(utils.MJC_SENSOR_ENUM)[:t,:].flatten()
-        sample.set(utils.PAST_MJCOBS_CURR_ARR_ENUM, self.past_obs_arr, t)
+        sample.set(utils.PAST_MJCOBS_CURR_ARR_ENUM, past_mjc_obs_curr_arr, t)
         sample.set(utils.TIME_ENUM, np.array([t]), t)
 
     def store_hist_info(self, hist_info):
