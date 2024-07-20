@@ -135,7 +135,7 @@ class GymEnvNavTheta(GymEnvNav):
                 # if np.linalg.norm(upper_thresh) < 0.01:
                 #     upper_thresh = 2 * np.pi
                 if thresholds[i] < obstacle_mod_angles[j] < thresholds[i+1]:
-                    if (not min_dist or obstacle_rel_distances[j] < min_dist):
+                    if (not min_dist or obstacle_rel_distances[j] < min_dist) and obstacle_rel_distances[j] < 6.0:
                         min_dist = obstacle_rel_distances[j]
             if min_dist is not None:
                 obstacle_lidar[i] = min_dist
