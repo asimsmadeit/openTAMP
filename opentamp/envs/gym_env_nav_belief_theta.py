@@ -141,7 +141,7 @@ class GymEnvNavTheta(GymEnvNav):
                 obstacle_lidar[i] = min_dist
 
         # return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
-        return np.concatenate([curr_state[:2], np.array([rel_target_angle%(2*np.pi), target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
+        return np.concatenate([self.curr_state[:2], np.array([rel_target_angle%(2*np.pi), target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
 
     def step(self, action):
