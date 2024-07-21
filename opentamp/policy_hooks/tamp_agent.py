@@ -125,11 +125,18 @@ class OptimalTrigPolicy:
                     relative_vec_2 = (self.opt_traj[-2, self.action_inds[param, attr]] - self.opt_traj[-3, self.action_inds[param, attr]])
                     u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), self.compute_angle(relative_vec_1) - self.compute_angle(relative_vec_2)]) * ACTION_SCALE
 
-            else: 
-                if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param,attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+            else:
+                if  t < len(self.opt_traj) - 1:
+                    relative_vec = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
                 else:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]]) * ACTION_SCALE
+                    relative_vec = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]])
+                if np.linalg.norm(relative_vec) < 0.01:
+                    u[self.action_inds[param,attr]] = 0.0 ## no change in angle if sufficiently small change in distance
+                else:
+                    if t < len(self.opt_traj) - 1:
+                        u[self.action_inds[param,attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+                    else:
+                        u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]]) * ACTION_SCALE
         return u
 
 

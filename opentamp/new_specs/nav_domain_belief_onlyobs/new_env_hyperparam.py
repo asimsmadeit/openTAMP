@@ -51,7 +51,7 @@ def sample_fill_method(path, plan, agent, x0):
     # Remove observation actions for easier imitation          
     active_anums = []
     for a_num in range(len(plan.actions)):
-        if plan.actions[a_num].name != 'observe_at_vantage':
+        if plan.actions[a_num].name != 'observe_at_vantage' and a_num > 0:
             active_anums.append(a_num)
 
     ## populate the sample with the entire plan
