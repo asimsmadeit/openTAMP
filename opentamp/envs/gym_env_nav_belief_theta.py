@@ -11,7 +11,7 @@ from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 from opentamp.envs.gym_env_nav_belief import GymEnvNav
 
-OBS_DIM = 21
+OBS_DIM = 7
 NUM_OBSTACLES = 1
 
 class GymEnvNavTheta(GymEnvNav):
@@ -125,23 +125,23 @@ class GymEnvNavTheta(GymEnvNav):
         target_lidar = np.ones((8,)) * 20
 
         # thresholds = np.arange(-np.pi / 4, 5/16 * np.pi, 1/16 * np.pi)
-        thresholds = np.arange(0, (17/8)*np.pi, 1/8 * np.pi)
+        thresholds = np.arange(-(1/2) * np.pi, (9/16)*np.pi, 1/16 * np.pi)
 
         for i in range(len(thresholds)-1):
             min_dist = None
             for j in range(len(obstacle_rel_distances)):
-                # upper_thresh = thresholds[i+1] % (2*np.pi)
-                # ## covers corner case of interval directly to the left of the camera angle
-                # if np.linalg.norm(upper_thresh) < 0.01:
-                #     upper_thresh = 2 * np.pi
-                if thresholds[i] < obstacle_mod_angles[j] < thresholds[i+1]:
+                upper_thresh = thresholds[i+1] % (2*np.pi)
+                ## covers corner case of interval directly to the left of the camera angle
+                if np.linalg.norm(upper_thresh) < 0.01:
+                    upper_thresh = 2 * np.pi
+                if thresholds[i] % (2 * np.pi) < obstacle_mod_angles[j] < upper_thresh:
                     if (not min_dist or obstacle_rel_distances[j] < min_dist) and obstacle_rel_distances[j] < 6.0:
                         min_dist = obstacle_rel_distances[j]
             if min_dist is not None:
                 obstacle_lidar[i] = min_dist
 
         # return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
-        return np.concatenate([self.curr_state[:2], np.array([rel_target_angle%(2*np.pi), target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
+        return np.concatenate([self.curr_state[:2], np.array([rel_target_angle%(2*np.pi), target_rel_distance]), np.array([modulo_rel_obs_angle, obstacle_rel_distance]), np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
 
     def step(self, action):
