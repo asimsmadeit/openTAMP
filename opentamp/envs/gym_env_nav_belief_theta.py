@@ -124,8 +124,8 @@ class GymEnvNavTheta(GymEnvNav):
 
         target_lidar = np.ones((8,)) * 20
 
-        # thresholds = np.arange(-np.pi / 4, 5/16 * np.pi, 1/16 * np.pi)
-        thresholds = np.arange(-(1/2) * np.pi, (9/16)*np.pi, 1/16 * np.pi)
+        thresholds = np.arange(0, 17/8 * np.pi, 1/8 * np.pi)
+        # thresholds = np.arange(-(1/4) * np.pi, (5/16)*np.pi, 1/16 * np.pi)
 
         for i in range(len(thresholds)-1):
             min_dist = None
