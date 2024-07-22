@@ -112,7 +112,7 @@ class GymEnvNavTheta(GymEnvNav):
         #     targ_view = np.array([-10.0, -10.0])
         target_rel_distance = np.linalg.norm(target_rel_pos, ord=2)
 
-        rel_obstacle_angle = obstacle_angle - self.curr_angle
+        rel_obstacle_angle = obstacle_angle - self.curr_state[2]
 
         modulo_rel_obs_angle = rel_obstacle_angle % (2*np.pi)
 
@@ -124,8 +124,8 @@ class GymEnvNavTheta(GymEnvNav):
 
         target_lidar = np.ones((8,)) * 20
 
-        thresholds = np.arange(0, 17/8 * np.pi, 1/8 * np.pi)
-        # thresholds = np.arange(-(1/4) * np.pi, (5/16)*np.pi, 1/16 * np.pi)
+        # thresholds = np.arange(0, 17/8 * np.pi, 1/8 * np.pi)
+        thresholds = np.arange(-(1/4) * np.pi, (5/16)*np.pi, 1/16 * np.pi)
 
         for i in range(len(thresholds)-1):
             min_dist = None
