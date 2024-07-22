@@ -237,7 +237,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'recur_obs_include': [
              utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_CURR_ARR_ENUM
+             utils.PAST_MJCOBS_ARR_ENUM
         ],
 
         # 'cont_obs_include': [#utils.LIDAR_ENUM,
