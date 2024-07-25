@@ -14,6 +14,9 @@ from opentamp.envs.gym_env_nav_belief import GymEnvNav
 OBS_DIM = 21
 NUM_OBSTACLES = 1
 
+X_BOUNDS = np.array([-1., 15.])
+Y_BOUNDS = np.array([-4., 4.])
+
 class GymEnvNavTheta(GymEnvNav):
     def __init__(self, deterministic=False):
         self.action_space = spaces.Box(low=0.0, high=1.0, shape=(3,), dtype='float32')
@@ -143,6 +146,20 @@ class GymEnvNavTheta(GymEnvNav):
         # return np.concatenate([np.array([rel_target_angle, (target_rel_distance)%(2*np.pi)]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
         return np.concatenate([self.curr_state[:2], np.array([rel_target_angle%(2*np.pi), target_rel_distance]), obstacle_lidar, np.array([(self.curr_state[2] - self.curr_angle) % (2*np.pi)])])
 
+    # determines whether inside the outer bounds of the sim
+    def is_in_bounds(self):
+        return (self.curr_state[0] > X_BOUNDS[0] and self.curr_state[0] < X_BOUNDS[1]) and (self.curr_state[1] > Y_BOUNDS[0] and self.curr_state[1] < Y_BOUNDS[1])
+
+    # determines whether a wall was crossed -- walls for now defined by major axis, and segment length
+    def crosses_wall(self, incr):
+        # here, a single line wall halfway down, with a gap in the middle of width 2
+        is_above_line_before = self.curr_state[0] < 7.5
+        is_above_line_after = self.curr_state[0] + incr[0] < 7.5
+        crosses_line = is_above_line_before ^ is_above_line_after
+        is_in_hall_before = -1.0 < self.curr_state[1] < 1.0
+        is_in_hall_after = -1.0 < self.curr_state[1] + incr[1] < 1.0
+        is_in_hall_both = is_in_hall_before and is_in_hall_after
+        return crosses_line and not is_in_hall_both
 
     def step(self, action):
         # make single step in direction of target
@@ -150,8 +167,18 @@ class GymEnvNavTheta(GymEnvNav):
         reg_val = action[:2] / ACTION_SCALE
         self.curr_angle += reg_val[1]
         xy_vals = np.array([reg_val[0] * np.cos(self.curr_angle), reg_val[0] * np.sin(self.curr_angle)])
-        self.curr_state[:2] += xy_vals
-        self.curr_state[2] += action[2] # increment angle gradually
+
+        mvt_interval = 10
+
+        xy_vals_incr = xy_vals / mvt_interval
+
+        for _ in range(mvt_interval):
+            if self.is_in_bounds():
+                self.curr_state[:2] += xy_vals_incr
+            else:
+                break
+
+        self.curr_state[2] += action[2] # increment camera angle gradually
         
         self.curr_obs = self.compute_observation()
 
@@ -243,8 +270,8 @@ class GymEnvNavTheta(GymEnvNav):
         color_arr = np.ones((256, 256, 3), dtype=np.uint8) * 255
         
         ## initializing vectorized x_coord and y_coord arrays
-        x_coords = np.stack([np.tile(np.arange(0, 15, 7.5/128.).reshape(-1, 1), (1, 256))]*3, axis=2)
-        y_coords = np.stack([np.tile(np.arange(-5, 5, 5./128.).reshape(1, -1), (256, 1))]*3, axis=2)
+        x_coords = np.stack([np.tile(np.arange(X_BOUNDS[0], X_BOUNDS[1], (X_BOUNDS[1]-X_BOUNDS[0])/256.).reshape(-1, 1), (1, 256))]*3, axis=2)
+        y_coords = np.stack([np.tile(np.arange(Y_BOUNDS[0], Y_BOUNDS[1], (Y_BOUNDS[1] - Y_BOUNDS[0])/256.).reshape(1, -1), (256, 1))]*3, axis=2)
 
         red = np.stack((np.ones((256, 256), dtype=np.uint8)*255, np.zeros((256, 256), dtype=np.uint8), np.zeros((256, 256), dtype=np.uint8)), axis=2)
         green = np.stack((np.zeros((256, 256), dtype=np.uint8), np.ones((256, 256), dtype=np.uint8)*255, np.zeros((256, 256), np.uint8)), axis=2)

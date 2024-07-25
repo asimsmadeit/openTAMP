@@ -16,7 +16,7 @@ import pybullet as P
 import sys
 import time
 import traceback
-
+import torch
 
 """
 This file implements the predicates for the 2D NAMO domain.
@@ -4475,19 +4475,64 @@ class MLAvoidObs(ExprPredicate):
         e = LEqExpr(col_expr, val)
         super(MLAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
 
-    def f(self, x):
+    @staticmethod
+    def f_calc(x):
         diff_vec = x[:2] - x[2:]
         norm = np.sum(diff_vec * diff_vec)
         # return np.array([diff, -diff])
         return -norm
 
-    def grad_f(self, x):
+    @staticmethod
+    def grad_f_calc(x):
         diff = x[:2] - x[2:]
         grad = np.array([2 * diff[0], 2 * diff[1], -2 * diff[0], -2 * diff[1]]).reshape(1, -1)
         # return np.array([grad[0], -grad[0]])
         # breakpoint()
         return -grad
+
+    def f(self, x):
+        return MLAvoidObs.f_calc(x)
+
+    def grad_f(self, x):
+        return MLAvoidObs.grad_f_calc(x)
     
+class BeliefPred(ExprPredicate):
+    def __init__(self, name, expr, attr_inds, params, expected_param_types, base_pred_cls, env=None, sess=None, debug=False):
+        self.base_pred_cls = base_pred_cls
+        super(BeliefPred, self).__init__(self, name, e, attr_inds, params, expected_param_types, env=None, sess=None, debug=False)
+    
+    def f(self, x):
+        samps = self.rt.belief.samples[:,:,-1].detach().numpy() ## samples are samp_idx x object_dim x time_idx
+        extended_arr = np.apply_along_axis(lambda arr: np.concatenate([x, arr]), 1, samps)
+        return np.apply_along_axis(self.base_pred_cls.f_calc, 1, extended_arr)
+    
+    def grad_f(self, x):
+        samps = self.rt.belief.samples[:,:,-1].detach().numpy()
+        extended_arr = np.apply_along_axis(lambda arr: np.concatenate([x, arr]), 1, samps)
+        return np.apply_along_axis(self.base_pred_cls.grad_f_calc, 1, extended_arr).T
+
+
+class BAvoidObsRefactor(BeliefPred):
+
+   # IsMP Robot
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+        self.r, self.rt = params
+        ## constraints  |x_t - x_{t+1}| < dmove
+        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+        attr_inds = OrderedDict(
+            [
+                (self.r, [("pose", np.array([0, 1], dtype=np.int_))])
+            ]
+        )
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 2.0
+        # val = np.zeros((1, 1))
+        e = LEqEpsExpr(col_expr, val, conf=0.95)
+        super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, MLAvoidObs, priority=1)
+
+
+
 class BAvoidObs(ExprPredicate):
 
    # IsMP Robot
@@ -4508,20 +4553,21 @@ class BAvoidObs(ExprPredicate):
         super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=1)
 
     def f(self, x):
-        diff_vec = x - self.rt.belief.samples[:,:,-1].detach().numpy().T
-        norm = np.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
+        norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
+        norm = norm.detach().numpy()
         # return np.array([diff, -diff])
         # if not np.isnan(x).any():
         #     breakpoint()
-        return np.maximum(-norm, -4.0)
+        return np.minimum(-norm, -1.5)
 
     def grad_f(self, x):
-        diff = x.T - self.rt.belief.samples[:,:,-1].detach().numpy()
+        diff = torch.from_numpy(x).T - self.rt.belief.samples[:,:,-1]
         grad = 2 * diff
-        eval_x = self.f(x)
-        grad = np.where(eval_x > -4.0, grad, np.zeros(grad.shape)) ## only zero constrains out when 
-        return -grad / self.rt.belief.samples.shape[0]
-
+        eval_x = torch.from_numpy(self.f(x))
+        grad = torch.where(eval_x < -1.5, grad, torch.zeros(grad.shape)) ## only zero constrains out when 
+        return -grad.detach().numpy()
 
 class RobotWithinFinishofTarg(ExprPredicate):
 
