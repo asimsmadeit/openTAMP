@@ -80,7 +80,7 @@ class FloorplanEnv(gym.Env):
         self.curr_state = self.position
 
         for obstacle in self.obstacles:
-            if np.linalg.norm(self.position - obstacle) < 0.7:
+            if np.linalg.norm(self.position - obstacle) < 0.5:
                 self.constraint_viol = True
 
         observation = self.compute_observation()
