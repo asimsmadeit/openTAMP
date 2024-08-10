@@ -16,7 +16,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         while len(new_rand_locs) < 6:
             prop_sample = np.random.rand(2) * 5
             if len(new_rand_locs) > 0:
-                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 1.2:
+                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 1.0:
                     continue
             else:
                 if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 2.0:
