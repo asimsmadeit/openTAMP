@@ -38,9 +38,9 @@ class FloorplanEnv(gym.Env):
         obs_arr = [self.target - self.position] 
         for obs in self.obstacles:
             if np.linalg.norm(obs - self.position) < 2.0:
-                obs_arr.append((obs - self.position)*4)
+                obs_arr.append((obs - self.position))
             else:
-                obs_arr.append(np.array([0.0, 0.0]))
+                obs_arr.append(np.array([6.0, 6.0]))
         return np.concatenate(obs_arr)
     
     def step(self, action):
