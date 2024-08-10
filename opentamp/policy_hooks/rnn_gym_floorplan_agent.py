@@ -148,3 +148,6 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
     def populate_sim_with_facts(self, problem):
         self.gym_env.populate_sim_with_facts(problem)
+        self.curr_obs = self.gym_env.compute_observation()
+        self.curr_state = self.gym_env.curr_state
+

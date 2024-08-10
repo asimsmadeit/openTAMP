@@ -37,6 +37,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 
+IS_BELIEF = False
 ROLL_PRIORITY = 5
 
 class RolloutServer(Server):
@@ -219,14 +220,18 @@ class RolloutServer(Server):
         for i in range(20):
             x0 = self.agent.gym_env.get_random_init_state()
             self.agent.reset_to_state(x0)
-            samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
-            self.agent.gym_env.set_belief_true(samp)
+            node = self.spawn_problem(x0=x0)
+            self.agent.populate_sim_with_facts(node.concr_prob)
+            if IS_BELIEF:
+                samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
+                self.agent.gym_env.set_belief_true(samp)
             val, path = self.test_run(None, [], self.config.get('horizon', 20), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=20)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
             paths.append(path)
-            samps.append(samp)
+            if IS_BELIEF:
+                samps.append(samp)
             x0s.append(x0)
             failures.append((val<1 or constraint_viol > 0))
 
@@ -395,7 +400,7 @@ class RolloutServer(Server):
             nt = 500 # rlen * hor
 
             goal = self.agent.goal(0, targets)
-            val, path = self.deploy_run(x0, targets, 20, hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=25)
+            val, path = self.deploy_run(x0, targets, 30, hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=25)
         # print(path[-1].get_obs().shape)
         print('REACHED END')
 
@@ -410,9 +415,9 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # make it so not running constantly!
-            if self.run_hl_test and time.time() - self.last_hl_test > 600:
+            if self.run_hl_test and time.time() - self.last_hl_test > 30:
                 self.agent._eval_mode = True
-                self.agent.replace_cond(0)
+                # self.agent.replace_cond(0)
                 self.agent.reset(0)
                 n_plans = self._hyperparams['policy_opt']['buffer_sizes']['n_plans'].value
                 save_video = self.id.find('test') >= 0
@@ -431,8 +436,9 @@ class RolloutServer(Server):
                     if failures[i]:
                         node = self.spawn_problem(x0=x0s[i])  # spawn a planning instance
                         node.path = paths[i]
-                        node.belief_true = samps[i]
-                        node.observation_model = self._hyperparams['observation_model']()
+                        if IS_BELIEF:
+                            node.belief_true = samps[i]
+                            node.observation_model = self._hyperparams['observation_model']()
                         self.push_queue(node, self.task_queue)
 
                 # self.last_hl_test = time.time()

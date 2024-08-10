@@ -32,6 +32,9 @@ class FloorplanEnv(gym.Env):
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([10.0, 10.0])
         self.constraint_viol = False
+
+    def compute_observation(self):
+        return np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
     
     def step(self, action):
         ## dx-dy navigation through the environment
@@ -73,7 +76,7 @@ class FloorplanEnv(gym.Env):
             if np.linalg.norm(self.position - obstacle) < 0.5:
                 self.constraint_viol = True
 
-        observation = np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
+        observation = self.compute_observation()
 
         return observation, 0.0, False, {}
 
@@ -85,7 +88,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0, 0.0])
         self.curr_state = self.position
         self.constraint_viol = False
-        return np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
+        return self.compute_observation()
     
     def render(self):
         ## simply do the environment with an added dot for the current location of the objcet
@@ -149,7 +152,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.position = state
         self.curr_state = self.position
         self.constraint_viol = False
-        observation = np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
+        observation = self.compute_observation()
         return observation
 
     def get_vector(self):

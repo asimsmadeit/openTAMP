@@ -645,7 +645,7 @@ class MultiProcessMain(object):
         else:
             # for test_run in range(1):
             print('RUN:', '0')
-            server.agent.replace_cond(0)
+            # server.agent.replace_cond(0)
             server.agent.reset(0)
             val, viol, path, samp = server.test_hl(save=True, restore=True, save_video=True, save_fail=False)
             server.check_hl_statistics()
