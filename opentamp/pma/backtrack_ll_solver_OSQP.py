@@ -595,58 +595,58 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         import matplotlib.pyplot as plt
         from io import BytesIO
 
-        def tmp_callback(prob, plan, active_ts, priority):
-            theta_buff = {}
-            pose_0_buff = {}
-            pose_1_buff = {}
-            obs_pose_0 = None
-            obs_pose_1 = None
-            targ_pose_0 = None
-            targ_pose_1 = None
+        # def tmp_callback(prob, plan, active_ts, priority):
+        #     theta_buff = {}
+        #     pose_0_buff = {}
+        #     pose_1_buff = {}
+        #     obs_pose_0 = None
+        #     obs_pose_1 = None
+        #     targ_pose_0 = None
+        #     targ_pose_1 = None
 
 
-            for var in prob._osqp_vars:
-                name = var.var_name
-                if name.startswith('(pr2-pose-(0, '):
-                    pose_0_buff[int(name[len('(pr2-pose-(0, '):-2])] = var.val
-                elif name.startswith('(pr2-pose-(1, '): 
-                    pose_1_buff[int(name[len('(pr2-pose-(1, '):-2])] = var.val
-                elif name.startswith('(pr2-theta-(0, '):
-                    theta_buff[int(name[len('(pr2-theta-(0, '):-2])] = var.val
-                elif name.startswith('(obs1-value-(0, '):
-                    obs_pose_0 = var.val
-                elif name.startswith('(obs1-value-(1, '):
-                    obs_pose_1 = var.val
-                elif name.startswith('(target1-value-(0, '):
-                    targ_pose_0 = var.val
-                elif name.startswith('(target1-value-(1, '):
-                    targ_pose_1 = var.val
+        #     for var in prob._osqp_vars:
+        #         name = var.var_name
+        #         if name.startswith('(pr2-pose-(0, '):
+        #             pose_0_buff[int(name[len('(pr2-pose-(0, '):-2])] = var.val
+        #         elif name.startswith('(pr2-pose-(1, '): 
+        #             pose_1_buff[int(name[len('(pr2-pose-(1, '):-2])] = var.val
+        #         elif name.startswith('(pr2-theta-(0, '):
+        #             theta_buff[int(name[len('(pr2-theta-(0, '):-2])] = var.val
+        #         elif name.startswith('(obs1-value-(0, '):
+        #             obs_pose_0 = var.val
+        #         elif name.startswith('(obs1-value-(1, '):
+        #             obs_pose_1 = var.val
+        #         elif name.startswith('(target1-value-(0, '):
+        #             targ_pose_0 = var.val
+        #         elif name.startswith('(target1-value-(1, '):
+        #             targ_pose_1 = var.val
 
-            plt.plot(np.array([pose_0_buff[i] for i in range(len(pose_0_buff))]), np.array([pose_1_buff[i] for i in range(len(pose_1_buff))]), 'b-')
-            plt.xlim(-1, 15)
-            plt.ylim(-5, 5)
-            plt.plot(obs_pose_0, obs_pose_1, 'go')
-            plt.plot(targ_pose_0, targ_pose_1, 'gx')
-            for i in range(len(pose_0_buff)):
-                plt.arrow(
-                    pose_0_buff[i], 
-                    pose_1_buff[i], 
-                    np.cos(theta_buff[i]), 
-                    np.sin(theta_buff[i]), 
-                    color='red'
-                )
+        #     plt.plot(np.array([pose_0_buff[i] for i in range(len(pose_0_buff))]), np.array([pose_1_buff[i] for i in range(len(pose_1_buff))]), 'b-')
+        #     plt.xlim(-1, 15)
+        #     plt.ylim(-5, 5)
+        #     plt.plot(obs_pose_0, obs_pose_1, 'go')
+        #     plt.plot(targ_pose_0, targ_pose_1, 'gx')
+        #     for i in range(len(pose_0_buff)):
+        #         plt.arrow(
+        #             pose_0_buff[i], 
+        #             pose_1_buff[i], 
+        #             np.cos(theta_buff[i]), 
+        #             np.sin(theta_buff[i]), 
+        #             color='red'
+        #         )
 
-            # plt.plot(plan.params['obs1'].belief.samples[:, 0, active_ts[0]], 
-            #         plan.params['obs1'].belief.samples[:, 1, active_ts[0]],
-            #         'ro')
+        #     # plt.plot(plan.params['obs1'].belief.samples[:, 0, active_ts[0]], 
+        #     #         plan.params['obs1'].belief.samples[:, 1, active_ts[0]],
+        #     #         'ro')
 
-            buf = BytesIO()
-            plt.savefig(buf, format='png')
-            plt.clf() 
-            frames.append(buf)
+        #     buf = BytesIO()
+        #     plt.savefig(buf, format='png')
+        #     plt.clf() 
+        #     frames.append(buf)
 
         ## initializes the callback to local scope
-        self._prob._callback = lambda : tmp_callback(self._prob, plan, active_ts, priority)
+        # self._prob._callback = lambda : tmp_callback(self._prob, plan, active_ts, priority)
         
         # Call the solver on this problem now that it's been constructed
         success = solv.solve(self._prob, method="penalty_sqp", tol=tol, verbose=verbose,\

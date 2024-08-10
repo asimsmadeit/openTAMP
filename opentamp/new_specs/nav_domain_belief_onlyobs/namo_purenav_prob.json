@@ -27,6 +27,10 @@
         {
             "type": "PerformedInitObs",
             "args": ["pr2"]
+        },
+        {
+            "type": "TriedDeliberateMove",
+            "args": ["pr2"]
         }
     ],
     "goals": [

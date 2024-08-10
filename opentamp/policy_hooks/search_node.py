@@ -113,9 +113,13 @@ class LLSearchNode(SearchNode):
 
     def parse_state(self, plan, failed_preds, ts, all_preds=[]):
         # build predicate array from the failed_preds buffer (including reps)
-        new_preds = [p for p in failed_preds if p is not None]
+        new_preds = []
         # reps = [p.get_rep() for p in new_preds]
         # in each action
+
+        for p in all_preds:
+            new_preds.append({'pred': p, 'active_timesteps':(0,0), 'hl_info':'hl_state', 'negated': False})
+
         for a in plan.actions:
             # break if action occurs after the given ts
             a_st, a_et = a.active_timesteps
@@ -126,9 +130,6 @@ class LLSearchNode(SearchNode):
             for p in preds_all:
                 if a.active_timesteps[0]<=p['active_timesteps'][0] and p['active_timesteps'][1]<=a.active_timesteps[1]:
                     preds.append(p)
-            for p in all_preds:
-                preds.append({'pred': p, 'active_timesteps':(0,0), 'hl_info':'hl_state', 'negated':False})
-
 
             # must sort in increasing order of timesteps for negation
             preds.sort(key=lambda x: x['active_timesteps'][0])
@@ -140,23 +141,23 @@ class LLSearchNode(SearchNode):
                 
                 # FILTER OUT NEGATION TODO TEST
                 st, et = p['active_timesteps']
-                check_ts = ts - p['pred'].active_range[1]
+                check_ts = ts - p['active_timesteps'][1]
 
                 if check_ts >= 0:
-                    if p['pred'].get_type() in [q['pred'].get_type() for q in new_preds]:
-                        if p['negated'] and p['pred'].hl_test(0, tol=1e-3, negated=True) and \
-                                p['pred'].get_type() in [q['pred'].get_type() for q in new_preds if not q['negated']]:
+                    if p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds]:
+                        if p['negated'] and p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds if not q['negated']]:
                                 for q in new_preds:
-                                    if q['pred'].get_type() == p['pred'].get_type():
+                                    if q['pred'].__repr__().split(':')[1][1:] == p['pred'].__repr__().split(':')[1][1:]:
                                         new_preds.remove(q)
 
-                        elif not p['negated'] and p['pred'].hl_test(0, tol=1e-3, negated=False) and \
-                                p['pred'].get_type() in [q['pred'].get_type() for q in new_preds if q['negated']]:
+                        elif not p['negated'] and p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds if q['negated']]:
                                 for q in new_preds:
-                                    if q['pred'].get_type() == p['pred'].get_type():
+                                    if q['pred'].__repr__().split(':')[1][1:] == p['pred'].__repr__().split(':')[1][1:]:
                                         new_preds.remove(q)
                         else:
-                            continue  ## then was a repeat, don't consider this predicate
+                            continue  
+                                            
+                            ## then was a repeat, don't consider this predicate
                 #                     # reps.remove(p['pred'].get_rep())
                 #     else:
                 #         continue
@@ -194,10 +195,56 @@ class LLSearchNode(SearchNode):
 
                         for param, attr in old_vals:
                             getattr(param, attr)[:,0] = old_vals[param, attr]
-                    elif not p['negated'] and p['pred'].hl_test(check_ts, tol=1e-3):
+                    elif not p['negated'] and p['pred'].hl_test(p['active_timesteps'][0], tol=1e-3):
                         new_preds.append(p)
-                    elif p['negated'] and p['pred'].hl_test(check_ts, tol=1e-3, negated=True):
+                    elif p['negated'] and p['pred'].hl_test(p['active_timesteps'][0], tol=1e-3, negated=True):
                         new_preds.append(p)
+
+        for pred in [p for p in failed_preds if p is not None]:
+            p = pred
+            st, et = p['active_timesteps']
+            check_ts = ts - p['active_timesteps'][1]
+
+            if p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds]:
+                if p['negated'] and p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds if not q['negated']]:
+                        for q in new_preds:
+                            if q['pred'].__repr__().split(':')[1][1:] == p['pred'].__repr__().split(':')[1][1:]:
+                                new_preds.remove(q)
+
+                elif not p['negated'] and p['pred'].__repr__().split(':')[1][1:] in [q['pred'].__repr__().split(':')[1][1:] for q in new_preds if q['negated']]:
+                        for q in new_preds:
+                            if q['pred'].__repr__().split(':')[1][1:] == p['pred'].__repr__().split(':')[1][1:]:
+                                new_preds.remove(q)
+                else:
+                    continue  
+
+                # NOTE hl_state preds aren't tied to ll state!
+            if p['pred'].hl_include:
+                # totally redundant logic as far as I can tell
+                new_preds.append(p)
+            elif p['hl_info'] == 'hl_state':
+                # add given predicate to the inital planned state if i
+                if p['pred'].active_range[1] > 0: continue
+                old_vals = {}
+                for param in p['pred'].attr_inds:
+                    for attr, _ in p['pred'].attr_inds[param]:
+                        if param.is_symbol():
+                            aval = getattr(plan.params[param.name], attr)[:,0]
+                        else:
+                            aval = getattr(plan.params[param.name], attr)[:,check_ts]
+                        old_vals[param, attr] = getattr(param, attr)[:,0].copy()
+                        getattr(param, attr)[:,0] = aval
+                if p['negated'] and p['pred'].hl_test(0, tol=1e-3, negated=True):
+                    new_preds.append(p)
+                elif not p['negated'] and p['pred'].hl_test(0, tol=1e-3):
+                    new_preds.append(p)
+
+                for param, attr in old_vals:
+                    getattr(param, attr)[:,0] = old_vals[param, attr]
+            elif not p['negated'] and p['pred'].hl_test(p['active_timesteps'][0], tol=1e-3):
+                new_preds.append(p)
+            elif p['negated'] and p['pred'].hl_test(p['active_timesteps'][0], tol=1e-3, negated=True):
+                new_preds.append(p)
 
         return [new_pred['pred'] for new_pred in new_preds if not new_pred['negated']]
 
@@ -220,11 +267,9 @@ class LLSearchNode(SearchNode):
         self.curr_plan.start = anum
         init_preds = self.curr_plan.prob.init_state.preds
         invariants = self.curr_plan.prob.init_state.invariants
-        preds = []
-        if failed_negated:
-            preds = [failed_pred]
+        preds = [{'pred': failed_pred, 'negated': not failed_negated, 'active_timesteps': (i, i), 'hl_info': 'hl_state'}]
         state_preds = self.parse_state(self.curr_plan, preds, state_timestep, init_preds)
-        state_preds.extend(init_preds)
+        # state_preds.extend(init_preds)
         new_state = State(state_name, state_params, state_preds, state_timestep, [])
         goal_preds = self.concr_prob.goal_preds.copy()
         new_problem = Problem(new_state, goal_preds, self.concr_prob.env, False, start_action=anum)

@@ -247,11 +247,10 @@ class MotionServer(Server):
 
         refine_success = self.agent.ll_solver._backtrack_solve(plan,
                                                       anum=plan.start,
-                                                      n_resamples=2,
+                                                      n_resamples=5,
                                                       init_traj=init_traj,
                                                       st=cur_t, 
                                                       conditioned_obs=node.conditioned_obs)
-        
         
         ## for belief-space replanning, only replan if indeed belief-space, and plan against sampled obs dict
         replan_fail_step = -1
@@ -293,10 +292,10 @@ class MotionServer(Server):
                 plan.rollout_beliefs(active_ts)
                 
                 if plan.actions[anum].non_deterministic:
-                    ## perform MCMC to update, using the goal inferred from at the time, add new observation planned against
-                    print(true_obs)
+                    ## perform filtering to update, using the goal inferred from at the time, add new observation planned against
                     obs = plan.filter_beliefs(active_ts, provided_goal=goal, past_obs=node.conditioned_obs)
                     true_obs[plan.actions[anum].active_timesteps] = obs
+                    print(true_obs)
                 else:
                     ## just propagate beliefs forward, no inference needed
                     for param in plan.belief_params:
@@ -309,7 +308,7 @@ class MotionServer(Server):
 
             for t in true_obs.keys():
                 for obj in true_obs[t].keys():
-                    if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.5 and (replan_fail_step == -1 or replan_fail_step > t[1]):
+                    if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.75 and (replan_fail_step == -1 or replan_fail_step > t[1]):
                         replan_fail_step = t[1]
             
             ## see if plan with new beliefs is still valid
@@ -338,6 +337,9 @@ class MotionServer(Server):
 
         if refine_success and replan_fail_step == -1:
             # domain-specific sample population method for agent
+            self.agent.reset_to_state(node.x0)
+            self.agent.populate_sim_with_facts(node.concr_prob)
+
             self.config['sample_fill_method'](path, plan, self.agent, x0)
 
             end_t = time.time()
@@ -352,14 +354,15 @@ class MotionServer(Server):
 
             self.agent.add_task_paths([path])  ## add the given history of tasks from this successful rollout
 
-        if replan_fail_step == -1 and refine_success:
             print('Success')
 
             ## if plan only, invoke a breakpoint and inspect the plan statistics
             ## reset sim state to state planned against
             if self.config['plan_only']:
                 self.agent.reset_to_state(node.x0)
-                self.agent.gym_env.set_belief_true(node.belief_true)
+                self.agent.populate_sim_with_facts(node.concr_prob)
+                if len(plan.belief_params)>0:
+                    self.agent.gym_env.set_belief_true(node.belief_true)
                 
                 self.save_video(path, True, lab='vid_planner')
             

@@ -416,14 +416,16 @@ class GymEnvNavWrapper(GymEnvNavTheta):
         obs_arr = []
 
         for i in range(NUM_OBSTACLES):
-            obs_arr.append(self.obs_dist.sample().detach().numpy())
+            # obs_arr.append(self.obs_dist.sample().detach().numpy())
+            obs_arr.append(np.array([7.0, 0.0]))
 
         # obs = self.obs_dist.sample().detach().numpy()
         # obs_2 = self.obs_dist.sample().detach().numpy()
         # obs_3 = self.obs_dist.sample().detach().numpy()
         # obs_4 = self.obs_dist.sample().detach().numpy()
         # obs_5 = self.obs_dist.sample().detach().numpy()
-        goal_pos = self.target_dist.sample().detach().numpy()
+        # goal_pos = self.target_dist.sample().detach().numpy()
+        goal_pos = np.array([12.0, 0.0])
 
         curr_idx = 7
 

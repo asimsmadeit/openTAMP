@@ -7,7 +7,16 @@
         ],
         "horizon": 40,
         "pre": [
-
+            {
+                "type": "TriedDeliberateMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TriedBlindMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
         ],
         "eff": [
             {
@@ -29,6 +38,16 @@
                 "type": "CompletedMovement",
                 "args": ["?robot"],
                 "active_timesteps": [39, 39]
+            },
+            {
+                "type": "~TriedBlindMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~TriedDeliberateMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
             }
         ]
     },
@@ -168,12 +187,82 @@
         "horizon": 40,
         "pre": [
             {
+                "type": "~TriedDeliberateMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~TriedBlindMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~CompletedMovement",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
                 "forall": ["?w", "Obstacle"],
                 "pred": {
                     "type": "BAvoidObs",
                     "args": ["?robot", "?w"],
-                    "active_timesteps": [1, 0]
+                    "active_timesteps": [1, 39]
                 }
+            },
+            {
+                "forall": ["?w", "Obstacle"],
+                "pred": {
+                    "type": "MLAvoidObs",
+                    "args": ["?robot", "?w"],
+                    "active_timesteps": [1, 39]
+                }
+            },
+            {
+                "type": "RobotInWalls",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            },
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "TriedDeliberateMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CompletedMovement",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ]
+    },
+    "move_without_obs": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?softtarget", "SoftTarget"]
+        ],
+        "horizon": 40,
+        "pre": [
+            {
+                "type": "TriedDeliberateMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~TriedBlindMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
             }
         ],
         "eff": [
@@ -212,6 +301,11 @@
                 "type": "CompletedMovement",
                 "args": ["?robot"],
                 "active_timesteps": [39, 39]
+            },
+            {
+                "type": "TriedBlindMove",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
             }
         ]
     }

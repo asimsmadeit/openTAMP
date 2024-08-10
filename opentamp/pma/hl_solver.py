@@ -6,7 +6,7 @@ from opentamp.core.internal_repr.action import Action
 from opentamp.core.internal_repr.plan import Plan
 
 
-PATCH = True
+PATCH = False
 
 class HLSolver(object):
     """
@@ -673,7 +673,6 @@ class FDSolver(FFSolver):
                 plan = Plan.IMPOSSIBLE
 
         else:
-            breakpoint()
             print('\nFD solve failed! Refer to {}'.format(log_file))
             print('Ran -->', commands+pddl_files, "\n\n")
             plan = Plan.IMPOSSIBLE

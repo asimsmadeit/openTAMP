@@ -2366,6 +2366,95 @@ class CompletedMovement(ExprPredicate):
         #     return False
         return True
 
+class TriedBlindMove(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(TriedBlindMove, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=1e-4):
+        # if negated:
+        #     return False
+        return True
+
+class TriedDeliberateMove(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(TriedBlindMove, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=1e-4):
+        # if negated:
+        #     return False
+        return True
+
+
 
 class RobotConfirmedAtTarget(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -4546,7 +4635,7 @@ class BAvoidObs(ExprPredicate):
                 (self.r, [("pose", np.array([0, 1], dtype=np.int_))])
             ]
         )
-        col_expr = Expr(self.f, grad=self.grad_f)
+        col_expr = Expr(self.vector_f, grad=None)
         val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 2.0
         # val = np.zeros((1, 1))
         e = LEqEpsExpr(col_expr, val, conf=0.95)
@@ -4560,14 +4649,39 @@ class BAvoidObs(ExprPredicate):
         # return np.array([diff, -diff])
         # if not np.isnan(x).any():
         #     breakpoint()
-        return np.minimum(-norm, -1.5)
+        norm_thresh = np.minimum(-norm, -1.5)
+        norm_thresh = np.maximum(norm_thresh, -3.0)
+        return np.sum(norm_thresh, axis=0)
+
+    ## give another expression than the one defining the 
+    def get_expr(self, negated=False):
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = -np.ones((1, 1)) * 2.0 * self.rt.belief.samples.shape[0]
+        # val = np.zeros((1, 1))
+        e = LEqExpr(col_expr, val)
+        return e
+
+    def vector_f(self, x):
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
+        norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
+        norm = norm.detach().numpy()
+        # return np.array([diff, -diff])
+        # if not np.isnan(x).any():
+        #     breakpoint()
+        norm_thresh = np.minimum(-norm, -1.5)
+        norm_thresh = np.maximum(norm_thresh, -3.0)
+        return norm_thresh
+
 
     def grad_f(self, x):
         diff = torch.from_numpy(x).T - self.rt.belief.samples[:,:,-1]
         grad = 2 * diff
         eval_x = torch.from_numpy(self.f(x))
+        grad = torch.where(-3.0 < eval_x, grad, torch.zeros(grad.shape)) ## only zero constrains out when 
         grad = torch.where(eval_x < -1.5, grad, torch.zeros(grad.shape)) ## only zero constrains out when 
-        return -grad.detach().numpy()
+        grad_flip = -grad.detach().numpy()
+        return np.sum(grad_flip, axis=0).reshape(1, -1)
 
 class RobotWithinFinishofTarg(ExprPredicate):
 

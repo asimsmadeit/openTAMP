@@ -54,12 +54,14 @@ class OptimalPolicy:
                 if t < len(self.opt_traj) - 1:
                     u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
                 else:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]]) * ACTION_SCALE
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
             else:
                 if t < len(self.opt_traj) - 1:
                     u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
                 else:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]]) * ACTION_SCALE
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
         return u
 
 
@@ -180,7 +182,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.rollout_seed = self.config['rollout_seed']
         self.num_objs = self.config.get('num_objs', 1)
         self.rlen = self.config.get('rlen', 4 + 2 * self.num_objs * len(self.task_list))
-        self.hor = self.config.get('horizon', 40)
+        self.hor = self.config.get('horizon', 20)
         # self.hor = 20 ## add 5 more steps for rollout
         self._eval_mode = False
         self.retime = self.config['master_config'].get('retime', False)
@@ -190,7 +192,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.targets = self.config['targets']
         self.target_dim = self.config['target_dim']
         self.target_inds = self.config['target_inds']
-        self.target_vecs = []
+        self.target_vecs = [np.zeros(2,)]
         self.n_dirs = self.config['n_dirs']
         self.seed = 1234
         self.prim_dims = self.config['prim_dims']
@@ -205,11 +207,11 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.goal_type = self.master_config.get('goal_type', 'default')
         for condition in range(len(self.x0)):
             target_vec = np.zeros((self.target_dim,))
-            # TODO -- FIX TARGET LOGIC
-            for target_name in self.targets[condition]:
-                if (target_name, 'value') in self.target_inds:
-                    target_vec[self.target_inds[target_name, 'value']] = self.targets[condition][target_name]
-            self.target_vecs.append(target_vec)
+            # # TODO -- FIX TARGET LOGIC
+            # for target_name in self.targets[condition]:
+            #     if (target_name, 'value') in self.target_inds:
+            #         target_vec[self.target_inds[target_name, 'value']] = self.targets[condition][target_name]
+            # self.target_vecs.append(target_vec)
         self.cur_state = self.x0[0]
         self.discrete_prim = self.config.get('discrete_prim', True)
         self.swap = self.config['master_config'].get('swap', False)

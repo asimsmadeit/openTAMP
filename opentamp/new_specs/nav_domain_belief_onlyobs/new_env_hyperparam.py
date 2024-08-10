@@ -120,10 +120,16 @@ def rollout_fill_method(path, agent):
     else agent.store_hist_info([len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array])
 
 def skolem_populate_fcn(plan):
-    idx = None
-    for a_idx in range(len(plan.actions)):
-        if plan.actions[a_idx] == 'move_avoid_to_end':
-            idx = a_idx
+    # idx = None
+    # for a_idx in range(len(plan.actions)):
+    #     if plan.actions[a_idx].name == 'move_avoid_to_end':
+    #         idx = a_idx
+
+    # if idx is None:
+    #     plan.params['softtarget1'].value = np.array([0.0, 0.0]).reshape(-1, 1)
+    #     return
+
+    print(plan.actions[plan.start].active_timesteps[0])
 
     belief_ts = plan.actions[plan.start].active_timesteps[0]
 

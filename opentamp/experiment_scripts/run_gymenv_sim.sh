@@ -5,7 +5,7 @@
 
 #python3 -W ignore policy_hooks/run_training.py -c policy_hooks.robosuite.jnt_pick_hyp \
 
-python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c policy_hooks.new_specs.nav_domain_belief_dettest \
+python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c policy_hooks.new_specs.nav_domain_belief_onlyobs \
                                                 -no 1 -llus 100  -hlus 100 \
                                                 -spl -mask -hln 2 -hldim 256 -lldim 256 \
                                                 -retime -vel 0.3 -eta 5 -softev \
@@ -24,8 +24,8 @@ python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c pol
                                                 -warm 100 \
                                                 -neg_ratio 0. -opt_ratio 0.9 -dagger_ratio 0.1 \
                                                 -ind 0 \
-						-descr server_nav_dettrial_fullobs_uniform_debugpolicyguide_higherimit_medlr \
-                                                -test namo_objs1_1/server_nav_dettrial_fullobs_uniform_debugpolicyguide_higherimit_medlr_0 \
+						-descr server_nav_onlyobs_fullobsdebugtraintest_nosplitnets_highlr_1e4imit_smallavoidmorefeedback_latestart3 \
+                                                -test namo_objs1_1/server_nav_onlyobs_fullobsdebugtraintest_nosplitnets_highlr_1e4imit_smallavoidmorefeedback_latestart3_0 \
                                                 -render
 
 # sleep 1800 

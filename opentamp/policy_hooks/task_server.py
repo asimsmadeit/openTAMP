@@ -95,9 +95,7 @@ class TaskServer(Server):
                 f.write(str(info))
 
             return
-        
-        # breakpoint()
- 
+
         new_node = LLSearchNode(plan_str, 
                                 prob=node.concr_prob, 
                                 domain=node.domain,

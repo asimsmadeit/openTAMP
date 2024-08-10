@@ -12,6 +12,7 @@ import imageio
 
 from PIL import Image
 import pybullet as P
+import json
 
 from opentamp.software_constants import *
 from opentamp.core.internal_repr.plan import Plan
@@ -20,6 +21,7 @@ from opentamp.policy_hooks.sample_list import SampleList
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 from opentamp.policy_hooks.save_video import save_video
 from opentamp.policy_hooks.search_node import *
+from opentamp.core.parsing.parse_problem_config import ParseProblemConfig
 
 
 LOG_DIR = 'experiment_logs/'
@@ -172,29 +174,45 @@ class Server(object):
         if x0 is None:
             x0, targets = self.new_problem()
 
-        initial, goal = self.agent.get_hl_info(x0, targets)
+        ## TODO put some of the initialization logic in get_hl_info for this problem
         problem = self._hyperparams['problem']
         domain = self._hyperparams['domain']
-        problem.goal = goal
-        abs_prob = self.agent.hl_solver.translate_problem(problem, goal=goal, initial=initial)
+        initial, goal, new_obj_arr, x0 = self.agent.get_hl_info(state=x0, targets=targets, problem=problem, domain=domain)
+        new_prob_json = json.load(open(self.config['prob_file']))  ## need to *refresh
+        for init in initial:
+            parse_init = init.replace('(', '').replace(')', '').split()
+            new_fact = {'type': parse_init[0], 'args': parse_init[1:]}
+            new_prob_json['init_preds'].append(new_fact)
+        for obj in new_obj_arr:
+            for p in new_prob_json['init_objs']:
+                if obj['name'] == p['name']:
+                    new_prob_json['init_objs'].remove(p)
+            new_prob_json['init_objs'].append(obj)
+
+        new_prob = ParseProblemConfig.parse(new_prob_json, domain)
+        new_prob.goal = goal
+        abs_prob = self.agent.hl_solver.translate_problem(new_prob, goal=goal, initial=initial)
         ref_x0 = self.agent.clip_state(x0)
         for pname, attr in self.agent.state_inds:
-            p = problem.init_state.params[pname]
+            p = new_prob.init_state.params[pname]
             if p.is_symbol(): continue
 
             inds = self.agent.state_inds[pname, attr]
             getattr(p, attr)[:,0] = ref_x0[inds]
 
         for targ, attr in self.agent.target_inds:
-            if targ in problem.init_state.params:
-                p = problem.init_state.params[targ]
+            if targ in new_prob.init_state.params:
+                p = new_prob.init_state.params[targ]
                 inds = self.agent.target_inds[targ, attr]
                 getattr(p, attr)[:,0] = targets[inds].copy()
+
+        ## TODO: add general method signature which consumes initial facts and goals, and sets attributes in the simulator
+        self.agent.populate_sim_with_facts(new_prob)
 
         prefix = []
         hlnode = HLSearchNode(abs_prob,
                              domain,
-                             problem,
+                             new_prob,
                              priority=0,
                              prefix=prefix,
                              llnode=None,
@@ -211,13 +229,13 @@ class Server(object):
                                                               self.agent.dX, 
                                                               self.agent.state_inds, 
                                                               1,)
-        x0, targets = x0[0], targets[0]
+        x0, targets = x0, []
         # target_vec = np.zeros(self.agent.target_dim)
         # for (tname, attr), inds in self.agent.target_inds.items():
         #     if attr != 'value': continue
         #     target_vec[inds] = targets[tname]
 
-        return x0, None  # removing targets
+        return x0[0], None  # removing targets
 
 
     def update(self, obs, mu, prc, wt, task, label, acts=[], ref_acts=[], terminal=[], aux=[], primobs=[], x=[]):

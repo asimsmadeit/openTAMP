@@ -35,6 +35,8 @@
         "PerformedInitObs": ["Robot"],
         "NotPerformedInitObs": ["Robot"],
         "CompletedMovement": ["Robot"],
+        "TriedBlindMove": ["Robot"],
+        "TriedDeliberateMove": ["Robot"],
         "PathClear": ["Robot", "Target", "Obstacle"],
         "CertainTarget": ["Target"],
         "ConfirmedTarget": ["Target"],

@@ -256,7 +256,7 @@ def get_state_action_inds_from_params(params, robot_name, attr_map, x_params={},
     '''
     # assert all(map(lambda a: a.train_policy, plan.actions))
     if not len(params):
-        return 0, {}, 0, {}
+        return 0, {}, 0, {}, 0
 
     params_to_x_inds, params_to_u_inds = {}, {}
     cur_x_ind, cur_u_ind = 0, 0
