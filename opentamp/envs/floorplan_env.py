@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 
 
 MOV_INCR = 10
+OBS_DIM = 12
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -27,14 +28,14 @@ class FloorplanEnv(gym.Env):
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.5,-0.5]), high=np.array([0.5, 0.5]), shape=(2,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*12), high=np.array([10.0]*12), shape=(12,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = self.position
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([10.0, 10.0])
         self.constraint_viol = False
 
     def compute_observation(self):
-        return np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
+        return np.concatenate([self.target - self.position] + [(obs - self.position)*4 for obs in self.obstacles if np.linalg.norm(obs - self.position) < 2.0 else np.array([0.0, 0.0])])
     
     def step(self, action):
         ## dx-dy navigation through the environment
@@ -73,7 +74,7 @@ class FloorplanEnv(gym.Env):
         self.curr_state = self.position
 
         for obstacle in self.obstacles:
-            if np.linalg.norm(self.position - obstacle) < 0.5:
+            if np.linalg.norm(self.position - obstacle) < 0.7:
                 self.constraint_viol = True
 
         observation = self.compute_observation()
