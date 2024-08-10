@@ -247,7 +247,7 @@ class RolloutServer(Server):
             # print([s.get(PAST_TASK_ENUM)[-1,:] for s in path])
             # print([s.get(PAST_POINT_ENUM)[-1,:] for s in path])
             # print([s.get(TASK_ENUM)[-1,:] for s in path])
-            self.save_video(path, val > 0, lab='vid_imit_'+str(i))
+            self.save_video(path, val > 0, lab='vid_imit_constr_viol_'+str(constraint_viol == 1.0)+'_'+str(i))
 
         avg_val = np.mean(np.array(vals))
         avg_viol = np.mean(np.array(constraint_viols))

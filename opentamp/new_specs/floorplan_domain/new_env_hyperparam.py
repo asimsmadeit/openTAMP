@@ -228,10 +228,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.THETA_VEC_ENUM,
                         ],
 
-        'recur_obs_include': [
-             utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_ARR_ENUM
-        ],
+        # 'recur_obs_include': [
+        #      utils.PAST_TASK_ARR_ENUM,
+        #      utils.PAST_MJCOBS_ARR_ENUM
+        # ],
 
         # 'cont_obs_include': [#utils.LIDAR_ENUM,
         #                 utils.MJC_SENSOR_ENUM,
@@ -256,8 +256,8 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
                             # utils.PAST_TASK_ENUM,
-                            utils.PAST_TASK_ARR_ENUM,
-                            utils.PAST_MJCOBS_ARR_ENUM,
+                            # utils.PAST_TASK_ARR_ENUM,
+                            # utils.PAST_MJCOBS_ARR_ENUM,
                             # utils.PAST_VAL_ENUM,
                             # utils.PAST_TARG_ENUM,
                             # utils.ONEHOT_GOAL_ENUM
@@ -265,10 +265,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         # 'cont_out_include': [utils.ANG_ENUM],
 
-        'prim_recur_obs_include': [
-             utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_ARR_ENUM
-        ],
+        # 'prim_recur_obs_include': [
+        #      utils.PAST_TASK_ARR_ENUM,
+        #      utils.PAST_MJCOBS_ARR_ENUM
+        # ],
 
         'prim_out_include': list(prob.get_prim_choices().keys()),
 
@@ -303,7 +303,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 # utils.FACTOREDTASK_ENUM: len(list(prob.get_prim_choices().keys())),
                 # utils.INIT_OBJ_POSE_ENUM: 2,
             },
-            
+
         'visual': False,
         'time_limit': TIME_LIMIT,
         'success_to_replace': 1,
