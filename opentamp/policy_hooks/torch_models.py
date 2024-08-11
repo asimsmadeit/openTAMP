@@ -40,16 +40,18 @@ class TorchNet(nn.Module):
         for sensor in self.config['out_include']:
             dim = self.config['sensor_dims'][sensor]
             self.output_dim += dim
+        if self.config.get('loss_fn', None) is not None and self.config.get('loss_fn', None) == 'GaussianNLLLoss':
+            self.output_dim *= 10 ## 5 times for the means, 5 times for the vars
 
         self._compute_idx()
 
         if self.config['build_conv']:
             self._build_conv_layers()
             
-            self.conv_to_fc = config.get('conv_to_fc', 'fp')
-            if self.conv_to_fc is 'fp':
-                self.fp_tensor = None
-                self._build_fp()
+            # self.conv_to_fc = config.get('conv_to_fc', 'fp')
+            # if self.conv_to_fc is 'fp':
+            #     self.fp_tensor = None
+            #     self._build_fp()
 
         if self.config['build_recur']:
             self._build_recur_layers()
@@ -98,17 +100,18 @@ class TorchNet(nn.Module):
         im_height = self.config['image_height']
         im_width = self.config['image_width']
         num_channels = self.config['image_channels']
-        image_input = torch.view(image_input, [-1, im_width, im_height, num_channels])
+        image_input = image_input.view([-1, im_width, im_height, num_channels])
         for conv_layer in self.conv_layers[:-1]:
+            print(image_input.shape)
             image_input = conv_layer(image_input)
             image_input = self.act_fn(image_input)
 
         image_input = conv_layer(image_input)
 
-        if self.conv_to_fc is 'fp':
-            image_input = self.compute_fp(image_input)
+        # if self.conv_to_fc is 'fp':
+        #     image_input = self.compute_fp(image_input)
 
-        image_input = torch.view(image_input, [n_pts, -1])
+        image_input = image_input.view([n_pts, -1])
         return torch.cat(tensors=[image_input, state_input], dim=1)
 
 
@@ -143,7 +146,7 @@ class TorchNet(nn.Module):
             self.fc_layers[idx] = layer.to(self.device)
 
         for idx, conv_layer in enumerate(self.conv_layers):
-            self.conv_layers = conv_layer.to(self.device)
+            self.conv_layers[idx] = conv_layer.to(self.device)
 
         if self.fp_tensors is not None:
             for idx, tensor in enumerate(self.fp_tensors):
@@ -192,6 +195,9 @@ class TorchNet(nn.Module):
         if self.loss_fn == 'precision_mse': 
             self.loss_fn = precision_mse
             self.use_precision = True
+        if self.loss_fn == 'GaussianNLLLoss':
+            self.loss_fn = torch.nn.GaussianNLLLoss(eps=1e-4)
+            self.use_precision = False
         if type(self.loss_fn) is str: self.loss_fn = getattr(F, self.loss_fn)
 
    
@@ -255,8 +261,8 @@ class TorchNet(nn.Module):
         x_map = torch.from_numpy(x_map)
         y_map = torch.from_numpy(y_map)
 
-        x_map = torch.view(x_map, [num_rows * num_cols])
-        y_map = torch.view(y_map, [num_rows * num_cols])
+        x_map = x_map.view([num_rows * num_cols])
+        y_map = y_map.view([num_rows * num_cols])
         self.fp_tensors = (x_map, y_map)
 
         # Compute size of output
@@ -266,13 +272,13 @@ class TorchNet(nn.Module):
 
 
     def compute_fp(self, input_layer):
-        if self.fp_tensors is None: self._build_fp(input_layer)
+        if self.fp_tensors is None: self._build_fp()
         _, num_fp, num_rows, num_cols = self.conv_output_dim
-        features = torch.view(features, [-1, num_rows*num_cols])
+        features = input_layer.view([-1, num_rows*num_cols])
         softmax = torch.nn.softmax(features)
         fp_x = torch.sum(torch.multiply(self.fp_tensors[0], softmax), dim=[1], keepdim=True)
         fp_y = torch.sum(torch.multiply(self.fp_tensors[1], softmax), dim=[1], keepdim=True)
-        fp = torch.view(torch.cat(tensors=[fp_x, fp_y], dim=1), [-1, num_fp*2])
+        fp = torch.cat(tensors=[fp_x, fp_y], dim=1).view([-1, num_fp*2])
         return fp
 
 
@@ -291,6 +297,10 @@ class TorchNet(nn.Module):
         else:
             if self.loss_fn == F.nll_loss:
                 y = torch.argmax(y, dim=-1).flatten()
+            elif type(self.loss_fn) == torch.nn.GaussianNLLLoss:
+                softplus = torch.nn.Softplus()
+                pred = pred.reshape(-1, 10, y.shape[1])
+                return self.loss_fn(pred[:,:5, :], torch.unsqueeze(y, 1), softplus(pred[:, 5:, :]))
             else:
                 pred = pred.flatten()
                 y = y.flatten()
@@ -354,7 +364,24 @@ class PolicyNet(TorchNet):
             obs[:, self.x_idx] = obs[:, self.x_idx].dot(self.scale) + self.bias
 
         with torch.no_grad():
-            act = self.forward(obs).cpu().detach().numpy()
+            if self.config.get('loss_fn', None) is not None and self.config.get('loss_fn', None) == 'GaussianNLLLoss':
+                # sample and return a Gaussian mixture (for now, K=5 hardcoded as in prior work)
+                act_preproc = self.forward(obs).cpu().detach()
+                act_preproc = act_preproc.reshape(10,-1)
+                means = act_preproc[:5, :]
+                variances = act_preproc[5:, :]
+                softplus = torch.nn.Softplus()
+                variances = softplus(variances)
+                variances = torch.stack([torch.diag(a) for _, a in enumerate(variances)])
+
+                D = torch.distributions
+                mix = D.Categorical(torch.ones(5,))
+                comp = D.MultivariateNormal(means, variances)
+                gmm = D.MixtureSameFamily(mix, comp)
+
+                act = gmm.sample().detach().numpy()
+            else:
+                act = self.forward(obs).cpu().detach().numpy()
 
         if noise is not None:
             act += noise

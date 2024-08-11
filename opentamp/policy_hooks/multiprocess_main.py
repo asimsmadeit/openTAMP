@@ -157,7 +157,7 @@ class MultiProcessMain(object):
                 'dim_hidden': self.config['dim_hidden'],
                 'act_fn': self.config.get('act_fn', 'relu'),
                 'output_fn': self.config.get('output_fn', None),
-                # 'loss_fn': self.config.get('ll_loss_fn', 'precision_mse'),
+                'loss_fn': self.config.get('ll_loss_fn', 'precision_mse'),
                 'conv_to_fc': 'fp',
                 # 'normalize': not add_image,
                 'normalize': False,
