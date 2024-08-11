@@ -436,6 +436,7 @@ class RolloutServer(Server):
                     if failures[i]:
                         node = self.spawn_problem(x0=x0s[i])  # spawn a planning instance
                         node.path = paths[i]
+                        node.priority=1 ## always choose this over spawned problems
                         if IS_BELIEF:
                             node.belief_true = samps[i]
                             node.observation_model = self._hyperparams['observation_model']()
