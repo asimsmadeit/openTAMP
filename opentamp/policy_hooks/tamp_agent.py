@@ -473,20 +473,23 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
 
         # breakpoint()
 
-        self.T = self.hor
+        if hor is None:
+            hor = self.hor ## defaults to default horizon value
+
+        self.T = hor
         sample = Sample(self)
         sample.init_t = 0
-        col_ts = np.zeros(self.T)
+        col_ts = np.zeros(hor)
         prim_choices = self.prob.get_prim_choices(self.task_list)
         sample.targets = self.target_vecs[condition].copy()
         n_steps = 0
         end_state = None
         cur_state = self.get_state() # x0
         sample.task = task
-        sample.set(TASK_ENUM, np.tile(np.array([1. if i == task[0] else 0. for i in range(len(self.task_list))]), (self.T, 1)))
+        sample.set(TASK_ENUM, np.tile(np.array([1. if i == task[0] else 0. for i in range(len(self.task_list))]), (hor, 1)))
 
         self.fill_sample(condition, sample, cur_state.copy(), 0, task, fill_obs=True)
-        for t in range(0, self.T):
+        for t in range(0, hor):
             noise_full = np.zeros((self.dU,))
 
             self.fill_sample(condition, sample, cur_state.copy(), t, task, fill_obs=True)

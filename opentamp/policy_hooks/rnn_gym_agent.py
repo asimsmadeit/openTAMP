@@ -18,7 +18,7 @@ class RnnGymAgent(GymAgent):
         self.past_point = 0
         self.past_val = 0
         self.past_task = -1.0
-        self.horizon = 20
+        self.horizon = 30
         self.past_task_arr = np.array([-1.] * self.horizon)
         self.past_obs_arr = np.array([-1.] * self.gym_env.observation_space.shape[0] * self.horizon)
 
@@ -51,6 +51,7 @@ class RnnGymAgent(GymAgent):
         past_mjc_obs_curr_arr[:t*self.gym_env.observation_space.shape[0]] = sample.get(utils.MJC_SENSOR_ENUM)[:t,:].flatten()
         sample.set(utils.PAST_MJCOBS_CURR_ARR_ENUM, past_mjc_obs_curr_arr, t)
         sample.set(utils.TIME_ENUM, np.array([t]), t)
+        # sample.set(utils.IM_ENUM, self.gym_env.render().flatten(), t)
 
     def store_hist_info(self, hist_info):
         self.num_tasks = hist_info[0] 
