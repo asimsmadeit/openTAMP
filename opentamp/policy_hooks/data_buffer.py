@@ -4,7 +4,7 @@ import os
 import time
 
 
-MAX_BUFFER = 40000
+MAX_BUFFER = 5000
 MIN_BUFFER = 1000
 
 
