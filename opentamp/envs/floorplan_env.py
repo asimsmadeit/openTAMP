@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 
 
 MOV_INCR = 10
-OBS_DIM = 12
+OBS_DIM = 18
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -35,7 +35,19 @@ class FloorplanEnv(gym.Env):
         self.constraint_viol = False
 
     def compute_observation(self):
-        return np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
+        obs_arr = [self.target - self.position] 
+        angles = np.arange(0, (33/16)*np.pi, np.pi/8)
+        for i in range(len(angles)-1):
+            min_dist = 2.0
+            for obs in self.obstacles:
+                obs_angle = np.arctan2(obs[1], obs[0]) % (2*np.pi)
+                if angles[i]<obs_angle and obs_angle < angles[i+1]:
+                    if np.linalg.norm(obs-self.position) < min_dist:
+                        min_dist = np.linalg.norm(obs-self.position)
+            obs_arr.append(np.array([min_dist]))
+
+
+        return np.concatenate(obs_arr)
     
     def step(self, action):
         ## dx-dy navigation through the environment
