@@ -44,7 +44,7 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 
-OBS_DIM = 18
+OBS_DIM = 34
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
@@ -216,6 +216,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
+                        # utils.IM_ENUM,
                         # utils.PAST_COUNT_ENUM,
                         # utils.PAST_TASK_ENUM,
                         # utils.ANG_ENUM,
@@ -286,6 +287,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_MJCOBS_ARR_ENUM: 20 * FloorplanEnvWrapper().observation_space.shape[0],
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
+                # utils.IM_ENUM: 480 * 640 * 3,
                 # utils.EE_ENUM: 2,
                 # utils.END_POSE_ENUM: 2,
                 # utils.GRIPPER_ENUM: 1,
@@ -311,6 +313,8 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'curric_thresh': -1,
         'n_thresh': -1,
         'expand_process': False,
+        # 'num_filters': [8, 8],
+        # 'filter_sizes': [8, 8],
         'descr': '',
         'her': False,
         'prim_decay': 0.95,
