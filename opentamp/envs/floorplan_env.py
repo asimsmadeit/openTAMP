@@ -35,13 +35,7 @@ class FloorplanEnv(gym.Env):
         self.constraint_viol = False
 
     def compute_observation(self):
-        obs_arr = [self.target - self.position] 
-        for obs in self.obstacles:
-            if np.linalg.norm(obs - self.position) < 2.0:
-                obs_arr.append((obs - self.position))
-            else:
-                obs_arr.append(np.array([6.0, 6.0]))
-        return np.concatenate(obs_arr)
+        return np.concatenate([self.target - self.position] + [obs - self.position for obs in self.obstacles])
     
     def step(self, action):
         ## dx-dy navigation through the environment
