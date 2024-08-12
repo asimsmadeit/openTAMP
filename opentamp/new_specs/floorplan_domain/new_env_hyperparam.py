@@ -324,7 +324,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'rollout_terminate_cond': rollout_terminate_cond,
         'postproc_assumed_goal': postproc_assumed_goal,
         'skolem_populate_fcn': skolem_populate_fcn,
-        'll_loss_fn': 'GaussianNLLLoss',
+        # 'll_loss_fn': 'GaussianNLLLoss',
         # 'cont_loss_fn': F.l1_loss,
     }
 

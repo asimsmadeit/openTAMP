@@ -31,7 +31,7 @@ class FloorplanEnv(gym.Env):
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = self.position
         self.low_bound = np.array([0.0, 0.0])
-        self.high_bound = np.array([10.0, 10.0])
+        self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
 
     def compute_observation(self):
@@ -53,7 +53,7 @@ class FloorplanEnv(gym.Env):
         ## dx-dy navigation through the environment
         ## break movement up into 10, and check if you cross 
         small_incr = action / MOV_INCR
-        for _ in range(MOV_INCR):
+        for _ in range(10):
             # if np.abs(self.position[0] // 1 - (self.position[0] + small_incr[0])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
             #     square_idx_new = int(((self.position[0] + small_incr[0]) // 1) * self.num_columns + ((self.position[1] + small_incr[1]) // 1))

@@ -225,7 +225,7 @@ class RolloutServer(Server):
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 30), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=30)
+            val, path = self.test_run(None, [], self.config.get('horizon', 300), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=300)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)

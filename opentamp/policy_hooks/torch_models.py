@@ -386,7 +386,7 @@ class PolicyNet(TorchNet):
         if noise is not None:
             act += noise
 
-        return act.flatten() if flatten else act
+        return act.flatten()/10 if flatten else act/10
 
 
     def task_distr(self, obs, bounds, eta=1., cont=False):

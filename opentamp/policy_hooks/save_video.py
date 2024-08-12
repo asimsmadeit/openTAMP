@@ -23,7 +23,7 @@ def save_video(fname, dname='', arr=None, savepath=None):
     if os.path.isfile(vname): return
     if arr is None: arr = np.load(fname)
     #print('Saved video', vname)
-    imageio.mimsave(vname, arr, duration=0.01)
+    imageio.mimsave(vname, arr, duration=0.0001)
     '''
     fig, ax = plt.subplots()
     fig.set_tight_layout(True)
