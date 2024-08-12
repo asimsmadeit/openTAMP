@@ -646,7 +646,7 @@ class Server(object):
             st = 0
 
             for t in ts_range:
-                if t % 10 == 0:
+                if t % 1 == 0:
                     ims = []
                     for ind, cam_id in enumerate(cam_ids):
                         if annotate and ind == 0:

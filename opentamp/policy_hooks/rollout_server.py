@@ -220,12 +220,12 @@ class RolloutServer(Server):
         for i in range(20):
             x0 = self.agent.gym_env.get_random_init_state()
             node = self.spawn_problem(x0=x0)
-            self.agent.populate_sim_with_facts(node.concr_prob)
             self.agent.reset_to_state(x0)
+            self.agent.populate_sim_with_facts(node.concr_prob)
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 300), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=300)
+            val, path = self.test_run(None, [], self.config.get('horizon', 30), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=30)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
