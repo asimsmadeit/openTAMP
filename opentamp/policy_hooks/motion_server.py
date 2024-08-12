@@ -336,7 +336,7 @@ class MotionServer(Server):
         path = []
 
         if refine_success and replan_fail_step == -1:
-            # domain-specific sample population method for agent
+            # domain-specific sample population method for agent            
             self.agent.reset_to_state(node.x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
 

@@ -219,9 +219,9 @@ class RolloutServer(Server):
 
         for i in range(20):
             x0 = self.agent.gym_env.get_random_init_state()
-            self.agent.reset_to_state(x0)
             node = self.spawn_problem(x0=x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
+            self.agent.reset_to_state(x0)
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)

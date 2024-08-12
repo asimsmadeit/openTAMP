@@ -33,6 +33,8 @@ class FloorplanEnv(gym.Env):
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
+        self.curr_angle = 0.0
+        self.init_angle = 0.0
 
     def compute_observation(self):
         obs_arr = [self.target - self.position] 
@@ -50,9 +52,12 @@ class FloorplanEnv(gym.Env):
         return np.concatenate(obs_arr)
     
     def step(self, action):
+        self.curr_angle += action[1]
         ## dx-dy navigation through the environment
         ## break movement up into 10, and check if you cross 
-        small_incr = action / MOV_INCR
+        xy_action = np.array([action[0] * np.cos(self.curr_angle), action[0] * np.sin(self.curr_angle)])
+        
+        small_incr = xy_action / MOV_INCR
         for _ in range(10):
             # if np.abs(self.position[0] // 1 - (self.position[0] + small_incr[0])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
@@ -99,6 +104,8 @@ class FloorplanEnv(gym.Env):
         # init_square = random.randrange(self.width * self.height)
         self.position = np.array([2.0, 1.0]) ## TODO change, hard-coded for now
         self.target = np.array([0.0, 0.0])
+        self.curr_angle = 0.0
+        self.init_angle = 0.0
         self.curr_state = self.position
         self.constraint_viol = False
         return self.compute_observation()
@@ -165,6 +172,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.position = state
         self.curr_state = self.position
         self.constraint_viol = False
+        # self.init_angle = 0.0
+        self.curr_angle = self.init_angle
         observation = self.compute_observation()
         return observation
 
@@ -250,6 +259,10 @@ class FloorplanEnvWrapper(FloorplanEnv):
                 self.obstacles.append(param.value.reshape(-1))
             elif param._type == 'Robot':
                 self.position = param.pose[:,0].reshape(-1)
+
+        rel_targ = self.target - self.position
+        self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
+        self.curr_angle = self.init_angle
 
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):

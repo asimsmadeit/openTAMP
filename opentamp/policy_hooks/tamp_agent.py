@@ -98,34 +98,35 @@ class OptimalTrigPolicy:
         self.state_inds = state_inds
         self.opt_traj = opt_traj
 
-    def compute_angle(self, arr):
-        if np.abs(arr[0]) < 0.01:
-            return np.pi/2 if arr[0]*arr[1] > 0 else -np.pi/2
-        elif arr[0] > 0:
-            return np.arctan(arr[1]/arr[0])
-        else:
-            if arr[1] > 0:
-                return np.arctan(arr[1]/arr[0]) + np.pi
-            else:
-                return np.arctan(arr[1]/arr[0]) - np.pi
+    # def compute_angle(self, arr):
+    #     if np.abs(arr[0]) < 0.01:
+    #         return np.pi/2 if arr[0]*arr[1] > 0 else -np.pi/2
+    #     elif arr[0] > 0:
+    #         return np.arctan(arr[1]/arr[0])
+    #     else:
+    #         if arr[1] > 0:
+    #             return np.arctan(arr[1]/arr[0]) + np.pi
+    #         else:
+    #             return np.arctan(arr[1]/arr[0]) - np.pi
 
 
     ## optimal policy simply emulates the actions taken along the optimal trajectory, as given here
     def act(self, X, O, t, noise=None):
         u = np.zeros(self.dU)
+        targ_rel = self.opt_traj[-1,:]-self.opt_traj[0,:]  ## distance travelled is simply the target 
         for param, attr in self.action_inds:
             if attr == 'pose':
                 if t==0:
-                    relative_vec = (self.opt_traj[1, self.action_inds[param, attr]] - self.opt_traj[0, self.action_inds[param, attr]])
-                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec, ord=2), self.compute_angle(relative_vec)]) * ACTION_SCALE
+                    relative_vec_1 = (self.opt_traj[1, self.action_inds[param, attr]] - self.opt_traj[0, self.action_inds[param, attr]])
+                    relative_vec_2 = targ_rel
+                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
                 elif t < len(self.opt_traj) - 1:
                     relative_vec_1 = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
                     relative_vec_2 = (self.opt_traj[t, self.action_inds[param, attr]] - self.opt_traj[t-1, self.action_inds[param, attr]])
-                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), self.compute_angle(relative_vec_1) - self.compute_angle(relative_vec_2)]) * ACTION_SCALE
+                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
                 else:
-                    relative_vec_1 = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]])
-                    relative_vec_2 = (self.opt_traj[-2, self.action_inds[param, attr]] - self.opt_traj[-3, self.action_inds[param, attr]])
-                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), self.compute_angle(relative_vec_1) - self.compute_angle(relative_vec_2)]) * ACTION_SCALE
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
 
             else:
                 # if  t < len(self.opt_traj) - 1:
