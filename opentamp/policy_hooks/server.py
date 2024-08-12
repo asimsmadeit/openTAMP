@@ -646,20 +646,21 @@ class Server(object):
             st = 0
 
             for t in ts_range:
-                ims = []
-                for ind, cam_id in enumerate(cam_ids):
-                    if annotate and ind == 0:
-                        ims.append(self.agent.get_annotated_image(step, t, cam_id=cam_id))
-                    else:
-                        ims.append(self.agent.get_image(step.get_X(t=t), cam_id=cam_id))
-                #breakpoint()
-                im = np.concatenate(ims, axis=1)
-                buf.append(im)
+                if t % 10 == 0:
+                    ims = []
+                    for ind, cam_id in enumerate(cam_ids):
+                        if annotate and ind == 0:
+                            ims.append(self.agent.get_annotated_image(step, t, cam_id=cam_id))
+                        else:
+                            ims.append(self.agent.get_image(step.get_X(t=t), cam_id=cam_id))
+                    #breakpoint()
+                    im = np.concatenate(ims, axis=1)
+                    buf.append(im)
             self.agent.target_vecs[0] = old_vec
         init_t = time.time()
         # TODO: hardcoded individual video name for now
         print('Saving video to: ', LOG_DIR+self._hyperparams['weight_dir']+'/videos/'+lab+'.gif')
-        imageio.mimsave(LOG_DIR+self._hyperparams['weight_dir']+'/videos/'+lab+'.gif', np.array(buf), duration=0.0001)
+        imageio.mimsave(LOG_DIR+self._hyperparams['weight_dir']+'/videos/'+lab+'.gif', np.array(buf), duration=0.001)
         save_video(fname, dname=self._hyperparams['descr'], arr=np.array(buf), savepath=self.video_dir)
         self.agent.image_height = old_h
         self.agent.image_width = old_w

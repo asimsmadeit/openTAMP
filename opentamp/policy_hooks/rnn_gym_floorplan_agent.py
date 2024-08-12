@@ -13,7 +13,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         init_loc = np.random.rand(2, 1) * 5 ## random init location in the grid
         
         new_rand_locs = []
-        while len(new_rand_locs) < 4:
+        while len(new_rand_locs) < 6:
             prop_sample = np.random.rand(2) * 5
             if len(new_rand_locs) > 0:
                 if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.75:
