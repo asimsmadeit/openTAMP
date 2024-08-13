@@ -16,7 +16,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         while len(new_rand_locs) < 6:
             prop_sample = np.random.rand(2) * 5
             if len(new_rand_locs) > 0:
-                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.75:
+                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.6:
                     continue
             else:
                 if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
@@ -24,7 +24,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             
             is_close = False
             for loc in new_rand_locs:
-                if np.linalg.norm(prop_sample-loc) < 1.5:
+                if np.linalg.norm(prop_sample-loc) < 0.6:
                     is_close = True
             
             if is_close:
@@ -37,7 +37,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         rooms = [([0.0, 0.0], [5.0, 5.0])] ## room boundaries
         doors = [] ## locations
         walls = [] # list of endpoints
-        obstacles = [] # list of positions
+        obstacles = new_rand_locs[1:] # list of positions
         locations = [(init_loc.reshape(-1,), 0)]
         target = (new_rand_locs[0],0)
         connections = []
