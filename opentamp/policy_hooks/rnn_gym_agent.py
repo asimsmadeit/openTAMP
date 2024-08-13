@@ -18,7 +18,7 @@ class RnnGymAgent(GymAgent):
         self.past_point = 0
         self.past_val = 0
         self.past_task = -1.0
-        self.horizon = 300
+        self.horizon = 40
         self.past_task_arr = np.array([-1.] * self.horizon)
         self.past_obs_arr = np.array([-1.] * self.gym_env.observation_space.shape[0] * self.horizon)
 

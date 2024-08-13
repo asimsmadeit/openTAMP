@@ -222,10 +222,11 @@ class RolloutServer(Server):
             node = self.spawn_problem(x0=x0)
             self.agent.reset_to_state(x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
+            print(self.agent.gym_env.curr_angle)
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 30), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=30)
+            val, path = self.test_run(None, [], self.config.get('horizon', 40), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=40)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -400,7 +401,7 @@ class RolloutServer(Server):
             nt = 500 # rlen * hor
 
             goal = self.agent.goal(0, targets)
-            val, path = self.deploy_run(x0, targets, 30, hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=25)
+            val, path = self.deploy_run(x0, targets, 40, hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=40)
         # print(path[-1].get_obs().shape)
         print('REACHED END')
 

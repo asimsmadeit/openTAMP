@@ -147,6 +147,98 @@ class OptimalTrigPolicy:
         return True
 
 
+class OptimalTrigPolicyRetime:
+    def __init__(self, dU, action_inds, state_inds, opt_traj):
+        self.dU = dU
+        self.action_inds = action_inds
+        self.state_inds = state_inds
+        self.opt_traj = opt_traj
+
+    # def compute_angle(self, arr):
+    #     if np.abs(arr[0]) < 0.01:
+    #         return np.pi/2 if arr[0]*arr[1] > 0 else -np.pi/2
+    #     elif arr[0] > 0:
+    #         return np.arctan(arr[1]/arr[0])
+    #     else:
+    #         if arr[1] > 0:
+    #             return np.arctan(arr[1]/arr[0]) + np.pi
+    #         else:
+    #             return np.arctan(arr[1]/arr[0]) - np.pi
+
+    def compute_traj(self, opt_traj, v1=0.5, v2=0.2):
+        traj = opt_traj
+        print(traj)
+        new_traj = [traj[0, :]]
+        interval_freq = 10
+        curr_position = traj[0,:]
+        curr_traj_idx = 0
+        curr_waypoint_idx = 0
+        while curr_traj_idx < len(traj)-1:
+            if np.linalg.norm(traj[-1, :] - curr_position) < 0.5:
+                break
+            while curr_waypoint_idx < interval_freq:
+                v = v1 if curr_traj_idx < len(traj)-2 else v2
+                curr_waypoint_pos = traj[curr_traj_idx] + (curr_waypoint_idx/interval_freq) * (traj[curr_traj_idx+1, :] - traj[curr_traj_idx, :])
+                if np.linalg.norm(curr_waypoint_pos - curr_position) > v:
+                    new_traj.append(curr_waypoint_pos)
+                    curr_position = curr_waypoint_pos
+                    break
+                else:
+                    curr_waypoint_idx += 1
+                    if curr_waypoint_idx == interval_freq:
+                        curr_traj_idx +=1
+            if curr_waypoint_idx == interval_freq:
+                curr_waypoint_idx = 0
+
+        # add finishing endpoints of trajectory, if needed
+        new_traj.extend(traj[traj_idx, :].reshape(-1,) for traj_idx in range(curr_traj_idx+1, len(traj)))
+        if curr_traj_idx == len(traj)-1:
+            new_traj.append(traj[-1, :])
+        print(new_traj)
+        new_traj = np.stack(new_traj)
+        return new_traj
+
+
+    ## optimal policy simply emulates the actions taken along the optimal trajectory, as given here
+    def act(self, X, O, t, noise=None):
+        u = np.zeros(self.dU)
+
+        self.opt_traj = self.compute_traj(self.opt_traj, v1=0.3)
+
+        targ_rel = self.opt_traj[-1,:]-self.opt_traj[0,:]  ## distance travelled is simply the target   
+        for param, attr in self.action_inds:
+            if attr == 'pose':
+                if t==0:
+                    relative_vec_1 = (self.opt_traj[1, self.action_inds[param, attr]] - self.opt_traj[0, self.action_inds[param, attr]])
+                    relative_vec_2 = targ_rel
+                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
+                elif t < len(self.opt_traj) - 1:
+                    relative_vec_1 = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
+                    relative_vec_2 = (self.opt_traj[t, self.action_inds[param, attr]] - self.opt_traj[t-1, self.action_inds[param, attr]])
+                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
+                else:
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+
+            else:
+                # if  t < len(self.opt_traj) - 1:
+                #     relative_vec = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
+                # else:
+                #     relative_vec = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]])
+                # if np.linalg.norm(relative_vec) < 0.01:
+                #     u[self.action_inds[param,attr]] = 0.0 ## no change in angle if sufficiently small change in distance
+                # else:
+                if t < len(self.opt_traj) - 1:
+                    u[self.action_inds[param,attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+                else:
+                    u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]]) * ACTION_SCALE
+        return u
+
+
+    def is_initialized(self):
+        return True
+
+
 class TAMPAgent(Agent, metaclass=ABCMeta):
     def __init__(self, hyperparams):
         Agent.__init__(self, hyperparams)
@@ -184,7 +276,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.num_objs = self.config.get('num_objs', 1)
         self.rlen = self.config.get('rlen', 4 + 2 * self.num_objs * len(self.task_list))
         self.hor = self.config.get('horizon', 20)
-        self.hor = 20 ## add 5 more steps for rollout
+        self.hor = 40 ## add 5 more steps for rollout
         self._eval_mode = False
         self.retime = self.config['master_config'].get('retime', False)
         if self.retime: self.rlen *= 2
@@ -219,7 +311,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         if self.config['master_config'].get('absolute_policy', False):
             self.optimal_pol_cls = OptimalAbsolutePolicy
         elif self.config['master_config'].get('trig_policy', False):
-            self.optimal_pol_cls = OptimalTrigPolicy
+            self.optimal_pol_cls = OptimalTrigPolicyRetime
         else:
             self.optimal_pol_cls = OptimalPolicy
         self.hist_len = self.config['hist_len']
