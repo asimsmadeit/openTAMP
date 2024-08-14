@@ -167,15 +167,14 @@ class OptimalTrigPolicyRetime:
 
     def compute_traj(self, opt_traj, v1=0.5, v2=0.2):
         traj = opt_traj
-        print(traj)
         new_traj = [traj[0, :]]
         interval_freq = 10
         curr_position = traj[0,:]
         curr_traj_idx = 0
         curr_waypoint_idx = 0
         while curr_traj_idx < len(traj)-1:
-            if np.linalg.norm(traj[-1, :] - curr_position) < 0.5:
-                break
+            # if np.linalg.norm(traj[-1, :] - curr_position) < 1.0:
+            #     break
             while curr_waypoint_idx < interval_freq:
                 v = v1 if curr_traj_idx < len(traj)-2 else v2
                 curr_waypoint_pos = traj[curr_traj_idx] + (curr_waypoint_idx/interval_freq) * (traj[curr_traj_idx+1, :] - traj[curr_traj_idx, :])
@@ -194,7 +193,6 @@ class OptimalTrigPolicyRetime:
         new_traj.extend(traj[traj_idx, :].reshape(-1,) for traj_idx in range(curr_traj_idx+1, len(traj)))
         if curr_traj_idx == len(traj)-1:
             new_traj.append(traj[-1, :])
-        print(new_traj)
         new_traj = np.stack(new_traj)
         return new_traj
 
@@ -203,35 +201,35 @@ class OptimalTrigPolicyRetime:
     def act(self, X, O, t, noise=None):
         u = np.zeros(self.dU)
 
-        self.opt_traj = self.compute_traj(self.opt_traj, v1=0.3)
+        opt_traj = self.compute_traj(self.opt_traj, v1=0.2)
+        targ_rel = opt_traj[-1,:]-opt_traj[0,:]  ## distance travelled is simply the target rel pose from start
 
-        targ_rel = self.opt_traj[-1,:]-self.opt_traj[0,:]  ## distance travelled is simply the target   
+        curr_angle = np.arctan2(targ_rel[1], targ_rel[0])
+        
+        for i in range(min(t, len(opt_traj)-1)):
+            targ_rel_1 = opt_traj[-1,:] - opt_traj[i, :]
+            targ_rel_2 = opt_traj[-1,:] - opt_traj[i+1, :]
+            rel_angle_change = np.arctan2(targ_rel_1[1], targ_rel_1[0]) - np.arctan2(targ_rel_2[1], targ_rel_2[0])
+            curr_angle += rel_angle_change            
+
         for param, attr in self.action_inds:
             if attr == 'pose':
-                if t==0:
-                    relative_vec_1 = (self.opt_traj[1, self.action_inds[param, attr]] - self.opt_traj[0, self.action_inds[param, attr]])
-                    relative_vec_2 = targ_rel
-                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
-                elif t < len(self.opt_traj) - 1:
-                    relative_vec_1 = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
-                    relative_vec_2 = (self.opt_traj[t, self.action_inds[param, attr]] - self.opt_traj[t-1, self.action_inds[param, attr]])
-                    u[self.action_inds[param, attr]] = np.array([np.linalg.norm(relative_vec_1, ord=2), np.arctan2(relative_vec_1[1], relative_vec_1[0]) - np.arctan2(relative_vec_2[1], relative_vec_2[0])]) * ACTION_SCALE
+                if t < len(opt_traj) - 1:
+                    rot_matrix = np.array([[np.cos(curr_angle), np.sin(curr_angle)], [-np.sin(curr_angle), np.cos(curr_angle)]])
+                    xy_rot = rot_matrix @ (opt_traj[t+1, self.action_inds[param, attr]] - opt_traj[t, self.action_inds[param, attr]]) 
+                    u[self.action_inds[param, attr]] = xy_rot
                 else:
-                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
-                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+                    u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
 
             else:
-                # if  t < len(self.opt_traj) - 1:
-                #     relative_vec = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]])
-                # else:
-                #     relative_vec = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]])
-                # if np.linalg.norm(relative_vec) < 0.01:
-                #     u[self.action_inds[param,attr]] = 0.0 ## no change in angle if sufficiently small change in distance
-                # else:
-                if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param,attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+                if t < len(opt_traj) - 1:
+                    targ_rel_1 = opt_traj[-1,:] - opt_traj[t, :]
+                    targ_rel_2 = opt_traj[-1,:] - opt_traj[t+1, :]
+                    rel_angle_change = np.arctan2(targ_rel_1[1], targ_rel_1[0]) - np.arctan2(targ_rel_2[1], targ_rel_2[0])
+
+                    u[self.action_inds[param,attr]] = (rel_angle_change) * ACTION_SCALE
                 else:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[-1, self.action_inds[param, attr]] - self.opt_traj[-2, self.action_inds[param, attr]]) * ACTION_SCALE
+                    u[self.action_inds[param, attr]] =  (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
         return u
 
 
@@ -276,7 +274,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.num_objs = self.config.get('num_objs', 1)
         self.rlen = self.config.get('rlen', 4 + 2 * self.num_objs * len(self.task_list))
         self.hor = self.config.get('horizon', 20)
-        self.hor = 40 ## add 5 more steps for rollout
+        self.hor = 100 ## add 5 more steps for rollout
         self._eval_mode = False
         self.retime = self.config['master_config'].get('retime', False)
         if self.retime: self.rlen *= 2
@@ -570,6 +568,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             hor = self.hor ## defaults to default horizon value
 
         self.T = hor
+        print(hor)
         sample = Sample(self)
         sample.init_t = 0
         col_ts = np.zeros(hor)
@@ -618,8 +617,8 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             col_ts[t] = col
             new_state = self.get_state()
 
-            if len(self._x_delta)-1:
-                self._x_delta = np.r_[self._x_delta[1:], [new_state]]
+            # if len(self._x_delta)-1:
+            #     self._x_delta = np.r_[self._x_delta[1:], [new_state]]
 
             if len(self._prev_task)-1:
                 self._prev_task = np.r_[self._prev_task[1:], [sample.get_prim_out(t=t)]]
@@ -728,8 +727,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
                                   state, 
                                   task, 
                                   noisy=False, 
-                                  skip_opt=True, 
-                                  hor=len(opt_traj))
+                                  skip_opt=True)
         sample.set_ref_X(sample.get_X())
         sample.set_ref_U(sample.get_U())
 

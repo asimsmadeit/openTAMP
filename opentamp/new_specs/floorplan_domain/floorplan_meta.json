@@ -16,7 +16,8 @@
             "value": "Vector2d"
         },
         "Robot": {
-            "pose": "Vector2d"
+            "pose": "Vector2d",
+            "theta": "Vector1d"
         },
         "Room": {
             "value": "Vector2d",

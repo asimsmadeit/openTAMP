@@ -16,7 +16,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         while len(new_rand_locs) < 6:
             prop_sample = np.random.rand(2) * 5
             if len(new_rand_locs) > 0:
-                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.6:
+                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.7:
                     continue
             else:
                 if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
@@ -24,7 +24,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             
             is_close = False
             for loc in new_rand_locs:
-                if np.linalg.norm(prop_sample-loc) < 0.6:
+                if np.linalg.norm(prop_sample-loc) < 0.8:
                     is_close = True
             
             if is_close:
@@ -125,6 +125,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         new_obj_arr.append({
             'name': 'rob',
             'pose': init_loc.reshape(-1),
+            'theta': np.array([0.]),
             'type': 'Robot'
         })
 
@@ -144,7 +145,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         # new_obj_arr = [room1, room2, room3, door1, door2, l0, l1, l2, l3, l4, l5, l6, w1, w2, w3, w4, domain_settings, o1]
 
-        return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, init_loc.reshape(-1,)
+        return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([init_loc.reshape(-1,), np.array([0.0])])
 
     def populate_sim_with_facts(self, problem):
         self.gym_env.populate_sim_with_facts(problem)

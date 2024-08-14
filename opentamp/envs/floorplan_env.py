@@ -29,7 +29,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.5,-0.5]), high=np.array([0.5, 0.5]), shape=(2,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
-        self.curr_state = self.position
+        self.curr_state = np.concatenate([self.position, np.array([0.])])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
@@ -41,13 +41,13 @@ class FloorplanEnv(gym.Env):
         obs_arr = [rotation_matrix @ (self.target - self.position)]
         angles = np.arange(0, (33/16)*np.pi, np.pi/16)
         for i in range(len(angles)-1):
-            min_dist = 2.0
+            min_dist = 3.0
             for obs in self.obstacles:
                 obs_angle = (np.arctan2(obs[1], obs[0])  - self.curr_angle) % (2*np.pi)
-                if angles[i]<=obs_angle and obs_angle < angles[i+1]:
+                if angles[i] <= obs_angle and obs_angle < angles[i+1]:
                     if np.linalg.norm(obs-self.position) < min_dist:
                         min_dist = np.linalg.norm(obs-self.position)
-            if min_dist < 2.0:
+            if min_dist < 3.0:
                 obs_arr.append(np.array([min_dist]))
             else:
                 obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
@@ -55,10 +55,11 @@ class FloorplanEnv(gym.Env):
         return np.concatenate(obs_arr)
     
     def step(self, action):
-        self.curr_angle += action[1]
+        # self.curr_angle += action[1]
         ## dx-dy navigation through the environment
         ## break movement up into 10, and check if you cross 
-        xy_action = np.array([action[0] * np.cos(self.curr_angle), action[0] * np.sin(self.curr_angle)])
+        rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
+        xy_action = rotation_matrix @ (action[:2])
         
         small_incr = xy_action / MOV_INCR
         for _ in range(10):
@@ -91,10 +92,11 @@ class FloorplanEnv(gym.Env):
             else:
                 self.position += small_incr
 
-        self.curr_state = self.position
+        self.curr_state = np.concatenate([self.position, np.array([0.])])
+        self.curr_angle += action[2]
 
         for obstacle in self.obstacles:
-            if np.linalg.norm(self.position - obstacle) < 0.5:
+            if np.linalg.norm(self.position - obstacle) < 0.3:
                 self.constraint_viol = True
 
         observation = self.compute_observation()
@@ -109,7 +111,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0, 0.0])
         self.curr_angle = 0.0
         self.init_angle = 0.0
-        self.curr_state = self.position
+        self.curr_state = np.concatenate([self.position, np.array([0.])])
         self.constraint_viol = False
         return self.compute_observation()
     
@@ -172,8 +174,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
     def reset_to_state(self, state):
         # self.curr_state[:3] = state[:3]
         # self.curr_state[5:7] = state[5:7]
-        self.position = state
-        self.curr_state = self.position
+        self.position = state[:2]
+        self.curr_state = np.concatenate([self.position, np.array([0.])])
         self.constraint_viol = False
         # self.init_angle = 0.0
         self.curr_angle = self.init_angle
@@ -182,11 +184,11 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_vector(self):
         state_vector_include = {
-            'rob': ['pose']
+            'rob': ['pose', 'theta']
         }
         
         action_vector_include = {
-            'rob': ['pose']
+            'rob': ['pose', 'theta']
         }
 
         target_vector_include = {
@@ -231,7 +233,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
         ## initalize to center
         arr = self.reset()
-        return arr[:2]
+        return np.concatenate([arr[:2], np.array([0.0])])
 
     def postproc_im(self, base_im, s, t, cam_id):
         return base_im
@@ -270,10 +272,10 @@ class FloorplanEnvWrapper(FloorplanEnv):
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):
         # angle = self.curr_state[2]
-        goal_rel_pose = self.target - self.curr_state
+        goal_rel_pose = self.target - self.position
         # # if pointing directly at the object
 
-        if np.linalg.norm(goal_rel_pose) <= 0.3:
+        if np.linalg.norm(goal_rel_pose) <= 0.5:
             return 0.0
         else:
             return 1.0
