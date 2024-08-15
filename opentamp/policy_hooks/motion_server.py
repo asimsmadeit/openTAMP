@@ -241,7 +241,7 @@ class MotionServer(Server):
         if len(node.path):
             init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
             for s in node.path:
-                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
+                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1::5, :]), axis=0)
 
             plan.state_inds = self.agent.state_inds
 
@@ -340,7 +340,11 @@ class MotionServer(Server):
             self.agent.reset_to_state(node.x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
 
+            # fact_dict = self.agent.gym_env.return_dict_with_facts()
+
             self.config['sample_fill_method'](path, plan, self.agent, x0)
+
+            # self.log_path(path, 10, aux=fact_dict)
 
             end_t = time.time()
 
