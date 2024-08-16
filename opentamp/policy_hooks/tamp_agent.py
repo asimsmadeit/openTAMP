@@ -201,7 +201,8 @@ class OptimalTrigPolicyRetime:
     def act(self, X, O, t, noise=None):
         u = np.zeros(self.dU)
 
-        opt_traj = self.compute_traj(self.opt_traj, v1=0.2)
+        # opt_traj = self.compute_traj(self.opt_traj, v1=0.2)
+        opt_traj = self.opt_traj
         targ_rel = opt_traj[-1,:]-opt_traj[0,:]  ## distance travelled is simply the target rel pose from start
 
         curr_angle = np.arctan2(targ_rel[1], targ_rel[0])
@@ -274,7 +275,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.num_objs = self.config.get('num_objs', 1)
         self.rlen = self.config.get('rlen', 4 + 2 * self.num_objs * len(self.task_list))
         self.hor = self.config.get('horizon', 20)
-        self.hor = 100 ## add 5 more steps for rollout
+        self.hor = 25 ## add 5 more steps for rollout
         self._eval_mode = False
         self.retime = self.config['master_config'].get('retime', False)
         if self.retime: self.rlen *= 2
