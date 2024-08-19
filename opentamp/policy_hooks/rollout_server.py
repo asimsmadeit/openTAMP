@@ -627,7 +627,7 @@ class RolloutServer(Server):
         old_eta = self.eta
         debug = np.random.uniform() < 0.1
         has_terminated = False
-        # fact_dict = self.agent.gym_env.return_dict_with_facts()
+        fact_dict = self.agent.gym_env.return_dict_with_facts()
         while t < max_t and self.agent.feasible_state(state, targets) and not has_terminated:
             self.config['rollout_fill_method'](path, self.agent)
             l = self.get_task(state, targets, l, soft)
