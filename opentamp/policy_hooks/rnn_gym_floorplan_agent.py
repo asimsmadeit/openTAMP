@@ -6,40 +6,45 @@ from opentamp.core.internal_repr.parameter import *
 
 import numpy as np
 import json
+import random 
 
 class RnnGymFloorplanAgent(RnnGymAgent):
     def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0):
         # TODO: randomization logic for initial stuff...
         init_loc = np.random.rand(2, 1) * 5 ## random init location in the grid
         
-        new_rand_locs = []
-        while len(new_rand_locs) < 6:
-            prop_sample = np.random.rand(2) * 5
-            if len(new_rand_locs) > 0:
-                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.6:
-                    continue
-            else:
-                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
-                    continue
+        # new_rand_locs = []
+        # while len(new_rand_locs) < 6:
+        #     prop_sample = np.random.rand(2) * 5
+        #     if len(new_rand_locs) > 0:
+        #         if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.6:
+        #             continue
+        #     else:
+        #         if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
+        #             continue
             
-            is_close = False
-            for loc in new_rand_locs:
-                if np.linalg.norm(prop_sample-loc) < 0.8:
-                    is_close = True
+        #     is_close = False
+        #     for loc in new_rand_locs:
+        #         if np.linalg.norm(prop_sample-loc) < 0.8:
+        #             is_close = True
             
-            if is_close:
-                continue
+        #     if is_close:
+        #         continue
 
-            new_rand_locs.append(prop_sample)
+        #     new_rand_locs.append(prop_sample)
         
         # parameters for setting up a new floorplan domain
 
         rooms = [([0.0, 0.0], [5.0, 5.0])] ## room boundaries
         doors = [] ## locations
         walls = [] # list of endpoints
-        obstacles = new_rand_locs[1:] # list of positions
-        locations = [(init_loc.reshape(-1,), 0)]
-        target = (new_rand_locs[0],0)
+        possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
+        random_num = random.randrange(10)
+        obstacles = [] # new_rand_locs[1:] # list of positions
+        if random_num < len(possible_obstacles):
+            obstacles.append(possible_obstacles[random_num])
+        locations = [([3., 0.5], 0)]
+        target = ([3., 4.5], 0) # (new_rand_locs[0],0)
         connections = []
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
 
@@ -124,7 +129,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         new_obj_arr.append({
             'name': 'rob',
-            'pose': init_loc.reshape(-1),
+            'pose': locations[0][0],
             'theta': np.array([0.]),
             'type': 'Robot'
         })
@@ -145,7 +150,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         # new_obj_arr = [room1, room2, room3, door1, door2, l0, l1, l2, l3, l4, l5, l6, w1, w2, w3, w4, domain_settings, o1]
 
-        return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([init_loc.reshape(-1,), np.array([0.0])])
+        return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
 
     def populate_sim_with_facts(self, problem):
         self.gym_env.populate_sim_with_facts(problem)

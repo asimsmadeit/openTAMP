@@ -18,7 +18,7 @@ import time
 import traceback
 import torch
 
-dmove = 0.5
+dmove = 0.25
 
 class DoorConnectsLocs(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -290,7 +290,7 @@ class PathClear(ExprPredicate):
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((1, 1)) * 0.25
+        val = -np.ones((1, 1)) * 1.0
         # val = np.zeros((1, 1))
         e = LEqExpr(col_expr, val)
         super(PathClear, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)

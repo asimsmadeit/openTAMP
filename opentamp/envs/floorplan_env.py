@@ -96,7 +96,7 @@ class FloorplanEnv(gym.Env):
         self.curr_angle += action[2]
 
         for obstacle in self.obstacles:
-            if np.linalg.norm(self.position - obstacle) < 0.3:
+            if np.linalg.norm(self.position - obstacle) < 0.5:
                 self.constraint_viol = True
 
         observation = self.compute_observation()
@@ -268,6 +268,15 @@ class FloorplanEnvWrapper(FloorplanEnv):
         rel_targ = self.target - self.position
         self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
         self.curr_angle = self.init_angle
+
+    def return_dict_with_facts(self):
+        return {
+            'walls': [[list(w) for w in wall] for wall in self.walls],
+            'locations': [list(w) for w in self.locations],
+            'obstacles': [list(w) for w in self.obstacles],
+            'position': list(self.position),
+            'target': list(self.target)
+        }
 
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):

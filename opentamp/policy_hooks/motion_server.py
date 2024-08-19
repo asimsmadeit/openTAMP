@@ -64,6 +64,7 @@ class MotionServer(Server):
         self.final_costs = []
         self.plan_times = []
         self.plan_horizons = []
+        self.log_iter = 0
         self.opt_rollout_info = {'{}_opt_rollout_success'.format(taskname): [] for taskname in self.task_list}
         with open(self.motion_log, 'w+') as f:
             f.write('')
@@ -340,11 +341,14 @@ class MotionServer(Server):
             self.agent.reset_to_state(node.x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
 
-            # fact_dict = self.agent.gym_env.return_dict_with_facts()
+            fact_dict = self.agent.gym_env.return_dict_with_facts()
 
             self.config['sample_fill_method'](path, plan, self.agent, x0)
 
-            # self.log_path(path, 10, aux=fact_dict)
+            if self.log_iter == 0:
+                self.log_path(path, 10, aux=fact_dict)
+
+            self.log_iter = (self.log_iter+1) % 100
 
             end_t = time.time()
 

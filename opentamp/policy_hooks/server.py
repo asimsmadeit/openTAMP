@@ -13,6 +13,7 @@ import imageio
 from PIL import Image
 import pybullet as P
 import json
+import csv
 
 from opentamp.software_constants import *
 from opentamp.core.internal_repr.plan import Plan
@@ -115,8 +116,17 @@ class Server(object):
 
         self.expert_data_file = LOG_DIR+hyperparams['weight_dir']+'/'+str(self.id)+'_exp_data.npy'
         self.ff_data_file = LOG_DIR+hyperparams['weight_dir']+'/ff_samples_{0}_{1}.pkl'
-        self.log_file = LOG_DIR + hyperparams['weight_dir'] + '/rollout_logs/{0}_log.txt'.format(self.id)
-        self.verbose_log_file = LOG_DIR + hyperparams['weight_dir'] + '/rollout_logs/{0}_verbose.txt'.format(self.id)
+        self.log_file = LOG_DIR + hyperparams['weight_dir'] + '/rollout_logs/{0}_log.pkl'.format(self.id)
+
+        with open(self.log_file, 'wb') as f:
+            pickle.dump([], f)
+
+        self.verbose_log_file = LOG_DIR + hyperparams['weight_dir'] + '/rollout_logs/{0}_verbose.pkl'.format(self.id)
+
+        with open(self.verbose_log_file, 'wb') as f:
+            pickle.dump([], f)
+
+
         self.n_plans = 0
         self.n_failed = 0
 
@@ -518,15 +528,15 @@ class Server(object):
             self.update(obs_data, tgt_mu, tgt_prc, tgt_wt, 'cont', 'optimal', aux=tgt_aux, x=tgt_x)
 
 
-    def get_path_data(self, path, n_fixed=0, verbose=False):
+    def get_path_data(self, path, n_fixed=0, aux=None, verbose=False):
         data = []
         for sample in path:
-            X = [{(pname, attr): sample.get_X(t=t)[self.agent.state_inds[pname, attr]].round(3) for pname, attr in self.agent.state_inds if self.agent.state_inds[pname, attr][-1] < self.agent.symbolic_bound} for t in range(sample.T)]
+            X = [{(pname, attr): list(sample.get_X(t=t)[self.agent.state_inds[pname, attr]].round(3)) for pname, attr in self.agent.state_inds if self.agent.state_inds[pname, attr][-1] < self.agent.symbolic_bound} for t in range(sample.T)]
             if hasattr(sample, 'col_ts'):
-                U = [{(pname, attr): (sample.get_U(t=t)[self.agent.action_inds[pname, attr]].round(4), sample.col_ts[t]) for pname, attr in self.agent.action_inds} for t in range(sample.T)]
+                U = [{(pname, attr): (list(sample.get_U(t=t)[self.agent.action_inds[pname, attr]].round(4)), sample.col_ts[t]) for pname, attr in self.agent.action_inds} for t in range(sample.T)]
             else:
                 U = [{(pname, attr): sample.get_U(t=t)[self.agent.action_inds[pname, attr]].round(4) for pname, attr in self.agent.action_inds} for t in range(sample.T)]
-            info = {'X': X, 'task': sample.task, 'time_from_start': time.time() - self.start_t, 'value': 1.-sample.task_cost, 'fixed_samples': n_fixed, 'root_state': self.agent.x0[0], 'opt_strength': sample.opt_strength if hasattr(sample, 'opt_strength') else 'N/A'}
+            info = {'X': X, 'task': sample.task, 'time_from_start': time.time() - self.start_t, 'value': 1.-sample.task_cost, 'fixed_samples': n_fixed, 'root_state': list(self.agent.x0[0]), 'opt_strength': sample.opt_strength if hasattr(sample, 'opt_strength') else 'N/A'}
             if verbose:
                 info['obs'] = sample.get_obs().round(3)
                 # info['prim_obs'] = sample.get_prim_obs().round(3)
@@ -541,26 +551,48 @@ class Server(object):
                 # info['prim_obs'] = sample.get_prim_obs().round(4)
                 info['memory'] = psutil.Process(os.getpid()).memory_info().rss / 1024 ** 2
                 info['last_weight_read'] = self._last_weight_read 
+                # store auxiliary info, e.g. more sim parameters
+                if aux:
+                    info['aux'] = aux
 
             data.append(info)
         return data
 
 
-    def log_path(self, path, n_fixed=0):
+    def log_path(self, path, n_fixed=0, aux=None):
         if self.log_file is None: return
-        with open(self.log_file, 'a+') as f:
-            f.write('\n\n')
-            info = self.get_path_data(path, n_fixed)
-            pp_info = pprint.pformat(info, depth=120, width=120)
-            f.write(pp_info)
-            f.write('\n')
+        info = self.get_path_data(path, n_fixed, aux=aux)
 
-        with open(self.verbose_log_file, 'a+') as f:
-            f.write('\n\n')
-            info = self.get_path_data(path, n_fixed, True)
-            pp_info = pprint.pformat(info, depth=120, width=120)
-            f.write(pp_info)
-            f.write('\n')
+        with open(self.log_file, 'rb') as f:
+            # f.write('\n\n')
+            
+            obj = pickle.load(f)
+        obj.append(info)
+
+        with open(self.log_file, 'wb') as f:
+            pickle.dump(obj, f)
+
+
+            # w = csv.DictWriter(f,samp.keys())
+            # for samp in info:
+            #     w.writerow(samp)
+            # pp_info = pprint.pformat(info)
+            # f.write(pp_info)
+            # f.write('\n')
+
+        info = self.get_path_data(path, n_fixed, aux=aux, verbose=True)
+
+        with open(self.verbose_log_file, 'rb') as f:
+            # f.write('\n\n')
+            
+            obj = pickle.load(f)
+        obj.append(info)
+
+        with open(self.verbose_log_file, 'wb') as f:
+            pickle.dump(obj, f)
+            # pp_info = pprint.pformat(info)
+            # f.write(pp_info)
+            # f.write('\n')
 
 
     def save_image(self, rollout=None, success=None, ts=0, render=True, x=None):

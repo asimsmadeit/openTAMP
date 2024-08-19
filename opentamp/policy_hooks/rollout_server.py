@@ -39,6 +39,7 @@ import bosdyn.client.util
 
 IS_BELIEF = False
 ROLL_PRIORITY = 5
+ROLLOUT_HORIZON = 50
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -93,6 +94,7 @@ class RolloutServer(Server):
         self.prev_suc = [] # Each entry is a state and a list of time, success pairs
         self.prev_fail = [] # Each entry is a state and a list of time, success pairs
         self.suc_per_goal = {}
+        self.log_iter = 0
 
 
     def init_supervisor(self):
@@ -226,7 +228,7 @@ class RolloutServer(Server):
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', 25), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=25)
+            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, soft=self.config['soft_eval'], eta=eta, lab=-5, hor=ROLLOUT_HORIZON)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -644,7 +646,11 @@ class RolloutServer(Server):
             if self.config['rollout_terminate_cond'](l[0]):
                 has_terminated = True
         self.eta = old_eta
-        # self.log_path(path, lab, aux=fact_dict)
+        self.log_iter = (self.log_iter +1) % 100
+        
+        if self.log_iter == 0:
+            self.log_path(path, lab, aux=fact_dict)
+        
         return val, path
 
     def check_failed_likelihoods(self):
