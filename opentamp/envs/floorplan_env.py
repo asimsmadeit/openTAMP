@@ -29,7 +29,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.5,-0.5]), high=np.array([0.5, 0.5]), shape=(2,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
-        self.curr_state = np.concatenate([self.position, np.array([0.])])
+        self.curr_state = np.concatenate([self.position])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
@@ -38,13 +38,14 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [rotation_matrix @ (self.target - self.position)]
+        obs_arr = [(self.target - self.position)]
         angles = np.arange(0, (33/16)*np.pi, np.pi/16)
         for i in range(len(angles)-1):
             min_dist = 3.0
             for obs in self.obstacles:
-                obs_angle = (np.arctan2(obs[1], obs[0])  - self.curr_angle) % (2*np.pi)
-                if angles[i] <= obs_angle and obs_angle < angles[i+1]:
+                rel_obs_pose = obs - self.position
+                rel_obs_angle = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0])) % (2*np.pi)
+                if angles[i] <= rel_obs_angle and rel_obs_angle < angles[i+1]:
                     if np.linalg.norm(obs-self.position) < min_dist:
                         min_dist = np.linalg.norm(obs-self.position)
             if min_dist < 3.0:
@@ -55,11 +56,10 @@ class FloorplanEnv(gym.Env):
         return np.concatenate(obs_arr)
     
     def step(self, action):
-        # self.curr_angle += action[1]
-        ## dx-dy navigation through the environment
         ## break movement up into 10, and check if you cross 
-        rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        xy_action = rotation_matrix @ (action[:2])
+        # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
+        # xy_action = rotation_matrix @ (action[:2])
+        xy_action = action
         
         small_incr = xy_action / MOV_INCR
         for _ in range(10):
@@ -92,8 +92,8 @@ class FloorplanEnv(gym.Env):
             else:
                 self.position += small_incr
 
-        self.curr_state = np.concatenate([self.position, np.array([0.])])
-        self.curr_angle += action[2]
+        self.curr_state = self.position
+        # self.curr_angle += action[2]
 
         for obstacle in self.obstacles:
             if np.linalg.norm(self.position - obstacle) < 0.5:
@@ -111,7 +111,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0, 0.0])
         self.curr_angle = 0.0
         self.init_angle = 0.0
-        self.curr_state = np.concatenate([self.position, np.array([0.])])
+        self.curr_state = self.position
         self.constraint_viol = False
         return self.compute_observation()
     
@@ -175,7 +175,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # self.curr_state[:3] = state[:3]
         # self.curr_state[5:7] = state[5:7]
         self.position = state[:2]
-        self.curr_state = np.concatenate([self.position, np.array([0.])])
+        self.curr_state = self.position
         self.constraint_viol = False
         # self.init_angle = 0.0
         self.curr_angle = self.init_angle
@@ -184,11 +184,11 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_vector(self):
         state_vector_include = {
-            'rob': ['pose', 'theta']
+            'rob': ['pose']
         }
         
         action_vector_include = {
-            'rob': ['pose', 'theta']
+            'rob': ['pose']
         }
 
         target_vector_include = {
@@ -238,6 +238,9 @@ class FloorplanEnvWrapper(FloorplanEnv):
     def postproc_im(self, base_im, s, t, cam_id):
         return base_im
 
+    def get_im(self):
+        # for now, returns random noise
+        return np.random.randint(low=0, high=255, size=(32, 32, 3))
 
     def populate_sim_with_facts(self, problem):
         ## clear all prior info
