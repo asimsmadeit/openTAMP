@@ -48,10 +48,10 @@ class TorchNet(nn.Module):
         if self.config['build_conv']:
             self._build_conv_layers()
             
-            # self.conv_to_fc = config.get('conv_to_fc', 'fp')
-            # if self.conv_to_fc is 'fp':
-            #     self.fp_tensor = None
-            #     self._build_fp()
+            self.conv_to_fc = config.get('conv_to_fc', 'fp')
+            if self.conv_to_fc is 'fp':
+                self.fp_tensor = None
+                self._build_fp()
 
         if self.config['build_recur']:
             self._build_recur_layers()
@@ -61,6 +61,8 @@ class TorchNet(nn.Module):
 
         self.to(self.device)
         self.to_device(self.device)
+
+        # print(config[])
 
 
     def forward(self, nn_input):
@@ -101,15 +103,16 @@ class TorchNet(nn.Module):
         im_width = self.config['image_width']
         num_channels = self.config['image_channels']
         image_input = image_input.view([-1, im_width, im_height, num_channels])
+        image_input = torch.movedim(image_input, 3, 1)
         for conv_layer in self.conv_layers[:-1]:
             print(image_input.shape)
             image_input = conv_layer(image_input)
             image_input = self.act_fn(image_input)
 
-        image_input = conv_layer(image_input)
+        image_input = self.conv_layers[-1](image_input)
 
-        # if self.conv_to_fc is 'fp':
-        #     image_input = self.compute_fp(image_input)
+        if self.conv_to_fc is 'fp':
+            image_input = self.compute_fp(image_input)
 
         image_input = image_input.view([n_pts, -1])
         return torch.cat(tensors=[image_input, state_input], dim=1)
@@ -148,9 +151,12 @@ class TorchNet(nn.Module):
         for idx, conv_layer in enumerate(self.conv_layers):
             self.conv_layers[idx] = conv_layer.to(self.device)
 
+
         if self.fp_tensors is not None:
+            new_arr = [0.]*len(self.fp_tensors)
             for idx, tensor in enumerate(self.fp_tensors):
-                self.fp_tensors[idx] = tensor.to(self.device)
+                new_arr[idx] = tensor.to(self.device)
+            self.fp_tensors = new_arr
 
         self.to(self.device)
         
@@ -223,6 +229,8 @@ class TorchNet(nn.Module):
         shape = list(temp_model(rand_inputs).shape)
         self.conv_output_dim = shape
         self.fc_input_dim = functools.reduce(operator.mul, shape)
+        print('Built Conv Lyyers')
+        print(len(self.conv_layers))
 
     def _build_recur_layers(self):
         hist_len = 40 ## TODO FEED IN DATA FROM HYPERPARAMS
@@ -275,7 +283,8 @@ class TorchNet(nn.Module):
         if self.fp_tensors is None: self._build_fp()
         _, num_fp, num_rows, num_cols = self.conv_output_dim
         features = input_layer.view([-1, num_rows*num_cols])
-        softmax = torch.nn.softmax(features)
+        func = torch.nn.Softmax()
+        softmax = func(features)
         fp_x = torch.sum(torch.multiply(self.fp_tensors[0], softmax), dim=[1], keepdim=True)
         fp_y = torch.sum(torch.multiply(self.fp_tensors[1], softmax), dim=[1], keepdim=True)
         fp = torch.cat(tensors=[fp_x, fp_y], dim=1).view([-1, num_fp*2])

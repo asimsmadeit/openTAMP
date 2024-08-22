@@ -11,18 +11,19 @@ TRIAL_NAME='floorplan_nav_deterministic_imgtest'
 
 python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain.new_env_hyperparam \
                                                 -no 1 -llus 1000  -hlus 1000 \
-                                                -spl -mask -hln 2 -lln 2 -hldim 32 -lldim 32 \
+                                                -spl -mask -hln 2 -lln 4 -hldim 32 -lldim 128 \
                                                 -retime -vel 0.3 -eta 5 -softev \
                                                 -lr_schedule fixed \
                                                 -imwidth 64 -imheight 64 -imchannels 3 \
                                                 -hist_len 2 -prim_first_wt 20 -lr 0.0001 \
-                                                -hllr 0.0001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
+                                                -hllr 0.001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
                                                 --permute_hl 1 \
                                                 -expl_wt 10 -expl_eta 4 \
                                                 -col_coeff 0.0 \
-                                                -motion 1 \
+                                                -motion 48 \
                                                 -n_gpu 1 \
-                                                -num_test 1 \
+                                                -image \
+                                                -num_test 24 \
                                                 -task 1 \
                                                 -batch 32 \
                                                 -post -pre \

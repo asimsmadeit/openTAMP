@@ -21,6 +21,7 @@ from opentamp.policy_hooks.server import Server
 from opentamp.policy_hooks.search_node import *
 from opentamp.errors_exceptions import PredicateException
 
+from line_profiler import LineProfiler
 import torch
 import matplotlib.pyplot as plt
 
@@ -242,7 +243,7 @@ class MotionServer(Server):
         if len(node.path):
             init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
             for s in node.path:
-                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1::5, :]), axis=0)
+                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
 
             plan.state_inds = self.agent.state_inds
 
