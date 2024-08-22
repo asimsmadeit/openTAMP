@@ -24,7 +24,6 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain.new
                                                 -n_gpu 1 \
                                                 -num_test 1 \
                                                 -task 1 \
-                                                -debug \
                                                 -batch 32 \
                                                 -post -pre \
                                                 -warm 100 \
