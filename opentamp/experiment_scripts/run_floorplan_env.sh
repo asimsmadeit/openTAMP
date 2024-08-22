@@ -7,25 +7,25 @@
 
 # runs the main job
 
-TRIAL_NAME='floorplan_nav_deterministic_featengineer_1obsspecialspawn'
+TRIAL_NAME='floorplan_nav_deterministic_imgtest'
 
 python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain.new_env_hyperparam \
                                                 -no 1 -llus 1000  -hlus 1000 \
-                                                -spl -mask -hln 2 -lln 4 -hldim 32 -lldim 64 \
+                                                -spl -mask -hln 2 -lln 2 -hldim 32 -lldim 32 \
                                                 -retime -vel 0.3 -eta 5 -softev \
                                                 -lr_schedule fixed \
-                                                -imwidth 480 -imheight 640 -imchannels 3 \
+                                                -imwidth 64 -imheight 64 -imchannels 3 \
                                                 -hist_len 2 -prim_first_wt 20 -lr 0.0001 \
                                                 -hllr 0.0001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
                                                 --permute_hl 1 \
                                                 -expl_wt 10 -expl_eta 4 \
                                                 -col_coeff 0.0 \
-                                                -motion 48 \
-						-trig \
+                                                -motion 1 \
                                                 -n_gpu 1 \
-                                                -num_test 24 \
+                                                -num_test 1 \
                                                 -task 1 \
-                                                -batch 512 \
+                                                -debug \
+                                                -batch 32 \
                                                 -post -pre \
                                                 -warm 100 \
                                                 -run_time 3600 \
@@ -34,12 +34,12 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain.new
 
 # adds renders after job is done -- majority of options here ignored
 
-python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c new_specs.nav_domain_belief_dettest.new_env_hyperparam \
+python3 -W ignore policy_hooks/run_training.py -c new_specs.nav_domain_belief_dettest.new_env_hyperparam \
                                                 -no 1 -llus 100  -hlus 100 \
                                                 -spl -mask -hln 2 -hldim 256 -lldim 256 \
                                                 -retime -vel 0.3 -eta 5 -softev \
                                                 -lr_schedule adaptive \
-                                                -imwidth 256 -imheight 256 \
+                                                -imwidth 64 -imheight 64 \
                                                 -hist_len 2 -prim_first_wt 20 -lr 0.00005 \
                                                 -hllr 0.001 -lldec 0.0001 -hldec 0.0004 \
                                                 -add_noop 2 --permute_hl 1 \

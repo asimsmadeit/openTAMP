@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 
 
 MOV_INCR = 10
-OBS_DIM = 34
+OBS_DIM = 18
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -39,16 +39,16 @@ class FloorplanEnv(gym.Env):
     def compute_observation(self):
         rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         obs_arr = [(self.target - self.position)]
-        angles = np.arange(0, (33/16)*np.pi, np.pi/16)
+        angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         for i in range(len(angles)-1):
-            min_dist = 3.0
+            min_dist = 1.5
             for obs in self.obstacles:
                 rel_obs_pose = obs - self.position
                 rel_obs_angle = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0])) % (2*np.pi)
                 if angles[i] <= rel_obs_angle and rel_obs_angle < angles[i+1]:
                     if np.linalg.norm(obs-self.position) < min_dist:
                         min_dist = np.linalg.norm(obs-self.position)
-            if min_dist < 3.0:
+            if min_dist < 1.5:
                 obs_arr.append(np.array([min_dist]))
             else:
                 obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
@@ -135,7 +135,7 @@ class FloorplanEnv(gym.Env):
             ax.scatter([loc[0]], [loc[1]], color='g')
         
         for obs in self.obstacles:
-            ax.scatter([obs[0]], [obs[1]], color='r')
+            ax.add_patch(plt.Circle((obs[0], obs[1]), 0.5,  color='r'))
         
         ## indicate current location
         ax.scatter([self.position[0]], [self.position[1]], color='b') 
@@ -240,7 +240,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_im(self):
         # for now, returns random noise
-        return np.random.randint(low=0, high=255, size=(32, 32, 3))
+        return np.random.randint(low=0, high=255, size=(64, 64, 3))
 
     def populate_sim_with_facts(self, problem):
         ## clear all prior info

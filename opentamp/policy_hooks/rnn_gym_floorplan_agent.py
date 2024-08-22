@@ -13,38 +13,38 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # TODO: randomization logic for initial stuff...
         init_loc = np.random.rand(2, 1) * 5 ## random init location in the grid
         
-        # new_rand_locs = []
-        # while len(new_rand_locs) < 6:
-        #     prop_sample = np.random.rand(2) * 5
-        #     if len(new_rand_locs) > 0:
-        #         if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 0.6:
-        #             continue
-        #     else:
-        #         if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
-        #             continue
+        new_rand_locs = []
+        while len(new_rand_locs) < 6:
+            prop_sample = np.random.rand(2) * 5
+            if len(new_rand_locs) > 0:
+                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 1.5:
+                    continue
+            else:
+                if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 3.0:
+                    continue
             
-        #     is_close = False
-        #     for loc in new_rand_locs:
-        #         if np.linalg.norm(prop_sample-loc) < 0.8:
-        #             is_close = True
+            is_close = False
+            for loc in new_rand_locs:
+                if np.linalg.norm(prop_sample-loc) < 1.0:
+                    is_close = True
             
-        #     if is_close:
-        #         continue
+            if is_close:
+                continue
 
-        #     new_rand_locs.append(prop_sample)
+            new_rand_locs.append(prop_sample)
         
         # parameters for setting up a new floorplan domain
 
         rooms = [([0.0, 0.0], [5.0, 5.0])] ## room boundaries
         doors = [] ## locations
         walls = [] # list of endpoints
-        possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
-        random_num = random.randrange(10)
-        obstacles = [] # new_rand_locs[1:] # list of positions
-        if random_num < len(possible_obstacles):
-            obstacles.append(possible_obstacles[random_num])
-        locations = [([3., 0.5], 0)]
-        target = ([3., 4.5], 0) # (new_rand_locs[0],0)
+        # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
+        # random_num = random.randrange(10)
+        obstacles = new_rand_locs[1:] # list of positions
+        # if random_num < len(possible_obstacles):
+        #     obstacles.append(possible_obstacles[random_num])
+        locations = [(init_loc.reshape(-1,), 0)]
+        target = (new_rand_locs[0],0)
         connections = []
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
 
