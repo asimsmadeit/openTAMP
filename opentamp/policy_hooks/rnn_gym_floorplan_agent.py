@@ -40,7 +40,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         walls = [] # list of endpoints
         # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
         # random_num = random.randrange(10)
-        obstacles = new_rand_locs[1:] # list of positions
+        obstacles = [] # new_rand_locs[1:] # list of positions
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
         locations = [(init_loc.reshape(-1,), 0)]

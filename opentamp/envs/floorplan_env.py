@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 
 
 MOV_INCR = 10
-OBS_DIM = 18
+OBS_DIM = 1
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -53,7 +53,7 @@ class FloorplanEnv(gym.Env):
             else:
                 obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
 
-        return np.concatenate(obs_arr)
+        return np.array([0.0])
     
     def step(self, action):
         ## break movement up into 10, and check if you cross 
@@ -150,6 +150,7 @@ class FloorplanEnv(gym.Env):
             buf.close()
             img = cv2.imdecode(img_arr, 1)
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            img = cv2.resize(img, (256, 256))  ## make image 64x64
             return img
 
         # you can get a high-resolution image as numpy array!!
@@ -240,7 +241,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_im(self):
         # for now, returns random noise
-        return np.random.randint(low=0, high=255, size=(64, 64, 3))
+        return self.render()
 
     def populate_sim_with_facts(self, problem):
         ## clear all prior info

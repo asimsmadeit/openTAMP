@@ -105,7 +105,6 @@ class TorchNet(nn.Module):
         image_input = image_input.view([-1, im_width, im_height, num_channels])
         image_input = torch.movedim(image_input, 3, 1)
         for conv_layer in self.conv_layers[:-1]:
-            print(image_input.shape)
             image_input = conv_layer(image_input)
             image_input = self.act_fn(image_input)
 
@@ -229,8 +228,6 @@ class TorchNet(nn.Module):
         shape = list(temp_model(rand_inputs).shape)
         self.conv_output_dim = shape
         self.fc_input_dim = functools.reduce(operator.mul, shape)
-        print('Built Conv Lyyers')
-        print(len(self.conv_layers))
 
     def _build_recur_layers(self):
         hist_len = 40 ## TODO FEED IN DATA FROM HYPERPARAMS
@@ -276,13 +273,12 @@ class TorchNet(nn.Module):
         # Compute size of output
         rand_inputs = torch.rand(1, num_fp, num_rows, num_cols)
         shape = list(self.compute_fp(rand_inputs).shape)
-        self.fc_input_dim = functools.reduce(operator.mul, shape)
-
+        self.fc_input_dim = functools.reduce(operator.mul, shape) + len(self.x_idx)
 
     def compute_fp(self, input_layer):
         if self.fp_tensors is None: self._build_fp()
         _, num_fp, num_rows, num_cols = self.conv_output_dim
-        features = input_layer.view([-1, num_rows*num_cols])
+        features = input_layer.reshape([-1, num_rows*num_cols])
         func = torch.nn.Softmax()
         softmax = func(features)
         fp_x = torch.sum(torch.multiply(self.fp_tensors[0], softmax), dim=[1], keepdim=True)
