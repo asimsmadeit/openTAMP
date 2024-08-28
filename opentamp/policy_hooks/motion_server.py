@@ -21,7 +21,6 @@ from opentamp.policy_hooks.server import Server
 from opentamp.policy_hooks.search_node import *
 from opentamp.errors_exceptions import PredicateException
 
-from line_profiler import LineProfiler
 import torch
 import matplotlib.pyplot as plt
 
@@ -194,6 +193,7 @@ class MotionServer(Server):
             for param in plan.belief_params:
                 if param.is_symbol():
                     param.value[:, 0] = planned_obs[param.name].detach().numpy()
+                    print('Planned value: ', param.value[:, 0])
                 else:
                     param.pose[:, 0] = planned_obs[param.name].detach().numpy()
 
@@ -458,6 +458,7 @@ class MotionServer(Server):
                                 new_assumed_goal[param.name] = param.belief.samples[new_goal_idx,:,a.active_timesteps[0]]
                             if param.is_symbol():
                                 param.value[:, 0] = new_assumed_goal[param.name]
+                                print('Planned value: ', param.value[:, 0])
                             else:
                                 param.pose[:, a.active_timesteps[0]] = new_assumed_goal[param.name].detach().numpy()
 
