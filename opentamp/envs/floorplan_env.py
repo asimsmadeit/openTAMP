@@ -42,14 +42,14 @@ class FloorplanEnv(gym.Env):
         obs_arr = [self.position]
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         for i in range(len(angles)-1):
-            min_dist = 2.0
+            min_dist = 4.0
             for obs in self.obstacles:
                 rel_pose = self.target - self.position
                 rel_angle = (np.arctan2(rel_pose[1], rel_pose[0])) % (2*np.pi)
                 if angles[i] <= rel_angle and rel_angle < angles[i+1]:
                     if np.linalg.norm(rel_pose) < min_dist:
                         min_dist = np.linalg.norm(rel_pose)
-            if min_dist < 2.0:
+            if min_dist < 4.0:
                 obs_arr.append(np.array([min_dist]))
             else:
                 obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
