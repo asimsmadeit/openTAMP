@@ -13,7 +13,7 @@ from opentamp.core.util_classes.namo_grip_predicates import ATTRMAP
 # from opentamp.pma.namo_grip_solver import NAMOSolverOSQP as NAMOSolver
 from opentamp.pma.toy_solver import ToySolver
 from opentamp.policy_hooks.rnn_gym_floorplan_agent import RnnGymFloorplanAgent
-import opentamp.new_specs.floorplan_domain.gym_prob as prob
+import opentamp.new_specs.floorplan_domain_belief.gym_prob as prob
 from opentamp.policy_hooks.utils.file_utils import LOG_DIR
 from opentamp.policy_hooks.observation_models import *
 
@@ -106,7 +106,7 @@ def rollout_fill_method(path, agent):
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
     
     agent.store_hist_info([len(path), 
-                            path[-1].get(ANG_ENUM)[0,:].reshape(-1), 
+                            np.array([0.]), 
                             sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
                             sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
                             (path[-1].task)[0],

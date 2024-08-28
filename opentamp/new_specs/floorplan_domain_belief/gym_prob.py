@@ -4,7 +4,7 @@ import opentamp.policy_hooks.utils.policy_solver_utils as utils
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 from opentamp.policy_hooks.utils.load_task_definitions import get_tasks, plan_from_str
 
-mapping_file = 'policy_hooks/floorplan_task_mapping'
+mapping_file = 'policy_hooks/floorplan_task_mapping_belief'
 
 def get_prim_choices(task_list=None):
     out = OrderedDict({})
@@ -21,6 +21,7 @@ def get_prim_choices(task_list=None):
     #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
     #out[utils.ABS_POSE_ENUM] = 2
     out[utils.TASK_ENUM] = sorted(list(get_tasks(mapping_file).keys()))
+    out[utils.DEST_PRED] = 2
     # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
     return out
 
