@@ -14,7 +14,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         init_loc = np.random.rand(2, 1) * 5 ## random init location in the grid
         
         new_rand_locs = []
-        while len(new_rand_locs) < 6:
+        while len(new_rand_locs) < 1:
             prop_sample = np.random.rand(2) * 5
             if len(new_rand_locs) > 0:
                 if np.linalg.norm(prop_sample-init_loc.reshape(-1,)) < 1.5:
@@ -106,25 +106,26 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             {
                 'name': 'targ',
                 'value': target[0],
-                'type': 'Location'
+                'type': 'Target',
+                'belief': [2500,0,0,5.0,5.0]
             }
         )
 
-        init_facts.append('(LocationInRoom targ r'+str(target[1])+' )')
+        # init_facts.append('(LocationInRoom targ r'+str(target[1])+' )')
 
 
-        for connect_idx, connection in enumerate(connections):
-            init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[0])+' l'+str(connection[1])+' )')
+        # for connect_idx, connection in enumerate(connections):
+        #     init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[0])+' l'+str(connection[1])+' )')
 
-        for obs_idx, _ in enumerate(obstacles):
-            for loc_idx_1, _ in enumerate(locations):
-                for loc_idx_2, _ in enumerate(locations):
-                    init_facts.append('(PathClear rob o'+str(obs_idx)+' l'+str(loc_idx_1)+' l'+str(loc_idx_2)+' )')
+        # for obs_idx, _ in enumerate(obstacles):
+        #     for loc_idx_1, _ in enumerate(locations):
+        #         for loc_idx_2, _ in enumerate(locations):
+        #             init_facts.append('(PathClear rob o'+str(obs_idx)+' l'+str(loc_idx_1)+' l'+str(loc_idx_2)+' )')
 
-        for obs_idx, _ in enumerate(obstacles):
-            for loc_idx_1, _ in enumerate(locations):
-                    init_facts.append('(PathClear rob o'+str(obs_idx)+' l'+str(loc_idx_1)+' targ )')
-                    init_facts.append('(PathClear rob o'+str(obs_idx)+' targ l'+str(loc_idx_1)+' )')
+        # for obs_idx, _ in enumerate(obstacles):
+        #     for loc_idx_1, _ in enumerate(locations):
+        #             init_facts.append('(PathClear rob o'+str(obs_idx)+' l'+str(loc_idx_1)+' targ )')
+        #             init_facts.append('(PathClear rob o'+str(obs_idx)+' targ l'+str(loc_idx_1)+' )')
 
 
         new_obj_arr.append({
@@ -150,7 +151,9 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         # new_obj_arr = [room1, room2, room3, door1, door2, l0, l1, l2, l3, l4, l5, l6, w1, w2, w3, w4, domain_settings, o1]
 
-        return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
+        # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
+        return [] + init_facts, '(RobotAtTarget rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
+
 
     def populate_sim_with_facts(self, problem):
         self.gym_env.populate_sim_with_facts(problem)

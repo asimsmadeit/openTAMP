@@ -1,0 +1,55 @@
+{
+    "move_near_loc_and_observe": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 40,
+        "pre": [
+        ],
+        "eff": [
+            {
+                "type": "RobotNearTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "CertainPosition",
+                "args": ["?targ1"],
+                "active_timesteps": [39, 38]
+            }            
+        ],
+        "non_deterministic": true
+    },
+    "approach_targ": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 40,
+        "pre": [
+            {
+                "type": "CertainPosition",
+                "args": ["?targ1"],
+                "active_timesteps": [0, 0]
+            }            
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            }
+        ]
+    }
+}
