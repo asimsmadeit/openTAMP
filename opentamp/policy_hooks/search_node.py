@@ -200,7 +200,7 @@ class LLSearchNode(SearchNode):
                     elif p['negated'] and p['pred'].hl_test(p['active_timesteps'][0], tol=1e-3, negated=True):
                         new_preds.append(p)
 
-        for pred in [p for p in failed_preds if p is not None]:
+        for pred in [p for p in failed_preds if p['pred'] is not None]:
             p = pred
             st, et = p['active_timesteps']
             check_ts = ts - p['active_timesteps'][1]
