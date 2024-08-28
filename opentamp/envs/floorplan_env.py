@@ -242,7 +242,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         return base_im
 
     def sample_belief_true(self):
-        belief_true = {'targ': torch.tensor([2.05, 2.05])}
+        belief_true = {'targ': torch.rand((2,))*5}
         return belief_true
 
     def set_belief_true(self, belief_dict):
