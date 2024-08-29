@@ -591,7 +591,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         for t in range(0, hor):
             noise_full = np.zeros((self.dU,))
 
-            policy_cont = if policies is not None and 'cont' in policies and len(self.continuous_opts)
+            policy_cont = policies is not None and 'cont' in policies and len(self.continuous_opts)
 
             self.fill_sample(condition, sample, cur_state.copy(), t, task, fill_obs= not policy_cont)
             task, next_policy = self.set_task_info(sample, cur_state, t, task, task_f, policies)
