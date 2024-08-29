@@ -240,7 +240,6 @@ class RolloutServer(Server):
 
             # print(samp)
             print([s.task for s in path])
-            print([s.get(DEST_PRED) for s in path])
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             # print([s.get(MJC_SENSOR_ENUM)[-1,:] for s in path])
             # print([s.get(TARG_ENUM)[-1,:] for s in path])
