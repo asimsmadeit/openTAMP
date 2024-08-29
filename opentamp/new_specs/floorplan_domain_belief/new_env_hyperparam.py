@@ -276,7 +276,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'sensor_dims': {
                 # utils.OBJ_POSE_ENUM: 2,
-                utils.DEST_PRED: 2,
+                # utils.DEST_PRED: 2,
                 utils.PAST_ANG_ENUM: 1,
                 utils.TARG_ENUM: 2,
                 utils.PAST_TARG_ENUM: 2,
