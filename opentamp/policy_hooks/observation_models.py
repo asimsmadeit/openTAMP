@@ -343,26 +343,41 @@ class ParticleFilterTargetObservationModel(ObservationModel):
     def approx_model(self, data):
         pass
 
+    # artificially selects nearest waypoints
     def get_unnorm_obs_log_likelihood(self, params, prefix_obs, fail_ts):
         log_likelihood = torch.zeros((params['targ'].belief.samples.shape[0], ))
-        for i in range(self.num_obstacles):
-            obs_id = 'targ'
-            for idx in range(params[obs_id].belief.samples.shape[0]):
-                ## initialize log_likelihood to prior probability
 
-                log_likelihood[idx] = params[obs_id].belief.dist.log_prob(params[obs_id].belief.samples[idx, :, fail_ts]).sum().item()
+        waypoints = [torch.tensor([1.0, 1.0]), torch.tensor([4.0, 4.0])]
 
-                ## add in terms for the forward model
-                for obs_active_ts in prefix_obs:
-                    obs_vec = params[obs_id].belief.samples[idx,:,fail_ts]
-                    mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
-                    rel_vec = mod_obs_vec - params['rob'].pose[:,obs_active_ts[1]-1]
-                    if np.linalg.norm(rel_vec) <= self.obs_dist:
-                        ## sample around the true belief, with extremely low variation / error
-                        log_likelihood[idx] += dist.MultivariateNormal(params[obs_id].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts][obs_id])
-                    else:
-                        ## sample from prior dist -- have no additional knowledge, don't read it
-                        log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
+        if len(prefix_obs) < 1:
+            # first observation -- closest to first waypoint
+            waypoint = waypoints[0]
+        else:
+            # second observation -- closest to second waypoint
+            waypoint = waypoints[1]
+    
+        obs_id = 'targ'
+        closest_idx = np.argmin(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - waypoint, axis=1))
+        log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+        
+        # for i in range(self.num_obstacles):
+        #     obs_id = 'targ'
+        #     for idx in range(params[obs_id].belief.samples.shape[0]):
+        #         ## initialize log_likelihood to prior probability
+
+        #         log_likelihood[idx] = params[obs_id].belief.dist.log_prob(params[obs_id].belief.samples[idx, :, fail_ts]).sum().item()
+
+        #         ## add in terms for the forward model
+        #         for obs_active_ts in prefix_obs:
+        #             obs_vec = params[obs_id].belief.samples[idx,:,fail_ts]
+        #             mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
+        #             rel_vec = mod_obs_vec - params['rob'].pose[:,obs_active_ts[1]-1]
+        #             if np.linalg.norm(rel_vec) <= self.obs_dist:
+        #                 ## sample around the true belief, with extremely low variation / error
+        #                 log_likelihood[idx] += dist.MultivariateNormal(params[obs_id].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts][obs_id])
+        #             else:
+        #                 ## sample from prior dist -- have no additional knowledge, don't read it
+        #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
         return log_likelihood
 
