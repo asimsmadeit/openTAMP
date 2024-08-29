@@ -569,7 +569,6 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             hor = self.hor ## defaults to default horizon value
 
         self.T = hor
-        print(hor)
         sample = Sample(self)
         sample.init_t = 0
         col_ts = np.zeros(hor)
@@ -581,6 +580,12 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         sample.task = task
         sample.set(TASK_ENUM, np.tile(np.array([1. if i == task[0] else 0. for i in range(len(self.task_list))]), (hor, 1)))
 
+        # do one task prediction per task!
+        prev_vals = {}
+        if policies is not None and 'cont' in policies and \
+            len(self.continuous_opts):
+            prev_vals = self.fill_cont(policies['cont'], sample, range(hor))
+
         self.fill_sample(condition, sample, cur_state.copy(), 0, task, fill_obs=True)
         for t in range(0, hor):
             noise_full = np.zeros((self.dU,))
@@ -588,11 +593,6 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             self.fill_sample(condition, sample, cur_state.copy(), t, task, fill_obs=True)
             task, next_policy = self.set_task_info(sample, cur_state, t, task, task_f, policies)
             if next_policy is not None: policy = next_policy
-
-            prev_vals = {}
-            if policies is not None and 'cont' in policies and \
-               len(self.continuous_opts):
-                prev_vals = self.fill_cont(policies['cont'], sample, t)
 
             sample.set(NOISE_ENUM, noise_full, t)
             
@@ -1637,13 +1637,14 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
     def clip_state(self, x):
         return x.copy()
 
-    
-    def fill_cont(self, policy, sample, t):
-        vals = policy.act(sample.get_X(t=t), sample.get_cont_obs(t=t), t)
+    # get one task parametrization per timestep! 
+    def fill_cont(self, policy, sample, t_range):
+        vals = policy.act(sample.get_X(t=0), sample.get_cont_obs(t=t_range[0]), t_range[0])
         old_vals = {}
         for ind, enum in enumerate(self.continuous_opts):
-            # old_vals[enum] = sample.get(enum, t=t).copy()
-            sample.set(enum, vals[ind], t=t)
+            for t in t_range:
+                # old_vals[enum] = sample.get(enum, t=t).copy()
+                sample.set(enum, vals[ind], t=t)
             # sample.set(enum, 0.75, t=t)
         return old_vals
 

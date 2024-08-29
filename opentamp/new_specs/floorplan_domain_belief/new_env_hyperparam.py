@@ -216,7 +216,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
-                        # utils.DEST_PRED
+                        utils.DEST_PRED
                         # utils.IM_ENUM,
                         # utils.PAST_COUNT_ENUM,
                         # utils.PAST_TASK_ENUM,
@@ -235,24 +235,24 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
              utils.PAST_MJCOBS_ARR_ENUM
         ],
 
-        # 'cont_obs_include': [#utils.LIDAR_ENUM,
-        #                 utils.MJC_SENSOR_ENUM,
-        #                 # utils.PAST_ANG_ENUM,
-        #                 utils.TASK_ENUM,
-        #                 # utils.PAST_TASK_ENUM,
-        #                 # utils.PAST_POINT_ENUM,
-        #                 # utils.ONEHOT_GOAL_ENUM
-        #                 # utils.TASK_ENUM,
-        #                 # utils.END_POSE_ENUM,
-        #                 # #utils.EE_ENUM,
-        #                 # #utils.VEL_ENUM,
-        #                 # utils.THETA_VEC_ENUM,
-        #                 ],
+        'cont_obs_include': [#utils.LIDAR_ENUM,
+                        utils.MJC_SENSOR_ENUM,
+                        # utils.PAST_ANG_ENUM,
+                        utils.TASK_ENUM,
+                        # utils.PAST_TASK_ENUM,
+                        # utils.PAST_POINT_ENUM,
+                        # utils.ONEHOT_GOAL_ENUM
+                        # utils.TASK_ENUM,
+                        # utils.END_POSE_ENUM,
+                        # #utils.EE_ENUM,
+                        # #utils.VEL_ENUM,
+                        # utils.THETA_VEC_ENUM,
+                        ],
 
-        # 'cont_recur_obs_include': [
-        #      utils.PAST_TASK_ARR_ENUM,
-        #      utils.PAST_MJCOBS_ARR_ENUM
-        # ],
+        'cont_recur_obs_include': [
+             utils.PAST_TASK_ARR_ENUM,
+             utils.PAST_MJCOBS_ARR_ENUM
+        ],
 
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
@@ -265,7 +265,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                             # utils.ONEHOT_GOAL_ENUM
                              ],
 
-        # 'cont_out_include': [utils.DEST_PRED],
+        'cont_out_include': [utils.DEST_PRED],
 
         # 'prim_recur_obs_include': [
         #      utils.PAST_TASK_ARR_ENUM,
@@ -276,7 +276,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'sensor_dims': {
                 # utils.OBJ_POSE_ENUM: 2,
-                # utils.DEST_PRED: 2,
+                utils.DEST_PRED: 2,
                 utils.PAST_ANG_ENUM: 1,
                 utils.TARG_ENUM: 2,
                 utils.PAST_TARG_ENUM: 2,
