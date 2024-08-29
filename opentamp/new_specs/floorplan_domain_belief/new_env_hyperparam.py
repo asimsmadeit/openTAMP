@@ -78,6 +78,8 @@ def sample_fill_method(path, plan, agent, x0):
         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
         mjc_obs_array = torch.flatten(mjc_obs_array.T)
         mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
+
+        print('Targ pred: ', targ_pred)
         
         new_path, x0 = agent.run_action(plan, 
                     active_anums[a_num_idx], 
@@ -214,7 +216,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
-                        utils.DEST_PRED
+                        # utils.DEST_PRED
                         # utils.IM_ENUM,
                         # utils.PAST_COUNT_ENUM,
                         # utils.PAST_TASK_ENUM,
@@ -228,29 +230,29 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.THETA_VEC_ENUM,
                         ],
 
-        # 'recur_obs_include': [
-        #      utils.PAST_TASK_ARR_ENUM,
-        #      utils.PAST_MJCOBS_ARR_ENUM
-        # ],
-
-        'cont_obs_include': [#utils.LIDAR_ENUM,
-                        utils.MJC_SENSOR_ENUM,
-                        # utils.PAST_ANG_ENUM,
-                        utils.TASK_ENUM,
-                        # utils.PAST_TASK_ENUM,
-                        # utils.PAST_POINT_ENUM,
-                        # utils.ONEHOT_GOAL_ENUM
-                        # utils.TASK_ENUM,
-                        # utils.END_POSE_ENUM,
-                        # #utils.EE_ENUM,
-                        # #utils.VEL_ENUM,
-                        # utils.THETA_VEC_ENUM,
-                        ],
-
-        'cont_recur_obs_include': [
+        'recur_obs_include': [
              utils.PAST_TASK_ARR_ENUM,
              utils.PAST_MJCOBS_ARR_ENUM
         ],
+
+        # 'cont_obs_include': [#utils.LIDAR_ENUM,
+        #                 utils.MJC_SENSOR_ENUM,
+        #                 # utils.PAST_ANG_ENUM,
+        #                 utils.TASK_ENUM,
+        #                 # utils.PAST_TASK_ENUM,
+        #                 # utils.PAST_POINT_ENUM,
+        #                 # utils.ONEHOT_GOAL_ENUM
+        #                 # utils.TASK_ENUM,
+        #                 # utils.END_POSE_ENUM,
+        #                 # #utils.EE_ENUM,
+        #                 # #utils.VEL_ENUM,
+        #                 # utils.THETA_VEC_ENUM,
+        #                 ],
+
+        # 'cont_recur_obs_include': [
+        #      utils.PAST_TASK_ARR_ENUM,
+        #      utils.PAST_MJCOBS_ARR_ENUM
+        # ],
 
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
@@ -263,7 +265,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                             # utils.ONEHOT_GOAL_ENUM
                              ],
 
-        'cont_out_include': [utils.DEST_PRED],
+        # 'cont_out_include': [utils.DEST_PRED],
 
         # 'prim_recur_obs_include': [
         #      utils.PAST_TASK_ARR_ENUM,
