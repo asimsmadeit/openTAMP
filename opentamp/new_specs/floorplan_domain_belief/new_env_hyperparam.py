@@ -230,10 +230,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.THETA_VEC_ENUM,
                         ],
 
-        'recur_obs_include': [
-             utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_ARR_ENUM
-        ],
+        # 'recur_obs_include': [
+        #      utils.PAST_TASK_ARR_ENUM,
+        #      utils.PAST_MJCOBS_ARR_ENUM
+        # ],
 
         'cont_obs_include': [#utils.LIDAR_ENUM,
                         utils.MJC_SENSOR_ENUM,
@@ -267,10 +267,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'cont_out_include': [utils.DEST_PRED],
 
-        # 'prim_recur_obs_include': [
-        #      utils.PAST_TASK_ARR_ENUM,
-        #      utils.PAST_MJCOBS_ARR_ENUM
-        # ],
+        'prim_recur_obs_include': [
+             utils.PAST_TASK_ARR_ENUM,
+             utils.PAST_MJCOBS_ARR_ENUM
+        ],
 
         'prim_out_include': list(prob.get_prim_choices().keys()),
 
