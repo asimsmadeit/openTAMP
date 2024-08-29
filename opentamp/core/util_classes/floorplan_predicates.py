@@ -343,7 +343,7 @@ class RobotNearTarget(ExprPredicate):
         A = np.array([[1.,0.,-1.,0.],[0.,1.,0.,-1.], [-1.,0.,1.,0.],[0.,-1.,0.,1.]])
         b = np.zeros((4,1))
         dummy_expr = AffExpr(A, b)
-        val = np.ones((4, 1))* 1.25 # output of fcn should be zero
+        val = np.ones((4, 1))* 0.25 # output of fcn should be zero
         # val = np.zeros((1, 1))
         e = LEqExpr(dummy_expr, val)
         super(RobotNearTarget, self).__init__(

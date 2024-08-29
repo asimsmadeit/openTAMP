@@ -310,7 +310,7 @@ class MotionServer(Server):
 
             for t in true_obs.keys():
                 for obj in true_obs[t].keys():
-                    if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.75 and (replan_fail_step == -1 or replan_fail_step > t[1]):
+                    if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.25 and (replan_fail_step == -1 or replan_fail_step > t[1]):
                         replan_fail_step = t[1]
             
             ## see if plan with new beliefs is still valid
