@@ -233,11 +233,10 @@ class TorchNet(nn.Module):
         hist_len = 40 ## TODO FEED IN DATA FROM HYPERPARAMS
         overall_recur_dim = len(self.recur_idx)
         self.num_recur_features = int(overall_recur_dim / hist_len)
-        recur_hidden_size = self.config.get('recur_dim_hidden', 64)
+        recur_hidden_size = self.config.get('recur_dim_hidden', 32)
         recur_num_layers = self.config.get('recur_num_layers', 1)
-        recur_proj_size = self.config.get('recur_proj_size', 16)
-        self.recur_layers.append(nn.LSTM(input_size=self.num_recur_features, hidden_size=recur_hidden_size, num_layers=recur_num_layers, proj_size=recur_proj_size))
-        self.fc_input_dim = len(self.x_idx) + recur_proj_size
+        self.recur_layers.append(nn.LSTM(input_size=self.num_recur_features, hidden_size=recur_hidden_size, num_layers=recur_num_layers))
+        self.fc_input_dim = len(self.x_idx) + recur_hidden_size
 
     def _build_fc_layers(self):
         n_fc_layers = self.config.get('n_layers', 1)
