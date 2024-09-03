@@ -360,7 +360,6 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             if j > 500:
                 log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
                 break            
-        breakpoint()
         
         # for i in range(self.num_obstacles):
         #     obs_id = 'targ'
