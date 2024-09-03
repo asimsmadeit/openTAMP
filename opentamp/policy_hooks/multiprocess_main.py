@@ -56,6 +56,11 @@ def spawn_server(cls, hyperparams, mc_lock, load_at_spawn=False):
     server.run()
 
 
+def debug_run_servers(servers):
+    while True:
+        for server in servers:
+            server.run()
+
 # This enables multiprocessing for priority queues
 class QueueManager(SyncManager):
     pass
@@ -130,7 +135,7 @@ class MultiProcessMain(object):
         add_image = self.config.get('add_image', False)
         add_hl_image = self.config.get('add_hl_image', False)
         add_recur = self.config.get('add_recur', False)
-        add_recur_hl = self.config.get('add_recur_hl', False)
+        add_recur_hl = self.config.get('add_hl_recur', False)
 
 
         self.config['policy_opt'] = {
@@ -145,7 +150,7 @@ class MultiProcessMain(object):
                 'obs_include': self.config['agent']['obs_include'],
                 'out_include': [ACTION_ENUM],
                 'obs_image_data': obs_image_data,
-                'recur_obs_include': self.config['agent'].get('recur_obs_include', []),
+                'recur_obs_include': self.config.get('recur_obs_include', []),
                 'idx': self.agent._obs_data_idx,
                 'sensor_dims': sensor_dims,
                 'num_filters': self.config.get('num_filters', [32, 32]),
@@ -170,7 +175,7 @@ class MultiProcessMain(object):
                 'obs_include': self.config['agent']['prim_obs_include'],
                 'out_include': self.config['agent']['prim_out_include'],
                 'obs_image_data': obs_image_data,
-                'recur_obs_include': self.config['agent'].get('prim_recur_obs_include', []),
+                'recur_obs_include': self.config.get('prim_recur_obs_include', []),
                 'idx': self.agent._prim_obs_data_idx,
                 'sensor_dims': sensor_dims,
                 'num_filters': self.config.get('prim_filters', [32, 32]),
@@ -196,7 +201,7 @@ class MultiProcessMain(object):
                 'obs_include': self.config['agent']['cont_obs_include'],
                 'out_include': self.config['agent']['cont_out_include'],
                 'obs_image_data': obs_image_data,
-                'recur_obs_include': self.config['agent'].get('cont_recur_obs_include', []),
+                'recur_obs_include': self.config.get('cont_recur_obs_include', []),
                 'idx': self.agent._cont_obs_data_idx,
                 'image_width': self.config['image_width'],
                 'image_height': self.config['image_height'],
@@ -287,10 +292,8 @@ class MultiProcessMain(object):
 
     # single-threaded deployment of servers
     def start_servers_debug(self):
-        # breakpoint()
-        while True:
-            for server in self.debug_servers:
-                server.run()
+        # breakpoint()@profile
+        debug_run_servers(self.debug_servers)
 
 
     def start_servers(self):
