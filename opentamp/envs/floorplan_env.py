@@ -45,7 +45,7 @@ class FloorplanEnv(gym.Env):
             # min_dist = 4.0
             # for obs in self.obstacles:
         rel_pose = self.target - self.position
-        if np.linalg.norm(rel_pose) < 4.0:
+        if np.linalg.norm(rel_pose) < 2.0:
             obs_arr.append(self.target)
         else:
             obs_arr.append(np.array([-10., -10.]))

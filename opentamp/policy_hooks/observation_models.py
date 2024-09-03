@@ -327,7 +327,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
     def __init__(self):
         # uninitialized parameters
         self.approx_params = {'weights'+str(os.getpid()): None, 'locs'+str(os.getpid()): None, 'scales'+str(os.getpid()): None}
-        self.obs_dist = 4.0
+        self.obs_dist = 2.0
         self.num_obstacles = 1
         self.active_planned_observations = {'obs'+str(i+1): torch.empty((2,)).detach() for i in range(self.num_obstacles)}
 
@@ -346,18 +346,9 @@ class ParticleFilterTargetObservationModel(ObservationModel):
     # artificially selects nearest waypoints
     def get_unnorm_obs_log_likelihood(self, params, prefix_obs, fail_ts):
         log_likelihood = torch.zeros((params['targ'].belief.samples.shape[0], ))
-
-        waypoints = [torch.tensor([1.0, 1.0]), torch.tensor([4.0, 4.0])]
-
-        if len(prefix_obs) < 1:
-            # first observation -- closest to first waypoint
-            waypoint = waypoints[0]
-        else:
-            # second observation -- closest to second waypoint
-            waypoint = waypoints[1]
     
         obs_id = 'targ'
-        closest_idx = np.argmin(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - waypoint, axis=1))
+        closest_idx = np.argmin(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
         log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
         
         # for i in range(self.num_obstacles):
