@@ -267,6 +267,9 @@ def argsparser():
     parser.add_argument('-image', '--add_image', action='store_true', default=False)
     parser.add_argument('-hl_image', '--add_hl_image', action='store_true', default=False)
     parser.add_argument('-cont_image', '--add_cont_image', action='store_true', default=False)
+    parser.add_argument('-recur', '--add_recur', action='store_true', default=False)
+    parser.add_argument('-hl_recur', '--add_hl_recur', action='store_true', default=False)
+
     parser.add_argument('-imwidth', '--image_width', type=int, default=64)
     parser.add_argument('-imheight', '--image_height', type=int, default=64)
     parser.add_argument('-imchannels', '--image_channels', type=int, default=3)

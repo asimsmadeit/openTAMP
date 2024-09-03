@@ -72,7 +72,7 @@ class TorchNet(nn.Module):
 
         if len(self.conv_layers):
             nn_input = self.conv_forward(nn_input)
-
+        
         if len(self.recur_layers):
             nn_input = self.recur_forward(nn_input) ## TODO RETURN A VECTOR
 
@@ -125,7 +125,7 @@ class TorchNet(nn.Module):
 
     def recur_forward(self, nn_input):
         ## unpack current data into a sequence of tensors, removing all -1 / sentinel entries
-        recurrent_entries = [(r[r != -1]).view(self.num_recur_features, -1).T for r in list(nn_input[:, self.recur_idx])]
+        recurrent_entries = [(r[r != np.inf]).view(self.num_recur_features, -1).T for r in list(nn_input[:, self.recur_idx])]
         
         recur_input = nn.utils.rnn.pack_sequence(recurrent_entries, enforce_sorted=False)
 
@@ -230,7 +230,7 @@ class TorchNet(nn.Module):
         self.fc_input_dim = functools.reduce(operator.mul, shape)
 
     def _build_recur_layers(self):
-        hist_len = 40 ## TODO FEED IN DATA FROM HYPERPARAMS
+        hist_len = 20 ## TODO FEED IN DATA FROM HYPERPARAMS
         overall_recur_dim = len(self.recur_idx)
         self.num_recur_features = int(overall_recur_dim / hist_len)
         recur_hidden_size = self.config.get('recur_dim_hidden', 32)

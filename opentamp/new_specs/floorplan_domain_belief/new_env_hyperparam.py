@@ -239,6 +239,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
+                        utils.PAST_RECUR_ENUM,
+                        # utils.PAST_TASK_ARR_ENUM,
+                        # utils.PAST_MJCOBS_ARR_ENUM
                         # utils.PAST_TASK_ENUM,
                         # utils.PAST_POINT_ENUM,
                         # utils.ONEHOT_GOAL_ENUM
@@ -250,13 +253,13 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         ],
 
         'cont_recur_obs_include': [
-             utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_ARR_ENUM
+            utils.PAST_RECUR_ENUM,
         ],
 
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
+                            utils.PAST_RECUR_ENUM,
                             # utils.PAST_TASK_ENUM,
                             # utils.PAST_TASK_ARR_ENUM,
                             # utils.PAST_MJCOBS_ARR_ENUM,
@@ -268,8 +271,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'cont_out_include': [utils.DEST_PRED],
 
         'prim_recur_obs_include': [
-             utils.PAST_TASK_ARR_ENUM,
-             utils.PAST_MJCOBS_ARR_ENUM
+            utils.PAST_RECUR_ENUM,
         ],
 
         'prim_out_include': list(prob.get_prim_choices().keys()),
@@ -286,6 +288,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_TASK_ENUM: 1,
                 utils.PAST_TASK_ARR_ENUM: 20,
                 utils.PAST_MJCOBS_ARR_ENUM: 20 * FloorplanEnvWrapper().observation_space.shape[0],
+                utils.PAST_RECUR_ENUM: 20 + 20 * FloorplanEnvWrapper().observation_space.shape[0],
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
                 utils.IM_ENUM: 256 * 256 * 3,
