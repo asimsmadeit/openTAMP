@@ -348,8 +348,19 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         log_likelihood = torch.zeros((params['targ'].belief.samples.shape[0], ))
     
         obs_id = 'targ'
-        closest_idx = np.argmin(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
-        log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
+        for i in range(params['targ'].belief.samples.shape[0]):
+            closest_idx = closest_idx_arr[i]
+            closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
+            dists_to_other_obs = np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - closest_obs, axis=1)
+            closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
+            for j in range(params['targ'].belief.samples.shape[0]):
+                if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
+                    break
+            if j > 500:
+                log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+                break            
+        breakpoint()
         
         # for i in range(self.num_obstacles):
         #     obs_id = 'targ'
@@ -387,7 +398,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                     max_obs_dict[obs_id] = dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2)).sample()
                 else:
                     ## sample from prior dist -- have no additional knowledge, don't read it
-                    max_obs_dict[obs_id] = dist.MultivariateNormal((torch.zeros((2,))), 0.01 * torch.eye(2)).sample()
+                    max_obs_dict[obs_id] = dist.MultivariateNormal((-torch.ones((2,))), 0.01 * torch.eye(2)).sample()
 
                 # return tensors on CPU for compatib
                 for samp in max_obs_dict:
@@ -408,7 +419,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 if np.linalg.norm(rel_vec) <= self.obs_dist:
                     tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
                 else:
-                    tmp_observation = dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()                
+                    tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()                
 
                 # observations = {}
 
@@ -475,7 +486,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 if np.linalg.norm(rel_vec) <= self.obs_dist:
                     probs[idx] = torch.exp(dist.MultivariateNormal(rejuv_samples[idx, :].float(), 0.01 * torch.eye(2)).log_prob(curr_obs[obs_id]))
                 else: 
-                    probs[idx] = torch.exp(dist.MultivariateNormal(torch.zeros((2,)), 0.01 * torch.eye(2)).log_prob(curr_obs[obs_id]))
+                    probs[idx] = torch.exp(dist.MultivariateNormal(-torch.ones((2,)), 0.01 * torch.eye(2)).log_prob(curr_obs[obs_id]))
             
             try:
                 select_idx = torch.multinomial(probs, num_samples=rejuv_samples.shape[0], replacement=True)
