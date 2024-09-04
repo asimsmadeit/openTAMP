@@ -357,7 +357,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             for j in range(params['targ'].belief.samples.shape[0]):
                 if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
                     break
-            if j > 500:
+            if j > 1000:
                 log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
                 break            
         
