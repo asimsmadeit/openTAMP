@@ -158,7 +158,7 @@ class SpotEnvWrapper(SpotEnv):
         rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
         rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        return np.concatenate([self.curr_state[:10], rot_rel_vec]) 
+        return np.concatenate([self.curr_state[:10], rot_rel_vec])
 
     def get_vector(self):
         state_vector_include = {
@@ -281,7 +281,15 @@ class SpotEnvWrapper(SpotEnv):
         #     return 0.0
         # else:
         #     return 1.0
-        return 0.0
+        self.kin_tree.q = self.curr_state[:9]
+        eff_pose = self.kin_tree.fkine(self.kin_tree.q)
+        actuator_pose = np.array([eff_pose.x, eff_pose.y])
+
+        # if brought within 0.5 of origin (in x-y plane)
+        if self.is_grasping_ball and np.linalg.norm(actuator_pose) < 0.5:
+            return 0.0
+        else:
+            return 1.0
 
 
         # return 0.0 ## always succeeds for now
