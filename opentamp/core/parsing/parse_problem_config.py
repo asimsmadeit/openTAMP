@@ -256,6 +256,7 @@ class ParseProblemConfig(object):
                     #     params[obj_name].attrs.append('value')
                     #     params[obj_name]._attr_types['value'] = np.ndarray
                 except KeyError as e:
+                    breakpoint()
                     raise ProblemConfigException(
                         "Parameter '%s' not defined in domain file." % obj_name
                     )

@@ -152,7 +152,8 @@ class ExprPredicate(Predicate):
             print("Out of range time for predicate '%s'." % self)
             #raise PredicateException("Out of range time for predicate '%s'." % self)
         try:
-            return self.expr.eval(self.get_param_vector(time), tol=tol, negated=negated)
+            expr_eval = self.expr.eval(self.get_param_vector(time), tol=tol, negated=negated)
+            return expr_eval
         except IndexError as err:
             ## this happens with an invalid time
             traceback.print_exception(*sys.exc_info())

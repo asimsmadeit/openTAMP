@@ -1,0 +1,23 @@
+{
+    "types": ["Robot", "Loc"],
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector6d", "Vector10d"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.mj_spot_predicates",
+    "type_attrs": {
+        "Robot": {
+            "pose": "Vector10d"
+        },
+        "Loc": {
+            "value": "Vector6d"
+        }
+    },
+    "predicates": {
+        "RobotAtLocation": ["Robot", "Loc"],
+        "IsMP": ["Robot"],
+        "GripperAtLocation": ["Robot", "Loc"],
+        "JointsInRange": ["Robot"],
+        "GripperClosed": ["Robot"],
+        "GripperAtOrigin": ["Robot"]
+    }
+}

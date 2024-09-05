@@ -254,7 +254,6 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.target = belief_dict['targ']
 
     def get_im(self):
-        # for now, returns random noise
         return self.render()
 
     def populate_sim_with_facts(self, problem):

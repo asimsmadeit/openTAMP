@@ -37,8 +37,15 @@ class Vector3d(Vector):
 class Vector5d(Vector):
     dim = 5
 
+
+class Vector6d(Vector):
+    dim = 6
+
 class Vector7d(Vector):
     dim = 7
+
+class Vector10d(Vector):
+    dim = 10
 
 class PR2PoseVector(Vector3d):
     """
