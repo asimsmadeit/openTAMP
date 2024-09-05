@@ -24,6 +24,7 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_e
                                                 -n_gpu 1 \
                                                 -rollout 5 \
                                                 -task 1 \
+                                                -hl_recur \
                                                 -post -pre \
                                                 -warm 100 \
                                                 -run_time 3600 \
@@ -32,7 +33,7 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_e
 
 # adds renders after job is done -- majority of options here ignored
 
-python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c new_specs.nav_domain_belief_dettest.new_env_hyperparam \
+python3 -W ignore -m cProfile -o profile_out policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_env_hyperparam \
                                                 -no 1 -llus 100  -hlus 100 \
                                                 -spl -mask -hln 2 -hldim 256 -lldim 256 \
                                                 -retime -vel 0.3 -eta 5 -softev \

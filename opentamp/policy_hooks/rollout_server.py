@@ -37,7 +37,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 
-IS_BELIEF = True
+IS_BELIEF = False
 ROLL_PRIORITY = 5
 ROLLOUT_HORIZON = 50
 
@@ -224,7 +224,6 @@ class RolloutServer(Server):
             node = self.spawn_problem(x0=x0)
             self.agent.reset_to_state(x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
-            print(self.agent.gym_env.curr_angle)
             if IS_BELIEF:
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
@@ -418,7 +417,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # make it so not running constantly!
-            if self.run_hl_test and time.time() - self.last_hl_test > 900:
+            if self.run_hl_test and time.time() - self.last_hl_test > 30:
                 self.agent._eval_mode = True
                 # self.agent.replace_cond(0)
                 self.agent.reset(0)

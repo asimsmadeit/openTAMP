@@ -4,7 +4,7 @@ import opentamp.policy_hooks.utils.policy_solver_utils as utils
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 from opentamp.policy_hooks.utils.load_task_definitions import get_tasks, plan_from_str
 
-mapping_file = 'policy_hooks/floorplan_task_mapping'
+mapping_file = 'policy_hooks/mjc_spot_mapping'
 
 def get_prim_choices(task_list=None):
     out = OrderedDict({})

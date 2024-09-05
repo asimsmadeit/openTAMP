@@ -48,6 +48,8 @@ OBS_DIM = 13
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
+    if len(path) > 19:
+        path = path[:19]
     # Remove observation actions for easier imitation          
     active_anums = []
     for a_num in range(len(plan.actions)):
@@ -104,13 +106,16 @@ def sample_fill_method(path, plan, agent, x0):
         path.extend(new_path)
 
 def rollout_fill_method(path, agent):
+    if len(path) > 19:
+        path = path[:19]
+
     mjc_obs_array = []
     mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
     
     agent.store_hist_info([len(path), 
-                            path[-1].get(ANG_ENUM)[0,:].reshape(-1), 
+                            np.array([0.]), 
                             sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
                             sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
                             (path[-1].task)[0],
@@ -172,7 +177,7 @@ def skolem_populate_fcn(plan):
     print('Plan Start: ', plan.start)
 
 def rollout_terminate_cond(task_idx):
-    return task_idx == 0
+    return task_idx == 2
 
 def postproc_assumed_goal(new_goal):
     # new_goal['obs1'] = np.sign(new_goal['obs1']) * (np.abs(new_goal['obs1']) + np.array([3.0, 0.0]))
@@ -192,7 +197,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'base_weight_dir': 'namo_',
         'max_sample_queue': 5e2,
         'max_opt_sample_queue': 10,
-        'task_map_file': "policy_hooks/namo/nav_belief_task_mapping",
+        'task_map_file': "policy_hooks/mjc_spot_mapping",
         'prob': prob,
         'get_vector': prob.get_vector,
         'robot_name': 'pr2',
@@ -256,6 +261,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
+                            utils.PAST_RECUR_ENUM,
                             # utils.PAST_TASK_ENUM,
                             # utils.PAST_TASK_ARR_ENUM,
                             # utils.PAST_MJCOBS_ARR_ENUM,
@@ -266,10 +272,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         # 'cont_out_include': [utils.ANG_ENUM],
 
-        # 'prim_recur_obs_include': [
-        #      utils.PAST_TASK_ARR_ENUM,
-        #      utils.PAST_MJCOBS_ARR_ENUM
-        # ],
+        'prim_recur_obs_include': [
+            utils.PAST_RECUR_ENUM,
+        ],
 
         'prim_out_include': list(prob.get_prim_choices().keys()),
 
@@ -287,6 +292,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_MJCOBS_ARR_ENUM: 20 * SpotEnvWrapper().observation_space.shape[0],
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: SpotEnvWrapper().observation_space.shape[0],
+                utils.PAST_RECUR_ENUM: 20 + 20 * SpotEnvWrapper().observation_space.shape[0],
                 # utils.IM_ENUM: 256 * 256 * 3,
                 # utils.EE_ENUM: 2,
                 # utils.END_POSE_ENUM: 2,
