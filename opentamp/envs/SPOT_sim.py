@@ -10,7 +10,7 @@ import opentamp
 class SpotEnv(gym.Env):
     def __init__(self):
         self.action_space = spaces.Box(low=np.array([-0.25]*10), high=np.array([0.25]*10), shape=(10,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*13), high=np.array([10.0]*13), shape=(13,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*19), high=np.array([10.0]*19), shape=(19,), dtype='float32')
 
         self.set_ungrasped_kin_tree()
         
@@ -129,11 +129,18 @@ class SpotEnv(gym.Env):
         self.kin_tree.q = self.curr_state[:9]
         eff_pose = self.kin_tree.fkine(self.kin_tree.q)
         rotation_mat = eff_pose.R
-        rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
-        rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
+        # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
+        # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
+
+        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+
+        spot_to_grip = spot_rot_mat @ (np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
+        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
+        spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
+        ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
         # return current robot state, plus the relative distance to the gripper of the object
-        return np.concatenate([self.curr_state[:10], rot_rel_vec]), 0., False, {}
+        return np.concatenate([self.curr_state[3:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball]), 0., False, {}
         
     # gives 240 x 320 RGB image
     def render(self):
@@ -155,10 +162,17 @@ class SpotEnvWrapper(SpotEnv):
         self.kin_tree.q = self.curr_state[:9]
         eff_pose = self.kin_tree.fkine(self.kin_tree.q)
         rotation_mat = eff_pose.R
-        rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
-        rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
+        # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
+        # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        return np.concatenate([self.curr_state[:10], rot_rel_vec])
+        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+
+        spot_to_grip = spot_rot_mat @ (np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
+        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
+        spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
+        ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
+
+        return np.concatenate([self.curr_state[3:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball])
 
     def get_vector(self):
         state_vector_include = {

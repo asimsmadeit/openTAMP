@@ -87,7 +87,6 @@ class TorchPolicyOpt():
             if len(contpol) and scope not in self.ctrl_scopes:
                 self.restore_ckpt(scope, dirname=contpol)
 
-
     def _set_opt(self, task):
         opt_cls = self.config.get('opt_cls', optim.Adam)
         if type(opt_cls) is str: opt_cls = getattr(optim, opt_cls)
@@ -97,7 +96,7 @@ class TorchPolicyOpt():
             lr = self.config.get('hllr', 1e-3)
         else:
             lr = self.config.get('lr', 1e-3)
-        self.opts[task] = opt_cls(self.nets[task].parameters(), lr=lr) 
+        self.opts[task] = opt_cls(self.nets[task].parameters(), lr=lr, weight_decay=1e-4) 
         # self.schedulers[task] = optim.lr_scheduler.ExponentialLR(self.opts[task], gamma=0.99)
 
 
