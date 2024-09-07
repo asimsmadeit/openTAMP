@@ -120,7 +120,13 @@ class FloorplanEnv(gym.Env):
         self.t = 0
         ## reset position + target
         # init_square = random.randrange(self.width * self.height)
-        self.position = np.random.rand(2,) * 5.0 ## TODO change, hard-coded for now
+        rand1 = np.random.rand(2,) * 5.0 
+        rand2 = np.random.rand(2,) * 5.0
+        while np.linalg.norm(rand1-rand2) < 3.:
+            rand1 = np.random.rand(2,) * 5.0 
+            rand2 = np.random.rand(2,) * 5.0
+        
+        self.position = rand1
         self.target = np.random.rand(2,) * 5.0 
         self.curr_angle = 0.0
         self.init_angle = 0.0
