@@ -7,12 +7,14 @@ from stable_baselines3 import PPO
 from sb3_contrib import RecurrentPPO
 from stable_baselines3.common.evaluation import evaluate_policy
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv
-from opentamp.envs.floorplan_env import FloorplanEnv
+from opentamp.envs.floorplan_env import FloorplanEnv, FloorplanEnvWrapper
 
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
 from stable_baselines3.common.logger import configure
 
+import mediapy as media
+import imageio
 
 # import multiprocessing
 # multiprocessing.set_start_method('spawn')
@@ -67,15 +69,50 @@ class TmpCallback(BaseCallback):
     # print(rewards)
     # vec_env.render("human") ## TODO fill in with render logic here
 
-def main():
-    def make_env():
-        return tmp_env()
+def make_env():
+    return FloorplanEnvWrapper()
 
+
+def main_load(load_string):
+
+    num_envs = 2
+
+    model = RecurrentPPO.load(load_string)
+
+    vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
+
+    vec_env.render_mode = 'rgb_array'
+
+    obs = vec_env.reset()
+    # cell and hidden state of the LSTM
+    lstm_states = None
+    # Episode start signals are used to reset the lstm states
+    episode_starts = np.ones((num_envs,), dtype=bool)
+
+    should_stop = False
+    gif_images = []
+
+    dummy_env = make_env()
+
+    while not should_stop:
+        action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
+        obs, rewards, dones, info = vec_env.step(action)
+        episode_starts = dones
+        dummy_env.position = vec_env.envs[0].position
+        dummy_env.target = vec_env.envs[0].target
+        print(vec_env.envs[0].position, vec_env.envs[0].target)
+        gif_images.append(dummy_env.render())
+        # media.write_image('tmp_image', imgs[0])
+        should_stop = dones.all()
+
+    imageio.mimwrite('baseline_rollout.gif', gif_images, duration=0.0001)
+    
+def main_train():
     tmp_path = "./tmp/logs/"
     # set up logger
     new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 64
-    num_ts = 10,000,000
+    num_envs = 128
+    num_ts = 5e6
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
 
@@ -83,13 +120,14 @@ def main():
 
     model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096)
     model.set_logger(new_logger)
-    model.learn(num_ts, callback=EvalCallback(DummyVecEnv([make_env for _ in range(num_envs)])))
+    model.learn(num_ts, callback=EvalCallback(DummyVecEnv([make_env for _ in range(num_envs)]), eval_freq=100, n_eval_episodes=20))
 
     vec_env = model.get_env()
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
 
-    model.save("ppo_recurrent_bimodal")
+    model.save("ppo_sample_singleroom")
 
 if __name__ == '__main__':
-    main()
+    main_train()
+    # main_load('ppo_sample_singleroom')

@@ -34,8 +34,10 @@ class FloorplanEnv(gym.Env):
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
+        self.render_mode = 'rgb_array'
         self.curr_angle = 0.0
         self.init_angle = 0.0
+        self.t = 0
 
     def compute_observation(self):
         rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -96,6 +98,8 @@ class FloorplanEnv(gym.Env):
                 break
             else:
                 self.position += small_incr
+                self.postion = np.minimum(self.position, np.array([5.0,5.0]))
+                self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
 
         self.curr_state = self.position
         # self.curr_angle += action[2]
@@ -106,21 +110,25 @@ class FloorplanEnv(gym.Env):
 
         observation = self.compute_observation()
 
-        return observation, 0.0, False, {}
+        self.t += 1
+        
+        # reward -- penalty for distance, with constant away from target
+        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 100, {'is_success': np.linalg.norm(self.target - self.position) <= 0.5}
 
     
     def reset(self):
+        self.t = 0
         ## reset position + target
         # init_square = random.randrange(self.width * self.height)
-        self.position = np.array([2.0, 1.0]) ## TODO change, hard-coded for now
-        self.target = np.array([0.0, 0.0])
+        self.position = np.random.rand(2,) * 5.0 ## TODO change, hard-coded for now
+        self.target = np.random.rand(2,) * 5.0 
         self.curr_angle = 0.0
         self.init_angle = 0.0
         self.curr_state = self.position
         self.constraint_viol = False
         return self.compute_observation()
     
-    def render(self):
+    def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
 
         # plot sin wave
@@ -185,6 +193,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.curr_state = self.position
         self.constraint_viol = False
         # self.init_angle = 0.0
+        self.t = 0
         self.curr_angle = self.init_angle
         observation = self.compute_observation()
         return observation
@@ -240,6 +249,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
         ## initalize to center
         arr = self.reset()
+
         return np.concatenate([arr[:2], np.array([0.0])])
 
     def postproc_im(self, base_im, s, t, cam_id):
