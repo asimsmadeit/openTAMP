@@ -69,8 +69,11 @@ class TmpCallback(BaseCallback):
     # print(rewards)
     # vec_env.render("human") ## TODO fill in with render logic here
 
+# have to add walls and stuff manually here...
 def make_env():
-    return FloorplanEnvWrapper()
+    env = FloorplanEnvWrapper()
+    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.])), (np.array([2.5, 0.]), np.array([2.5, 2.])), (np.array([2.5, 3.]), np.array([2.5,5.]))]
+    return env
 
 
 def main_load(load_string):
@@ -84,6 +87,9 @@ def main_load(load_string):
     vec_env.render_mode = 'rgb_array'
 
     obs = vec_env.reset()
+    while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+        obs = vec_env.reset()
+
     # cell and hidden state of the LSTM
     lstm_states = None
     # Episode start signals are used to reset the lstm states
@@ -93,6 +99,9 @@ def main_load(load_string):
     gif_images = []
 
     dummy_env = make_env()
+    dummy_env.position = vec_env.envs[0].position
+    dummy_env.target = vec_env.envs[0].target
+    dummy_env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.]))]
 
     while not should_stop:
         action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
@@ -108,10 +117,10 @@ def main_load(load_string):
     imageio.mimwrite('baseline_rollout.gif', gif_images, duration=0.0001)
     
 def main_train():
-    tmp_path = "./tmp/logs/"
+    tmp_path = "./tmp/server_logs/ppo_search_static2room/"
     # set up logger
     new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 128
+    num_envs = 2
     num_ts = 5e6
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
@@ -126,8 +135,8 @@ def main_train():
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
 
-    model.save("ppo_sample_singleroom")
+    model.save("./tmp/server_saves/ppo_search_static2room")
 
 if __name__ == '__main__':
     main_train()
-    # main_load('ppo_sample_singleroom')
+    # main_load('tmp/server_runs/server_saves/ppo_server_singleroom_samespawn_800hor_donestop.zip')

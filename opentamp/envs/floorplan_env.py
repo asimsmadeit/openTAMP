@@ -114,7 +114,7 @@ class FloorplanEnv(gym.Env):
         self.t += 1
         
         # reward -- penalty for distance, with constant away from target
-        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 100, {'is_success': np.linalg.norm(self.target - self.position) <= 0.5}
+        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 800 or not self.assess_goal(None, None), {'is_success': not self.assess_goal(None, None)}
 
     
     def reset(self):
@@ -324,7 +324,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # # if pointing directly at the object
 
         ## add same room logic here
-        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7:
+        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7 and ((self.target[0] < 2.5 and self.position[0] < 2.5) or (self.target[0] > 2.5 and self.position[0] > 2.5)):
             return 0.0
         else:
             return 1.0
