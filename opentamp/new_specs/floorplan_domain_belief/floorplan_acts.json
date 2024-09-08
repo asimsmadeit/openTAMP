@@ -156,14 +156,6 @@
                 "type": "LocationInRoom",
                 "args": ["?loc2", "?room2"],
                 "active_timesteps": [0, 0]
-            },
-            {
-                "forall": ["?w", "Obstacle"],
-                "pred": {
-                    "type": "PathClear",
-                    "args": ["?robot", "?w", "?loc1", "?loc2"],
-                    "active_timesteps": [0, 19]
-                }
             }
         ],
         "eff": [
@@ -191,14 +183,6 @@
                 "type": "IsMP",
                 "args": ["?robot"],
                 "active_timesteps": [0, 19]
-            },
-            {
-                "forall": ["?w", "Obstacle"],
-                "pred": {
-                    "type": "PathClear",
-                    "args": ["?robot", "?w", "?loc1", "?loc2"],
-                    "active_timesteps": [0, 19]
-                }
             }
         ]
     }
