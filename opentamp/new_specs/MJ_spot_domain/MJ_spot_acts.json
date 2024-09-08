@@ -1,4 +1,30 @@
 {
+    "move_to_face": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?loc1", "Loc"]
+        ],
+        "horizon": 40,
+        "pre": [
+        ],
+        "eff": [
+            {
+                "type": "RobotFacingLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "JointsInRange",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            }
+        ]
+    },
     "move_to_loc": {
         "params": [
             ["?robot", "Robot"],
@@ -6,6 +32,11 @@
         ],
         "horizon": 40,
         "pre": [
+            {
+                "type": "RobotFacingLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [0, 0]
+            }
         ],
         "eff": [
             {

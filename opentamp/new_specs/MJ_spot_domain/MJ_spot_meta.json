@@ -16,6 +16,7 @@
         "RobotAtLocation": ["Robot", "Loc"],
         "IsMP": ["Robot"],
         "GripperAtLocation": ["Robot", "Loc"],
+        "RobotFacingLocation": ["Robot", "Loc"],
         "JointsInRange": ["Robot"],
         "GripperClosed": ["Robot"],
         "GripperAtOrigin": ["Robot"]

@@ -102,6 +102,74 @@ class GripperClosed(ExprPredicate):
             priority=-1
         )
 
+class RobotFacingLocation(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.location) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([2], dtype=np.int_))]),
+            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+        
+        # INCONTACT_COEFF = 1e1
+        col_expr = Expr(self.f, grad=self.grad_f)
+        # val = np.zeros((1, 1))
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(col_expr, val)
+        super(RobotFacingLocation, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+            tol=1e-3
+        )
+
+    def f(self, x):
+        # transforms = ET.tx() * ET.ty() * ET.tz(0.75) * ET.Rz() * ET.tx(0.292) * ET.tz(0.188) *ET.Rz() *ET.Ry()* ET.tx(0.3385) *  ET.Ry() * ET.tx(0.1033) * ET.tz(0.075)* ET.Rx() * ET.tx(0.3) * ET.Ry() * ET.tx(0.11745) * ET.Rx() * ET.tx(0.075) 
+        # kin_tree = rtb.Robot(transforms)
+
+        # kin_tree.q = x[:9]
+        # joint_pose = kin_tree.fkine(kin_tree.q)
+        # end_pose = np.concatenate([np.array([joint_pose.x, joint_pose.y, joint_pose.z])])
+
+        # diff_vec = x[:2] - x[2:]
+        # norm = np.sum(diff_vec * diff_vec)
+        # return np.array([diff, -diff])
+        return np.array([np.cos(x[0]) * np.linalg.norm(x[1:]) - x[1], np.sin(x[0]) * np.linalg.norm(x[1:]) - x[2]])
+
+    def grad_f(self, x):
+        # transforms = ET.tx() * ET.ty() * ET.tz(0.75) * ET.Rz() * ET.tx(0.292) * ET.tz(0.188) *ET.Rz() *ET.Ry()* ET.tx(0.3385) *  ET.Ry() * ET.tx(0.1033) * ET.tz(0.075)* ET.Rx() * ET.tx(0.3) * ET.Ry() * ET.tx(0.11745) * ET.Rx() * ET.tx(0.075) 
+        # kin_tree = rtb.Robot(transforms)
+
+        # kin_tree.q = x[:9]
+        # jacobian = kin_tree.jacob0(kin_tree.q)
+        # pos_jacobian = jacobian[:3, :]
+        # # return np.array([grad[0], -grad[0]])
+        # breakpoint()
+        grad = np.array([[-np.sin(x[0]) * np.linalg.norm(x[1:]), np.cos(x[0]) *x[1] / np.linalg.norm(x[1:])- 1, np.cos(x[0]) *x[2] / np.linalg.norm(x[1:])],
+                        [np.cos(x[0]) * np.linalg.norm(x[1:]), np.sin(x[0]) * x[1] / np.linalg.norm(x[1:]), np.sin(x[0]) * x[2] / np.linalg.norm(x[1:]) - 1]]).reshape(2, 3)
+
+        return grad
+
+
+
 class GripperAtOrigin(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out

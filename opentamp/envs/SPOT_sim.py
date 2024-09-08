@@ -305,7 +305,7 @@ class SpotEnvWrapper(SpotEnv):
         actuator_pose = np.array([eff_pose.x, eff_pose.y])
 
         # if brought within 0.5 of origin (in x-y plane)
-        if self.is_grasping_ball and np.linalg.norm(actuator_pose) < 0.5:
+        if self.is_grasping_ball:
             return 0.0
         else:
             return 1.0
