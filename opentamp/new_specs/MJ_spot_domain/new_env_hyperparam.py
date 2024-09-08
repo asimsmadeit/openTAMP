@@ -177,7 +177,7 @@ def skolem_populate_fcn(plan):
     print('Plan Start: ', plan.start)
 
 def rollout_terminate_cond(task_idx):
-    return task_idx == 2
+    return task_idx == 3
 
 def postproc_assumed_goal(new_goal):
     # new_goal['obs1'] = np.sign(new_goal['obs1']) * (np.abs(new_goal['obs1']) + np.array([3.0, 0.0]))

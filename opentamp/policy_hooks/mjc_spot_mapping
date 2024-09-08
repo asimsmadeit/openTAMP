@@ -2,10 +2,13 @@
     'move_to_loc': [
         '0: MOVE PR2 {0}',
     ],
+    'move_to_loc': [
+        '0: MOVE PR2 {0}',
+    ],
     'grasp': [
         '0: MOVE PR2 {0}',
     ],
-    'move_to_origin': [
+    'move_to_face': [
         '0: MOVE PR2 {0}',
     ]
 };
@@ -13,5 +16,6 @@
 {
     'move_to_loc': 40,
     'grasp': 40,
-    'move_to_origin': 40
+    'move_to_origin': 40,
+    'move_to_face': 40
 }
