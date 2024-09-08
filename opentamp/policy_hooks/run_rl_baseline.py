@@ -11,6 +11,8 @@ from opentamp.envs.floorplan_env import FloorplanEnv, FloorplanEnvWrapper
 
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 
+from stable_baselines3.common.monitor import Monitor 
+
 from stable_baselines3.common.logger import configure
 
 import mediapy as media
@@ -72,9 +74,9 @@ class TmpCallback(BaseCallback):
 # have to add walls and stuff manually here...
 def make_env():
     env = FloorplanEnvWrapper()
-    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.])), (np.array([2.5, 0.]), np.array([2.5, 2.])), (np.array([2.5, 3.]), np.array([2.5,5.]))]
+    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.])), (np.array([2.5, 0.]), np.array([2.5, 2.]))]
     
-    return env
+    return Monitor(env)
 
 
 def main_load(load_string):
@@ -99,30 +101,33 @@ def main_load(load_string):
     should_stop = False
     gif_images = []
 
-    # dummy_env = make_env()
-    # dummy_env.position = vec_env.envs[0].position
-    # dummy_env.target = vec_env.envs[0].target
+    dummy_env = make_env()
+    dummy_env.position = vec_env.envs[0].position
+    dummy_env.target = vec_env.envs[0].target
     
-    # dummy_env.reset()
+    dummy_env.reset()
 
     i=0
     while not should_stop:
         action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
         obs, rewards, dones, info = vec_env.step(action)
         episode_starts = dones
-        gif_images.append(vec_env.envs[0].render())
+        dummy_env.position = vec_env.envs[0].position
+        dummy_env.target = vec_env.envs[0].target
+        
+        gif_images.append(dummy_env.render())
         # media.write_image('tmp_image', imgs[0])
         should_stop = dones[0]
 
     print('Finished episode!')
 
-    imageio.mimwrite('baseline_rollout.gif', gif_images[::10], duration=0.0001)
+    imageio.mimwrite('baseline_rollout.gif', gif_images[:], duration=0.0001)
     
 def main_train(save_str):
     tmp_path = "./tmp/server_logs/"+save_str
     # set up logger
     new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 128
+    num_envs = 2
     num_ts = 1e5
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
@@ -137,35 +142,37 @@ def main_train(save_str):
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
 
+    model.set_device('cpu')
+
     model.save("./tmp/server_saves/" + save_str)
 
-    num_gif = 20
+    # num_gif = 20
 
-    for i in range(num_gif):
-        obs = vec_env.reset()
-        while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
-            obs = vec_env.reset()
+    # for i in range(num_gif):
+    #     obs = vec_env.reset()
+    #     while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+    #         obs = vec_env.reset()
 
-        # cell and hidden state of the LSTM
-        lstm_states = None
-        # Episode start signals are used to reset the lstm states
-        episode_starts = np.ones((num_envs,), dtype=bool)
+    #     # cell and hidden state of the LSTM
+    #     lstm_states = None
+    #     # Episode start signals are used to reset the lstm states
+    #     episode_starts = np.ones((num_envs,), dtype=bool)
 
-        should_stop = False
-        gif_images = []
+    #     should_stop = False
+    #     gif_images = []
 
-        while not should_stop:
-            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
-            obs, rewards, dones, info = vec_env.step(action)
-            episode_starts = dones
-            gif_images.append(vec_env.envs[0].render())
-            # media.write_image('tmp_image', imgs[0])
-            should_stop = dones[0]
+    #     while not should_stop:
+    #         action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
+    #         obs, rewards, dones, info = vec_env.step(action)
+    #         episode_starts = dones
+    #         gif_images.append(vec_env.envs[0].render())
+    #         # media.write_image('tmp_image', imgs[0])
+    #         should_stop = dones[0]
 
-            print('Finished episode!')
+    #         print('Finished episode!')
 
-            imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
+    #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
-    main_train('ppo_search_static2room_400hor_savegif')
-    # main_load('tmp/server_runs/server_saves/ppo_search_static2room_400hor.zip')
+    main_train('ppo_search_static2room_400hor_monitorenv')
+    # main_load('tmp/server_runs/server_saves/ppo_server_singleroom_samespawn_800hor')

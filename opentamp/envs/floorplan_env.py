@@ -2,8 +2,8 @@ import opentamp
 import subprocess
 import random
 import matplotlib.pyplot as plt
-import gym
-from gym import spaces
+import gymnasium as gym
+from gymnasium import spaces
 import numpy as np
 import io
 import cv2
@@ -29,7 +29,7 @@ class FloorplanEnv(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-0.5,-0.5]), high=np.array([0.5, 0.5]), shape=(2,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-0.25,-0.25]), high=np.array([0.25, 0.25]), shape=(2,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position])
         self.low_bound = np.array([0.0, 0.0])
@@ -38,6 +38,7 @@ class FloorplanEnv(gym.Env):
         self.render_mode = 'rgb_array'
         self.curr_angle = 0.0
         self.init_angle = 0.0
+        self.door_loc = 0.0
         self.t = 0
 
     def compute_observation(self):
@@ -114,10 +115,10 @@ class FloorplanEnv(gym.Env):
         self.t += 1
         
         # reward -- penalty for distance, with constant away from target
-        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 800 or not self.assess_goal(None, None), {'is_success': not self.assess_goal(None, None)}
+        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 400 or self.assess_goal(None, None) == 0.0, False, {'is_success': self.assess_goal(None, None) == 0.0}
 
     
-    def reset(self):
+    def reset(self, seed=None):
         self.t = 0
         ## reset position + target
         # init_square = random.randrange(self.width * self.height)
@@ -129,11 +130,18 @@ class FloorplanEnv(gym.Env):
         
         self.position = rand1
         self.target = np.random.rand(2,) * 5.0 
+
+        self.door_loc = random.random() * 4. + 0.5
+
+        self.walls = self.walls[:2]
+        self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
+        self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
+
         self.curr_angle = 0.0
         self.init_angle = 0.0
         self.curr_state = self.position
         self.constraint_viol = False
-        return self.compute_observation()
+        return self.compute_observation(), {}
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
@@ -319,12 +327,15 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     # determine whether or not a given state satisfies a goal condition
     def assess_goal(self, condition, state, targets=None, cont=None):
+
         # angle = self.curr_state[2]
         goal_rel_pose = self.target - self.position
         # # if pointing directly at the object
 
         ## add same room logic here
         if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7 and ((self.target[0] < 2.5 and self.position[0] < 2.5) or (self.target[0] > 2.5 and self.position[0] > 2.5)):
+            # print(self.target)
+            # print(self.position)
             return 0.0
         else:
             return 1.0
