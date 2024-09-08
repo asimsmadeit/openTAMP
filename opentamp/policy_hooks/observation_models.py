@@ -356,21 +356,25 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 self.high_bound = pred.params[1].high_bound
 
         obs_id = 'targ'
-        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
+        # closest to center of current room
+        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - ((self.high_bound + self.low_bound)/2).reshape(1, 2), axis=1))
         for i in range(params['targ'].belief.samples.shape[0]):
             closest_idx = closest_idx_arr[i]
             closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
             # if not in current room
             if not ((self.low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all()):
                 continue
-            dists_to_other_obs = np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - closest_obs, axis=1)
-            closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
-            for j in range(params['targ'].belief.samples.shape[0]):
-                if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
-                    break
-            if j > 500:
-                log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
-                break 
+            else:
+                log_likelihood[closest_idx_arr[i]] = 1.
+                break
+        #     dists_to_other_obs = np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - closest_obs, axis=1)
+        #     closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
+        #     for j in range(params['targ'].belief.samples.shape[0]):
+        #         if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
+        #             break
+        #     if j > 500:
+        #         log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+        #         break 
         
         # for i in range(self.num_obstacles):
         #     obs_id = 'targ'
