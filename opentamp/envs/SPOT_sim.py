@@ -137,12 +137,12 @@ class SpotEnv(gym.Env):
         # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
         # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+        # spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
 
-        spot_to_grip = spot_rot_mat @ (np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
-        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
-        spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
-        ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
+        spot_to_grip = np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75])
+        grip_to_ball = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
+        spot_to_ball = self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75])
+        ball_to_origin = np.array([0.,0.,1.]) - self.curr_state[10:13]
 
         # return current robot state, plus the relative distance to the gripper of the object
         return np.concatenate([self.curr_state[:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball]), 0., False, {}
@@ -231,7 +231,7 @@ class SpotEnvWrapper(SpotEnv):
 
         ## initalize to center
         arr = self.reset()
-        targ_nav = np.random.rand(2,) * 2 - 1
+        targ_nav = np.random.rand(2,) * 2 + np.array([1.,0.])
 
         return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],1.])])
 
