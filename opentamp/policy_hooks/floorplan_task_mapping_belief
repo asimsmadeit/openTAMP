@@ -4,10 +4,18 @@
     ],
     'move_near_loc_and_observe': [
         '0: MOVE PR2 {0}',
+    ],
+    'move_to_loc_same_room': [
+        '0: MOVE PR2 {0}',
+    ],
+    'move_through_door': [
+        '0: MOVE PR2 {0}',
     ]
 };
 
 {
     'approach_targ': 40,
-    'move_near_loc_and_observe': 40
+    'move_near_loc_and_observe': 40,
+    'move_to_loc_same_room': 40,
+    'move_through_door': 40
 }
