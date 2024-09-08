@@ -139,29 +139,32 @@ def main_train(save_str):
 
     model.save("./tmp/server_saves/" + save_str)
 
-    obs = vec_env.reset()
-    while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+    num_gif = 20
+
+    for i in range(num_gif):
         obs = vec_env.reset()
+        while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+            obs = vec_env.reset()
 
-    # cell and hidden state of the LSTM
-    lstm_states = None
-    # Episode start signals are used to reset the lstm states
-    episode_starts = np.ones((num_envs,), dtype=bool)
+        # cell and hidden state of the LSTM
+        lstm_states = None
+        # Episode start signals are used to reset the lstm states
+        episode_starts = np.ones((num_envs,), dtype=bool)
 
-    should_stop = False
-    gif_images = []
+        should_stop = False
+        gif_images = []
 
-    while not should_stop:
-        action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
-        obs, rewards, dones, info = vec_env.step(action)
-        episode_starts = dones
-        gif_images.append(vec_env.envs[0].render())
-        # media.write_image('tmp_image', imgs[0])
-        should_stop = dones[0]
+        while not should_stop:
+            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
+            obs, rewards, dones, info = vec_env.step(action)
+            episode_starts = dones
+            gif_images.append(vec_env.envs[0].render())
+            # media.write_image('tmp_image', imgs[0])
+            should_stop = dones[0]
 
-    print('Finished episode!')
+            print('Finished episode!')
 
-    imageio.mimwrite("./tmp/server_saves/" + save_str, gif_images, duration=0.0001)
+            imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
     main_train('ppo_search_static2room_400hor_savegif')
