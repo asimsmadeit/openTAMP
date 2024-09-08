@@ -8,6 +8,8 @@ import numpy as np
 import opentamp
 import random
 
+ACTION_SCALE = 40
+
 class SpotEnv(gym.Env):
     def __init__(self):
         self.action_space = spaces.Box(low=np.array([-0.25]*10), high=np.array([0.25]*10), shape=(10,), dtype='float32')
@@ -102,6 +104,8 @@ class SpotEnv(gym.Env):
 
     # assume incremental actions
     def step(self, action):
+        action /= ACTION_SCALE ## command velocity
+        
         prior_grip = self.curr_state[9]
         self.curr_state[:10] += action
         self.round_in_grasp_bounds()
@@ -227,9 +231,9 @@ class SpotEnvWrapper(SpotEnv):
 
         ## initalize to center
         arr = self.reset()
-        targ_nav = np.random.rand(2,) * 2 - 1 
+        targ_nav = np.random.rand(2,) * 2 - 1
 
-        return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],random.random()*0.4 + 0.8, 0.,0.,0.])])
+        return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],1.])])
 
     def postproc_im(self, base_im, s, t, cam_id):
         return base_im

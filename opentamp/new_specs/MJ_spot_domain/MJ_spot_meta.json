@@ -1,7 +1,7 @@
 {
     "types": ["Robot", "Loc"],
     "attribute_imports": {
-        "opentamp.core.util_classes.matrix": ["Vector6d", "Vector10d"]
+        "opentamp.core.util_classes.matrix": ["Vector3d", "Vector10d"]
     },
     "predicates_import_path": "opentamp.core.util_classes.mj_spot_predicates",
     "type_attrs": {
@@ -9,7 +9,7 @@
             "pose": "Vector10d"
         },
         "Loc": {
-            "value": "Vector6d"
+            "value": "Vector3d"
         }
     },
     "predicates": {
