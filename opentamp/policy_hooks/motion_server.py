@@ -173,7 +173,7 @@ class MotionServer(Server):
             node.conditioned_obs = {}
             node.replan_start = 0
 
-            unnorm_loglikelihood = plan.observation_model.get_unnorm_obs_log_likelihood(plan.params, node.conditioned_obs, 0)
+            unnorm_loglikelihood = plan.observation_model.get_unnorm_obs_log_likelihood(plan.params, node.concr_prob.init_state.preds, node.conditioned_obs, 0)
             new_goal_idx = torch.argmax(unnorm_loglikelihood).item()
 
             ## get a true belief state, to plan against in the problem (if not given by a rollout)
@@ -382,7 +382,7 @@ class MotionServer(Server):
         return path, refine_success, replan_fail_step
 
 
-    def parse_failed(self, plan, node, prev_t, replan_fail_step):
+    def parse_failed(self, plan, node, prev_t, replan_fail_step):        
         if replan_fail_step > -1:
             fail_step = replan_fail_step
             fail_pred = None
@@ -436,6 +436,22 @@ class MotionServer(Server):
             return
 
         n_problem = node.get_problem(fail_step, fail_pred, fail_negated)
+        removed_pred = None
+        ## TODO migrate out -- skolem facts for problems
+        for pred in [p for p in n_problem.init_state.preds]:
+            if pred.get_type() == 'TargetInRoom':
+                n_problem.init_state.preds.discard(pred)
+                removed_pred = pred
+
+        for par in plan.params.values():
+            if par.get_type() == 'Room':
+                arr_in_low = np.min(par.low_bound.reshape(1, 2) <= plan.params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
+                arr_in_high = np.min(plan.params['targ'].belief.samples[:,:,-1].numpy() <= par.high_bound.reshape(1, 2), axis=1)
+                in_room_arr = np.minimum(arr_in_low, arr_in_high)
+                if in_room_arr.mean() >= 0.05:
+                    removed_pred.params[1] = par
+                    n_problem.init_state.preds.add(removed_pred)
+                    break
         abs_prob = self.agent.hl_solver.translate_problem(n_problem, goal=node.concr_prob.goal)
         prefix = node.curr_plan.prefix(fail_step)
 
@@ -446,7 +462,7 @@ class MotionServer(Server):
 
                     ## reset the true state planned to be a random one, with consistent index across samples
                     # new_goal_idx = np.random.randint(0, param.belief.samples.shape[0])
-                    unnorm_loglikelihood = plan.observation_model.get_unnorm_obs_log_likelihood(plan.params, node.conditioned_obs, fail_step)
+                    unnorm_loglikelihood = plan.observation_model.get_unnorm_obs_log_likelihood(plan.params, node.concr_prob.init_state.preds, node.conditioned_obs, fail_step)
                     new_goal_idx = torch.argmax(unnorm_loglikelihood).item()
 
                     if a.active_timesteps[0] <= fail_step and fail_step < a.active_timesteps[1]:

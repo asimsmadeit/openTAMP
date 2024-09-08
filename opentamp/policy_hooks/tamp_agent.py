@@ -35,7 +35,7 @@ MAX_SAMPLELISTS = 1000
 MAX_TASK_PATHS = 1000
 ROLL_TOL = 1e-3
 
-ACTION_SCALE = 40
+ACTION_SCALE = 1
 
 
 class OptimalPolicy:
@@ -617,7 +617,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
                 sample.set(enum, val, t=t)
             if len(self._prev_U): self._prev_U = np.r_[self._prev_U[1:], [U_full]]
 
-            print(U_full)
+            # print(U_full)
 
             suc, col = self.run_policy_step(U_full, cur_state)
             col_ts[t] = col

@@ -330,6 +330,8 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         self.obs_dist = 2.0
         self.num_obstacles = 1
         self.active_planned_observations = {'obs'+str(i+1): torch.empty((2,)).detach() for i in range(self.num_obstacles)}
+        self.low_bound = None
+        self.high_bound = None
 
     
     def is_in_ray(self, a_pose, target):
@@ -344,22 +346,31 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         pass
 
     # artificially selects nearest waypoints
-    def get_unnorm_obs_log_likelihood(self, params, prefix_obs, fail_ts):
+    def get_unnorm_obs_log_likelihood(self, params, preds, prefix_obs, fail_ts):
         log_likelihood = torch.zeros((params['targ'].belief.samples.shape[0], ))
-    
+
+        # determining current room
+        for pred in [p for p in preds]:
+            if pred.get_type() == 'TargetInRoom':
+                self.low_bound = pred.params[1].low_bound
+                self.high_bound = pred.params[1].high_bound
+
         obs_id = 'targ'
         closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
         for i in range(params['targ'].belief.samples.shape[0]):
             closest_idx = closest_idx_arr[i]
             closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
+            # if not in current room
+            if not ((self.low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all()):
+                continue
             dists_to_other_obs = np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - closest_obs, axis=1)
             closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
             for j in range(params['targ'].belief.samples.shape[0]):
                 if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
                     break
-            if j > 1000:
+            if j > 500:
                 log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
-                break            
+                break 
         
         # for i in range(self.num_obstacles):
         #     obs_id = 'targ'
@@ -392,7 +403,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
 
                 mod_obs = torch.sign(b_global_samp.detach().to('cpu')) * (torch.abs(b_global_samp.detach().to('cpu')))
                 rel_vec = mod_obs  - params['rob'].pose[:,active_ts[1]-1]
-                if np.linalg.norm(rel_vec) <= self.obs_dist:
+                if np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= mod_obs.numpy().reshape(2,1)).all() and (mod_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all()):
                     ## sample around the true belief, with extremely low variation / error
                     max_obs_dict[obs_id] = dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2)).sample()
                 else:
@@ -415,7 +426,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 closest_particle = obstacle_particles[closest_idx, :]
 
                 rel_vec = closest_particle  - params['rob'].pose[:,active_ts[1]-1]
-                if np.linalg.norm(rel_vec) <= self.obs_dist:
+                if np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= closest_particle.numpy().reshape(2,1)).all() and (closest_particle.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all()):
                     tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
                 else:
                     tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()                

@@ -45,6 +45,7 @@
         "DoorConnectsLocs": ["Door", "Location", "Location"],
         "RobotInRoom": ["Robot", "Room"],
         "LocationInRoom": ["Location", "Room"],
+        "TargetInRoom": ["Target", "Room"],
         "RobotAtLocation": ["Robot", "Location"],
         "RobotNearTarget": ["Robot", "Target"],
         "RobotAtTarget": ["Robot", "Target"],

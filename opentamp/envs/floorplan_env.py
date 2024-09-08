@@ -9,6 +9,7 @@ import io
 import cv2
 import matplotlib.pyplot as plt
 import torch
+from shapely.geometry import LineString
 
 
 MOV_INCR = 10
@@ -181,6 +182,11 @@ class FloorplanEnv(gym.Env):
 
 
     def wall_collides_after_action(self, incr):
+        for wall in self.walls:
+            line1 = LineString([self.position, self.position+incr])
+            line2 = LineString(wall)
+            if line1.intersects(line2):
+                return True
         return False ## TODO: implement collisoin logic, for now never collides
         # new_pos = self.position+incr
         # if (new_pos < 0.0).any():
@@ -317,7 +323,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
         goal_rel_pose = self.target - self.position
         # # if pointing directly at the object
 
-        if np.linalg.norm(goal_rel_pose) <= 0.5:
+        ## add same room logic here
+        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7:
             return 0.0
         else:
             return 1.0
