@@ -268,7 +268,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # init_pose[2] = obstacle_angle
 
         ## initalize to center
-        arr = self.reset()
+        arr = self.reset()[0]
 
         return np.concatenate([arr[:2], np.array([0.0])])
 
