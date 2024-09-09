@@ -100,11 +100,17 @@ class SpotEnv(gym.Env):
         self.is_grasping_ball = False
         self.set_ungrasped_kin_tree()
         self.set_mjc_pose()
-        return self.curr_state
+        return self.curr_state, {}
 
     # assume incremental actions
     def step(self, action):
+        print(action)
+
         action /= ACTION_SCALE ## command velocity
+
+        # rotate em back!
+        forward_rot_mat = np.array([[np.cos(self.curr_state[2]), -np.sin(self.curr_state[2])],[np.sin(self.curr_state[2]), np.cos(self.curr_state[2])]])
+        action[:2] = forward_rot_mat @ action[:2]
         
         prior_grip = self.curr_state[9]
         self.curr_state[:10] += action
@@ -137,15 +143,17 @@ class SpotEnv(gym.Env):
         # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
         # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        # spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
 
-        spot_to_grip = np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75])
-        grip_to_ball = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
-        spot_to_ball = self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75])
-        ball_to_origin = np.array([0.,0.,1.]) - self.curr_state[10:13]
+        spot_to_grip = spot_rot_mat @ np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75])
+        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
+        spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
+        ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
+
+        obs =  np.concatenate([self.curr_state[:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball])
 
         # return current robot state, plus the relative distance to the gripper of the object
-        return np.concatenate([self.curr_state[:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball]), 0., False, {}
+        return obs, 0., False, False, {}
         
     # gives 240 x 320 RGB image
     def render(self):
@@ -230,7 +238,7 @@ class SpotEnvWrapper(SpotEnv):
         # init_pose[2] = obstacle_angle
 
         ## initalize to center
-        arr = self.reset()
+        arr = self.reset()[0]
         targ_nav = np.random.rand(2,) * 2 + np.array([1.,0.])
 
         return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],1.])])

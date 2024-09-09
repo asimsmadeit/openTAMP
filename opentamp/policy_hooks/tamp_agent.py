@@ -35,7 +35,7 @@ MAX_SAMPLELISTS = 1000
 MAX_TASK_PATHS = 1000
 ROLL_TOL = 1e-3
 
-ACTION_SCALE = 1
+ACTION_SCALE = 40
 
 
 class OptimalPolicy:
@@ -59,6 +59,47 @@ class OptimalPolicy:
             else:
                 if t < len(self.opt_traj) - 1:
                     u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
+                else:
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+        return u
+
+
+    def is_initialized(self):
+        return True
+
+
+# like relative pose, except rotates the relative movement (for e.g. SPOT)
+class OptimalRotPolicy:
+    def __init__(self, dU, action_inds, state_inds, opt_traj):
+        self.dU = dU
+        self.action_inds = action_inds
+        self.state_inds = state_inds
+        self.opt_traj = opt_traj
+
+    ## optimal policy simply emulates the actions taken along the optimal trajectory, as given here
+    def act(self, X, O, t, noise=None):
+        curr_ang = 0.
+
+        ang_idx = min(t, len(self.opt_traj)-1)
+
+        curr_ang = self.opt_traj[ang_idx, 2]
+        
+        u = np.zeros(self.dU)
+        for param, attr in self.action_inds:
+            if attr == 'pose':
+                if t < len(self.opt_traj) - 1:
+                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+                    rotation_mat = np.array([[np.cos(curr_ang), np.sin(curr_ang)], [-np.sin(curr_ang), np.cos(curr_ang)]])
+                    u[:2] = rotation_mat @ u[:2]
+                else:
+                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
+                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+            else:
+                if t < len(self.opt_traj) - 1:
+                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
+                    rotation_mat = np.array([[np.cos(curr_ang), np.sin(curr_ang)], [-np.sin(curr_ang), np.cos(curr_ang)]])
+                    u[:2] = rotation_mat @ u[:2]
                 else:
                     zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
                     u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
@@ -311,6 +352,8 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             self.optimal_pol_cls = OptimalAbsolutePolicy
         elif self.config['master_config'].get('trig_policy', False):
             self.optimal_pol_cls = OptimalTrigPolicyRetime
+        elif self.config['master_config'].get('rot_policy', False):
+            self.optimal_pol_cls = OptimalRotPolicy
         else:
             self.optimal_pol_cls = OptimalPolicy
         self.hist_len = self.config['hist_len']
