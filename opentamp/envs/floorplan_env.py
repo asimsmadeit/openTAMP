@@ -13,7 +13,7 @@ from shapely.geometry import LineString
 
 
 MOV_INCR = 10
-OBS_DIM = 4
+OBS_DIM = 5
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -43,7 +43,7 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position]
+        obs_arr = [self.position, np.array([self.door_loc])]
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
             # min_dist = 4.0
@@ -133,7 +133,7 @@ class FloorplanEnv(gym.Env):
 
         self.door_loc = random.random() * 4. + 0.5
 
-        self.walls = self.walls[:2]
+        self.walls = self.walls[:-2]
         self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
         self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
 
