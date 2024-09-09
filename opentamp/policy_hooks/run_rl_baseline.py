@@ -18,6 +18,8 @@ from stable_baselines3.common.logger import configure
 import mediapy as media
 import imageio
 
+import matplotlib.pyplot as plt
+
 # import multiprocessing
 # multiprocessing.set_start_method('spawn')
 
@@ -74,61 +76,76 @@ class TmpCallback(BaseCallback):
 # have to add walls and stuff manually here...
 def make_env():
     env = FloorplanEnvWrapper()
-    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.])), (np.array([2.5, 0.]), np.array([2.5, 2.]))]
-    
+    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.]))]
+    env.reset()
     return Monitor(env)
 
 
 def main_load(load_string):
+    dists = []
 
-    num_envs = 128
+    for i in range(100):
+        num_envs = 128
 
-    model = RecurrentPPO.load(load_string)
+        model = RecurrentPPO.load(load_string)
 
-    vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
+        vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
 
-    vec_env.render_mode = 'rgb_array'
+        vec_env.render_mode = 'rgb_array'
 
-    obs = vec_env.reset()
-    while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
         obs = vec_env.reset()
+        while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+            obs = vec_env.reset()
 
-    # cell and hidden state of the LSTM
-    lstm_states = None
-    # Episode start signals are used to reset the lstm states
-    episode_starts = np.ones((num_envs,), dtype=bool)
+        # cell and hidden state of the LSTM
+        lstm_states = None
+        # Episode start signals are used to reset the lstm states
+        episode_starts = np.ones((num_envs,), dtype=bool)
 
-    should_stop = False
-    gif_images = []
+        should_stop = False
+        gif_images = []
 
-    dummy_env = make_env()
-    dummy_env.position = vec_env.envs[0].position
-    dummy_env.target = vec_env.envs[0].target
-    
-    dummy_env.reset()
+        dummy_env = make_env()
+        dummy_env.env.position = vec_env.envs[0].position
+        dummy_env.env.target = vec_env.envs[0].target
+        dummy_env.env.walls = vec_env.envs[0].walls
 
-    i=0
-    while not should_stop:
-        action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
-        obs, rewards, dones, info = vec_env.step(action)
-        episode_starts = dones
-        dummy_env.position = vec_env.envs[0].position
-        dummy_env.target = vec_env.envs[0].target
-        
-        gif_images.append(dummy_env.render())
-        # media.write_image('tmp_image', imgs[0])
-        should_stop = dones[0]
+        i=0
+        while not should_stop:
+            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
+            obs, rewards, dones, info = vec_env.step(action)
+
+            if dones[0]:
+                dists.append(np.linalg.norm(dummy_env.env.position - dummy_env.env.target))
+
+            episode_starts = dones
+            dummy_env.env.position = vec_env.envs[0].position
+            dummy_env.env.target = vec_env.envs[0].target
+
+            # gif_images.append(dummy_env.render())        
+            # media.write_image('tmp_image', imgs[0])
+            should_stop = dones[0]
 
     print('Finished episode!')
 
-    imageio.mimwrite('baseline_rollout.gif', gif_images[:], duration=0.0001)
+    plt.axis('on')
+
+    plt.hist(dists)
+    plt.xlabel('Distance from Target')
+    plt.ylabel('Frequency')
+
+    plt.savefig('tmp/distance_hist.pdf')
+
+    # imageio.mimwrite('tmp/gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
+
+    
     
 def main_train(save_str):
     tmp_path = "./tmp/server_logs/"+save_str
     # set up logger
     new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 2
-    num_ts = 1e5
+    num_envs = 128
+    num_ts = 1e7
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
 
@@ -174,5 +191,5 @@ def main_train(save_str):
     #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
-    main_train('ppo_search_static2room_400hor_monitorenv')
-    # main_load('tmp/server_runs/server_saves/ppo_server_singleroom_samespawn_800hor')
+    main_train('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
+    # main_load('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')

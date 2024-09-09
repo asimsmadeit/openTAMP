@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt
 import torch
 from shapely.geometry import LineString
 
+from matplotlib.patches import Wedge
+
 
 MOV_INCR = 10
 OBS_DIM = 5
@@ -29,9 +31,9 @@ class FloorplanEnv(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-0.25,-0.25]), high=np.array([0.25, 0.25]), shape=(2,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -0.25]), high=np.array([0.25, 0.25, 0.25]), shape=(3,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
-        self.curr_state = np.concatenate([self.position])
+        self.curr_state = np.concatenate([self.position, np.array([0.0])])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
@@ -42,14 +44,17 @@ class FloorplanEnv(gym.Env):
         self.t = 0
 
     def compute_observation(self):
-        rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position, np.array([self.door_loc])]
+        # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
+        obs_arr = [self.position, np.array([self.curr_angle])]
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
             # min_dist = 4.0
             # for obs in self.obstacles:
         rel_pose = self.target - self.position
-        if np.linalg.norm(rel_pose) < 2.0 and ((self.target[0] < 2.5 and self.position[0] < 2.5) or (self.target[0] > 2.5 and self.position[0] > 2.5)):
+
+        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+
+        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
             obs_arr.append(self.target)
         else:
             obs_arr.append(np.array([-10., -10.]))
@@ -68,7 +73,7 @@ class FloorplanEnv(gym.Env):
         ## break movement up into 10, and check if you cross 
         # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         # xy_action = rotation_matrix @ (action[:2])
-        xy_action = action
+        xy_action = action[:2]
         
         small_incr = xy_action / MOV_INCR
         for _ in range(10):
@@ -103,8 +108,9 @@ class FloorplanEnv(gym.Env):
                 self.postion = np.minimum(self.position, np.array([5.0,5.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
 
-        self.curr_state = self.position
-        # self.curr_angle += action[2]
+        self.curr_state[:2] = self.position
+        self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
+        self.curr_angle = self.curr_state[2]
 
         for obstacle in self.obstacles:
             if np.linalg.norm(self.position - obstacle) < 0.5:
@@ -113,9 +119,18 @@ class FloorplanEnv(gym.Env):
         observation = self.compute_observation()
 
         self.t += 1
+
+        rel_pose = self.target - self.position
+
+        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+
+        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+            reward = -np.linalg.norm(self.target - self.position)
+        else:
+            reward = -2.0
         
         # reward -- penalty for distance, with constant away from target
-        return observation, np.maximum(-np.linalg.norm(self.target - self.position), -2.0), self.t == 400 or self.assess_goal(None, None) == 0.0, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return observation, reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
 
     
     def reset(self, seed=None):
@@ -131,15 +146,16 @@ class FloorplanEnv(gym.Env):
         self.position = rand1
         self.target = np.random.rand(2,) * 5.0 
 
-        self.door_loc = random.random() * 4. + 0.5
+        # self.door_loc = random.random() * 4. + 0.5
 
-        self.walls = self.walls[:-2]
-        self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
-        self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
+        # self.walls = self.walls[:-2]
+        # self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
+        # self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
 
-        self.curr_angle = 0.0
+        self.curr_angle = random.random() * 2*np.pi
         self.init_angle = 0.0
-        self.curr_state = self.position
+        self.curr_state[:2] = self.position
+        self.curr_state[2] = self.curr_angle 
         self.constraint_viol = False
         return self.compute_observation(), {}
     
@@ -167,7 +183,19 @@ class FloorplanEnv(gym.Env):
         
         ## indicate current location
         ax.scatter([self.position[0]], [self.position[1]], color='b') 
-        ax.scatter([self.target[0]], [self.target[1]], color='y') 
+        ax.scatter([self.target[0]], [self.target[1]], color='g') 
+
+        patches = []
+
+        ang1 = (self.curr_angle * 360 / (2 * np.pi) - 45.) % 360.
+        ang2 = (self.curr_angle * 360 / (2 * np.pi) + 45.) % 360.
+
+        we = Wedge(self.position,2.,ang1,ang2,color='y', alpha=0.3)
+        
+        ax.add_patch(we)
+
+        # ax.set(xlim=[2740, 2800], ylim=[5339740, 5339780])
+
 
         # define a function which returns an image as numpy array from figure
         def get_img_from_fig(fig, dpi=100):
@@ -190,12 +218,13 @@ class FloorplanEnv(gym.Env):
 
 
     def wall_collides_after_action(self, incr):
-        for wall in self.walls:
-            line1 = LineString([self.position, self.position+incr])
-            line2 = LineString(wall)
-            if line1.intersects(line2):
-                return True
-        return False ## TODO: implement collisoin logic, for now never collides
+        return False
+        # for wall in self.walls:
+        #     line1 = LineString([self.position, self.position+incr])
+        #     line2 = LineString(wall)
+        #     if line1.intersects(line2):
+        #         return True
+        # return False ## TODO: implement collisoin logic, for now never collides
         # new_pos = self.position+incr
         # if (new_pos < 0.0).any():
         #     return True
@@ -207,14 +236,11 @@ class FloorplanEnv(gym.Env):
 
 class FloorplanEnvWrapper(FloorplanEnv):
     def reset_to_state(self, state):
-        # self.curr_state[:3] = state[:3]
-        # self.curr_state[5:7] = state[5:7]
         self.position = state[:2]
-        self.curr_state = self.position
+        self.curr_state[:2] = self.position
         self.constraint_viol = False
-        # self.init_angle = 0.0
         self.t = 0
-        self.curr_angle = self.init_angle
+        self.curr_angle = state[2]
         observation = self.compute_observation()
         return observation
 
@@ -333,7 +359,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # # if pointing directly at the object
 
         ## add same room logic here
-        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7 and ((self.target[0] < 2.5 and self.position[0] < 2.5) or (self.target[0] > 2.5 and self.position[0] > 2.5)):
+        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7:
             # print(self.target)
             # print(self.position)
             return 0.0
