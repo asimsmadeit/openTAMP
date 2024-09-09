@@ -11,7 +11,7 @@ import random
 class RnnGymFloorplanAgent(RnnGymAgent):
     def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0):
         # TODO: randomization logic for initial stuff...
-        init_loc = np.random.rand(2, 1) * np.array([2.5, 5.]).reshape(2, 1) ## random init location in the grid
+        init_loc = np.random.rand(2, 1) * np.array([5., 5.]).reshape(2, 1) ## random init location in the grid
         
         new_rand_locs = []
         while len(new_rand_locs) < 1:
@@ -35,15 +35,16 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         
         # parameters for setting up a new floorplan domain
 
-        rooms = [([0.0, 0.0], [2.5, 5.0]), ([2.0, 0.0], [5.0, 5.0])] ## room boundaries
+        rooms = [([0.0, 0.0], [2.5, 5.0]), ([2.5, 0.0], [5.0, 5.0])] ## room boundaries
         doors = [[2.5, 2.5]] ## locations
-        walls = [([2.5, 0.0], [2.5, 2.]), ([2.5, 3.], [2.5, 5.])] # list of endpoints
+        self.door_loc = random.random() * 4 + 0.5
+        walls = [([2.5, 0.0], [2.5, self.door_loc - 0.25]), ([2.5, self.door_loc + 0.25], [2.5, 5.])] # list of endpoints
         # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
         # random_num = random.randrange(10)
         obstacles = [] # new_rand_locs[1:] # list of positions
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
-        locations = [(init_loc.reshape(-1,), 0), ([2.0, 2.5], 0), ([3.0, 2.5], 1)]
+        locations = [(init_loc.reshape(-1,), 0), ([2.0, self.door_loc], 0), ([3.0, self.door_loc], 1)]
         target = ([4.,4.],0)
         connections = [(1, 2)]
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
@@ -116,6 +117,8 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         for connect_idx, connection in enumerate(connections):
             init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[0])+' l'+str(connection[1])+' )')
+            init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[1])+' l'+str(connection[0])+' )')
+
 
         # for obs_idx, _ in enumerate(obstacles):
         #     for loc_idx_1, _ in enumerate(locations):
@@ -128,8 +131,13 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         #             init_facts.append('(PathClear rob o'+str(obs_idx)+' targ l'+str(loc_idx_1)+' )')
 
         # initially true -- will be overridden depending on observations
-        init_facts.append('(TargetInRoom targ r0 )')
-        init_facts.append('(RobotInRoom rob r0 )')
+        if init_loc[0] < 2.5:
+            init_facts.append('(RobotInRoom rob r0 )')
+            init_facts.append('(TargetInRoom targ r0 )')
+        else:
+            init_facts.append('(RobotInRoom rob r1 )')
+            init_facts.append('(TargetInRoom targ r1 )')
+            locations[0] = (init_loc.reshape(-1,), 1)
 
         new_obj_arr.append({
             'name': 'rob',

@@ -35,7 +35,7 @@ class GymAgent(TAMPAgent):
         sample.set(utils.PAST_TASK_ENUM, np.array([self.past_task]), t=t)
 
     def run_policy_step(self, U_full, curr_state):
-        self.curr_obs, _, _, _ = self.gym_env.step(U_full)  # left to internal logic
+        self.curr_obs, _, _, _, _ = self.gym_env.step(U_full)  # left to internal logic
         self.curr_state = self.gym_env.curr_state
         return True, 0
 

@@ -102,6 +102,9 @@ def sample_fill_method(path, plan, agent, x0):
         path.extend(new_path)
 
 def rollout_fill_method(path, agent):
+    if len(path) > 19:
+        path = path[:19]
+
     mjc_obs_array = []
     mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
@@ -185,6 +188,8 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
     prob.N_GRASPS = N_GRASPS
     prob.FIX_TARGETS = True
 
+    # print(opentamp.__path__._path[1])
+
     config = {
         'num_conds': NUM_CONDS,
         'solver_type': 'adam', #'rmsprop',
@@ -240,6 +245,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
                         utils.PAST_RECUR_ENUM,
+                        utils.PAST_TASK_ENUM
                         # utils.PAST_TASK_ARR_ENUM,
                         # utils.PAST_MJCOBS_ARR_ENUM
                         # utils.PAST_TASK_ENUM,
@@ -260,6 +266,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
                             utils.PAST_RECUR_ENUM,
+                            utils.PAST_TASK_ENUM
                             # utils.PAST_TASK_ENUM,
                             # utils.PAST_TASK_ARR_ENUM,
                             # utils.PAST_MJCOBS_ARR_ENUM,
