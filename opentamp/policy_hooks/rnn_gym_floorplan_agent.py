@@ -38,6 +38,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         rooms = [([0.0, 0.0], [2.5, 5.0]), ([2.5, 0.0], [5.0, 5.0])] ## room boundaries
         doors = [[2.5, 2.5]] ## locations
         self.door_loc = random.random() * 4 + 0.5
+        self.gym_env.door_loc = self.door_loc
         walls = [([2.5, 0.0], [2.5, self.door_loc - 0.25]), ([2.5, self.door_loc + 0.25], [2.5, 5.])] # list of endpoints
         # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
         # random_num = random.randrange(10)
