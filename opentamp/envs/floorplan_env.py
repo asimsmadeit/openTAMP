@@ -15,7 +15,7 @@ from matplotlib.patches import Wedge
 
 
 MOV_INCR = 10
-OBS_DIM = 5
+OBS_DIM = 7
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -31,7 +31,8 @@ class FloorplanEnv(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -0.25]), high=np.array([0.25, 0.25, 0.25]), shape=(3,), dtype='float32')
+        self.obstacle = np.array([0.0,0.0])
+        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -0.5]), high=np.array([0.25, 0.25, 0.5]), shape=(3,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0])])
         self.low_bound = np.array([0.0, 0.0])
@@ -58,6 +59,15 @@ class FloorplanEnv(gym.Env):
             obs_arr.append(self.target)
         else:
             obs_arr.append(np.array([-10., -10.]))
+
+        rel_obs_pose = self.obstacle - self.position
+        angle_diff_obs = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+
+        if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
+            obs_arr.append(self.obstacle)
+        else:
+            obs_arr.append(np.array([-10., -10.]))
+
             # rel_angle = (np.arctan2(rel_pose[1], rel_pose[0])) % (2*np.pi)
             # if angles[i] <= rel_angle and rel_angle < angles[i+1]:
             #     if np.linalg.norm(rel_pose) < min_dist:
@@ -112,9 +122,12 @@ class FloorplanEnv(gym.Env):
         self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
         self.curr_angle = self.curr_state[2]
 
-        for obstacle in self.obstacles:
-            if np.linalg.norm(self.position - obstacle) < 0.5:
-                self.constraint_viol = True
+        reward = 0.0
+
+        # for obstacle in self.obstacles:
+        if np.linalg.norm(self.position - self.obstacle) < 0.5:
+            self.constraint_viol = True
+            reward -= 800 # huge penalty for obstacle avoidance
 
         observation = self.compute_observation()
 
@@ -125,9 +138,9 @@ class FloorplanEnv(gym.Env):
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
         if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-            reward = -np.linalg.norm(self.target - self.position)
+            reward += -np.linalg.norm(self.target - self.position)
         else:
-            reward = -2.0
+            reward += -2.0
         
         # reward -- penalty for distance, with constant away from target
         return observation, reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
@@ -145,6 +158,9 @@ class FloorplanEnv(gym.Env):
         
         self.position = rand1
         self.target = np.random.rand(2,) * 5.0 
+        self.obstacle = np.random.rand(2,) * 5.0
+        while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+            self.obstacle = np.random.rand(2,) * 5.0
 
         # self.door_loc = random.random() * 4. + 0.5
 
@@ -178,8 +194,9 @@ class FloorplanEnv(gym.Env):
         for loc in self.locations:
             ax.scatter([loc[0]], [loc[1]], color='g')
         
-        for obs in self.obstacles:
-            ax.add_patch(plt.Circle((obs[0], obs[1]), 0.5,  color='r'))
+        # for obs in self.obstacles:
+        ax.scatter([self.obstacle[0]], [self.obstacle[1]], color='r')
+        ax.add_patch(plt.Circle((self.obstacle[0], self.obstacle[1]), 0.5,  color='r',  alpha=0.3))
         
         ## indicate current location
         ax.scatter([self.position[0]], [self.position[1]], color='b') 
@@ -246,11 +263,11 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_vector(self):
         state_vector_include = {
-            'rob': ['pose']
+            'rob': ['pose', 'theta']
         }
         
         action_vector_include = {
-            'rob': ['pose']
+            'rob': ['pose', 'theta']
         }
 
         target_vector_include = {
@@ -359,7 +376,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # # if pointing directly at the object
 
         ## add same room logic here
-        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7:
+        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7 and not self.constraint_viol:
             # print(self.target)
             # print(self.position)
             return 0.0

@@ -110,9 +110,8 @@ def main_load(load_string):
         dummy_env.env.target = vec_env.envs[0].target
         dummy_env.env.walls = vec_env.envs[0].walls
 
-        i=0
         while not should_stop:
-            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
+            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts)
             obs, rewards, dones, info = vec_env.step(action)
 
             if dones[0]:
@@ -128,15 +127,16 @@ def main_load(load_string):
 
         print('Finished episode!')
 
-        plt.axis('on')
+        imageio.mimwrite('tmp/stochastic_gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
+    
+    plt.axis('on')
 
-        plt.hist(dists)
-        plt.xlabel('Distance from Target')
-        plt.ylabel('Frequency')
+    plt.hist(dists)
+    plt.xlabel('Distance from Target')
+    plt.ylabel('Frequency')
 
-        plt.savefig('tmp/distance_hist.pdf')
+    plt.savefig('tmp/distance_hist.pdf')
 
-        imageio.mimwrite('tmp/gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
 
     
     
@@ -159,7 +159,7 @@ def main_train(save_str):
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
 
-    model.save("./tmp/server_saves/" + save_str)
+    model.save(save_str)
 
     # num_gif = 20
 
@@ -189,5 +189,5 @@ def main_train(save_str):
     #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
-    # main_train('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
-    main_load('tmp/server_runs/server_logs/tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
+    main_train('tmp/server_runs/server_saves/ppo_search_singleroomobsspotlight_400hor')
+    # main_load('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
