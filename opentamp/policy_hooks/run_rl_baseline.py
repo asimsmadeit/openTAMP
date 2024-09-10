@@ -84,7 +84,7 @@ def make_env():
 def main_load(load_string):
     dists = []
 
-    for i in range(100):
+    for i in range(20):
         num_envs = 128
 
         model = RecurrentPPO.load(load_string)
@@ -122,21 +122,21 @@ def main_load(load_string):
             dummy_env.env.position = vec_env.envs[0].position
             dummy_env.env.target = vec_env.envs[0].target
 
-            # gif_images.append(dummy_env.render())        
+            gif_images.append(dummy_env.render())        
             # media.write_image('tmp_image', imgs[0])
             should_stop = dones[0]
 
-    print('Finished episode!')
+        print('Finished episode!')
 
-    plt.axis('on')
+        plt.axis('on')
 
-    plt.hist(dists)
-    plt.xlabel('Distance from Target')
-    plt.ylabel('Frequency')
+        plt.hist(dists)
+        plt.xlabel('Distance from Target')
+        plt.ylabel('Frequency')
 
-    plt.savefig('tmp/distance_hist.pdf')
+        plt.savefig('tmp/distance_hist.pdf')
 
-    # imageio.mimwrite('tmp/gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
+        imageio.mimwrite('tmp/gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
 
     
     
@@ -158,8 +158,6 @@ def main_train(save_str):
     vec_env = model.get_env()
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
-
-    model.set_device('cpu')
 
     model.save("./tmp/server_saves/" + save_str)
 
@@ -191,5 +189,5 @@ def main_train(save_str):
     #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
-    main_train('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
-    # main_load('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
+    # main_train('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
+    main_load('tmp/server_runs/server_logs/tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
