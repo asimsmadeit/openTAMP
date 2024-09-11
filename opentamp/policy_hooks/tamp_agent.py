@@ -35,7 +35,7 @@ MAX_SAMPLELISTS = 1000
 MAX_TASK_PATHS = 1000
 ROLL_TOL = 1e-3
 
-ACTION_SCALE = 40
+ACTION_SCALE = 1
 
 
 class OptimalPolicy:
@@ -50,18 +50,18 @@ class OptimalPolicy:
     def act(self, X, O, t, noise=None):
         u = np.zeros(self.dU)
         for param, attr in self.action_inds:
-            if attr == 'pose':
-                if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
-                else:
-                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
-                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+            # if attr == 'pose':
+            if t < len(self.opt_traj) - 1:
+                u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
             else:
-                if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
-                else:
-                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
-                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+                zero_dim = len(self.action_inds[param, attr])
+                u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+            # else:
+            #     if t < len(self.opt_traj) - 1:
+            #         u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
+            #     else:
+            #         zero_dim = len(self.action_inds[param, attr])
+            #         u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
         return u
 
 
