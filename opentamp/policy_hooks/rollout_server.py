@@ -642,8 +642,8 @@ class RolloutServer(Server):
             t += 1
             state = s.end_state # s.get_X(s.T-1)
             path.append(s)
-            if self.config['rollout_terminate_cond'](l[0]):
-                has_terminated = True
+            # if self.config['rollout_terminate_cond'](l[0]):
+            #     has_terminated = True
         self.eta = old_eta
         self.log_iter = (self.log_iter +1) % 100
         

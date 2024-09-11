@@ -16,18 +16,18 @@
                 "type": "TargetInRoom",
                 "args": ["?targ1", "?room1"],
                 "active_timesteps": [0, 0]
+            },
+            {
+                "type": "MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
             }
         ],
         "eff": [
             {
-                "type": "RobotNearTarget",
-                "args": ["?robot", "?targ1"],
-                "active_timesteps": [19, 19]
-            },
-            {
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
-                "active_timesteps": [0, 0]
+                "active_timesteps": [0, 19]
             },
             {
                 "type": "TargetInRoom",
@@ -40,12 +40,117 @@
                 "active_timesteps": [0, 18]
             },
             {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
                 "type": "CertainPosition",
                 "args": ["?targ1"],
                 "active_timesteps": [19, 18]
+            },
+            {
+                "type": "PointingAtTargetDotProd",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "~MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "forall": ["?w", "Obstacle"],
+                "pred": {
+                    "type": "BAvoidObs",
+                    "args": ["?robot", "?w"],
+                    "active_timesteps": [0, 19]
+                }
             }
         ],
         "non_deterministic": true
+    },
+    "zzzzz": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            }
+        ],
+        "eff": [
+            {
+                "type": "TaskComplete",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "approach_vantage": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?v1", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotNearTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "forall": ["?w", "Obstacle"],
+                "pred": {
+                    "type": "BAvoidObs",
+                    "args": ["?robot", "?w"],
+                    "active_timesteps": [0, 19]
+                }
+            }
+        ]
     },
     "approach_targ": {
         "params": [
@@ -69,7 +174,7 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 0]
-            }          
+            }
         ],
         "eff": [
             {
@@ -81,6 +186,29 @@
                 "type": "IsMP",
                 "args": ["?robot"],
                 "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "forall": ["?w", "Obstacle"],
+                "pred": {
+                    "type": "BAvoidObs",
+                    "args": ["?robot", "?w"],
+                    "active_timesteps": [0, 19]
+                }
             }
         ]
     },

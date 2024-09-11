@@ -35,19 +35,19 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         
         # parameters for setting up a new floorplan domain
 
-        rooms = [([0.0, 0.0], [2.5, 5.0]), ([2.5, 0.0], [5.0, 5.0])] ## room boundaries
-        doors = [[2.5, 2.5]] ## locations
+        rooms = [([0.0, 0.0], [5.0, 5.0])] ## room boundaries
+        doors = [] ## locations
         self.door_loc = random.random() * 4 + 0.5
         self.gym_env.door_loc = self.door_loc
-        walls = [([2.5, 0.0], [2.5, self.door_loc - 0.25]), ([2.5, self.door_loc + 0.25], [2.5, 5.])] # list of endpoints
+        walls = [] # list of endpoints
         # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
         # random_num = random.randrange(10)
-        obstacles = [] # new_rand_locs[1:] # list of positions
+        obstacles = [[2.,2.]] # new_rand_locs[1:] # list of positions
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
-        locations = [(init_loc.reshape(-1,), 0), ([2.0, self.door_loc], 0), ([3.0, self.door_loc], 1)]
+        locations = [(init_loc.reshape(-1,), 0)]
         target = ([4.,4.],0)
-        connections = [(1, 2)]
+        connections = []
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
 
         new_obj_arr = []
@@ -90,6 +90,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
                 {
                     'name': 'o'+str(obs_idx),
                     'value': obs,
+                    'belief': [2500,0,0,5.0,5.0],
                     'type': 'Obstacle'
                 }
             )
@@ -132,13 +133,13 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         #             init_facts.append('(PathClear rob o'+str(obs_idx)+' targ l'+str(loc_idx_1)+' )')
 
         # initially true -- will be overridden depending on observations
-        if init_loc[0] < 2.5:
-            init_facts.append('(RobotInRoom rob r0 )')
-            init_facts.append('(TargetInRoom targ r0 )')
-        else:
-            init_facts.append('(RobotInRoom rob r1 )')
-            init_facts.append('(TargetInRoom targ r1 )')
-            locations[0] = (init_loc.reshape(-1,), 1)
+        # if init_loc[0] < 2.5:
+        init_facts.append('(RobotInRoom rob r0 )')
+        init_facts.append('(TargetInRoom targ r0 )')
+        # else:
+        #     init_facts.append('(RobotInRoom rob r1 )')
+        #     init_facts.append('(TargetInRoom targ r1 )')
+        #     locations[0] = (init_loc.reshape(-1,), 1)
 
         new_obj_arr.append({
             'name': 'rob',
@@ -156,6 +157,15 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             'type': 'DomainSettings'
         })
 
+        new_obj_arr.append(
+            {
+                'name': 'vantage',
+                'value': np.array([0., 0.]),
+                'type': 'Vantage'
+            }
+        )
+
+
         # new_obj_dict = {'r1': room1, 'r2': room2, 'r3': room3, 'door1': door1, 'door2': door2, 'l0': l0, 'l1': l1, 'l2': l2, 'l3': l3, 'l4': l4, 'l5': l5, 'l6': l6, 'o1': o1}
 
         # add initial objects programmatically
@@ -164,7 +174,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # new_obj_arr = [room1, room2, room3, door1, door2, l0, l1, l2, l3, l4, l5, l6, w1, w2, w3, w4, domain_settings, o1]
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
-        return [] + init_facts, '(RobotAtTarget rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
+        return [] + init_facts, '(TaskComplete rob )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
 
 
     def populate_sim_with_facts(self, problem):
@@ -172,3 +182,10 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         self.curr_obs = self.gym_env.compute_observation()
         self.curr_state = self.gym_env.curr_state
 
+        for i in range(problem.init_state.params['targ'].belief.samples.shape[0]):
+            while np.linalg.norm(problem.init_state.params['targ'].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
+                problem.init_state.params['targ'].belief.samples[i,:,0] = torch.rand((2,)) * 5.
+                
+        for i in range(problem.init_state.params['o0'].belief.samples.shape[0]):
+            while np.linalg.norm(problem.init_state.params['o0'].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
+                problem.init_state.params['o0'].belief.samples[i,:,0] = torch.rand((2,)) * 5.

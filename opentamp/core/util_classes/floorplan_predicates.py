@@ -111,6 +111,51 @@ class RobotInRoom(ExprPredicate):
             priority=-1
         )
 
+
+class IsCentral(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.array([
+            [-1.0, 0.0],
+            [0.0, -1.0],
+            [1.0, 0.0],
+            [0.0, 1.0]
+        ])
+        b = np.zeros((4,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.array([[-1.5, -1.5, 3.5, 3.5]]).T # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = LEqExpr(dummy_expr, val)
+        super(IsCentral, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
 class LocationInRoom(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -153,6 +198,8 @@ class LocationInRoom(ExprPredicate):
 
     def test(self, time, negated=False, tol=1e-4):
         return True
+
+
 
 class TargetInRoom(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -281,6 +328,88 @@ class RobotAtEntry(ExprPredicate):
     def test(self, time, negated=False, tol=1e-4):
         return True
 
+class TaskComplete(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(s
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.zeros((2,2))
+        b = np.zeros((2,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(TaskComplete, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=1e-4):
+        return True
+
+class MovedToLoc(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.zeros((2,2))
+        b = np.zeros((2,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(MovedToLoc, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=1e-4):
+        return True
+
 class RobotAtLocation(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -304,7 +433,7 @@ class RobotAtLocation(ExprPredicate):
         # }
 
         # INCONTACT_COEFF = 1e1
-        A = np.array([[1.,0.,-1.,0.],[0.,1.,0.,-1.]])
+        A = np.eye(2)
         b = np.zeros((2,1))
         dummy_expr = AffExpr(A, b)
         val = np.zeros((2, 1)) # output of fcn should be zero
@@ -344,7 +473,7 @@ class RobotAtTarget(ExprPredicate):
         # }
 
         # INCONTACT_COEFF = 1e1
-        A = np.array([[1.,0.,-1.,0.],[0.,1.,0.,-1.]])
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
         b = np.zeros((2,1))
         dummy_expr = AffExpr(A, b)
         val = np.zeros((2, 1)) # output of fcn should be zero
@@ -359,6 +488,8 @@ class RobotAtTarget(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
+
 
 class RobotNearTarget(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -383,10 +514,10 @@ class RobotNearTarget(ExprPredicate):
         # }
 
         # INCONTACT_COEFF = 1e1
-        A = np.array([[1.,0.,-1.,0.],[0.,1.,0.,-1.], [-1.,0.,1.,0.],[0.,-1.,0.,1.]])
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.], [-1., 0., 1., 0.], [0., -1., 0., 1.]])
         b = np.zeros((4,1))
         dummy_expr = AffExpr(A, b)
-        val = np.ones((4, 1))* 0.25 # output of fcn should be zero
+        val = np.ones((4,1)) * 1.2 # output of fcn should be zero
         # val = np.zeros((1, 1))
         e = LEqExpr(dummy_expr, val)
         super(RobotNearTarget, self).__init__(
@@ -398,6 +529,203 @@ class RobotNearTarget(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
+
+class RobotNearVantage(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.location) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.], [-1., 0., 1., 0.], [0., -1., 0., 1.]])
+        b = np.zeros((4,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((4,1)) * 0.5 # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = LEqExpr(dummy_expr, val)
+        super(RobotNearVantage, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class RobotLookingDistance(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.location) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]),
+            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # self.r, = params
+        ## constraints  |x_t - x_{t+1}| < dmove
+        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+        # attr_inds = OrderedDict(
+        #     [
+        #         (self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+        #         (self.location, [("value", np.array([0, 1], dtype=np.int_))]),
+        #     ]
+        # )
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[.25, .25, .25, .25]]).T
+        # val = np.zeros((1, 1))
+        e = LEqExpr(col_expr, val)
+        super(RobotLookingDistance, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0)
+
+    def f(self, x):
+        # return np.array([diff, -diff])
+        val = x[:2] + np.array([np.cos(x[2]), np.sin(x[2])]) - x[3:]
+        return np.concatenate([val, -val])
+
+    def grad_f(self, x):
+        # return np.array([grad[0], -grad[0]])
+        # breakpoint()
+        
+        arr = np.block([[np.eye(2), np.array([[-np.sin(x[2]), np.cos(x[2])]]).T, -np.eye(2)], [-np.eye(2), np.array([[np.sin(x[2]), -np.cos(x[2])]]).T, np.eye(2)]]).reshape((4, 5))
+        return arr
+
+
+class IsStationary(ExprPredicate):
+
+   # IsMP Robot
+
+   def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+       self.r, = params
+       ## constraints  |x_t - x_{t+1}| < dmove
+       ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))])])
+       A = np.array([[1, 0, 0, -1, 0, 0],
+                     [0, 1, 0, 0, -1, 0],
+                     [0, 0, 1, 0, 0, -1]])
+       b = np.zeros((3, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((3, 1)))
+       super(IsStationary, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
+
+
+class StationaryBase(ExprPredicate):
+
+   # IsMP Robot
+
+   def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+       self.r, = params
+       ## constraints  |x_t - x_{t+1}| < dmove
+       ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_))])])
+       A = np.array([[1, 0, -1, 0],
+                     [0, 1, 0, -1],
+                     [-1, 0, 1, 0],
+                     [0, -1, 0, 1]])
+       b = np.zeros((4, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((4,1)))
+       super(StationaryBase, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
+
+
+
+
+class StationaryPoint(ExprPredicate):
+
+   # IsMP Robot
+
+   def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+       self.r, = params
+       ## constraints  |x_t - x_{t+1}| < dmove
+       ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+       attr_inds = OrderedDict([(self.r, [("theta", np.array([0], dtype=np.int_))])])
+       A = np.array([[1,-1],
+                     [-1, 1]])
+       b = np.zeros((2, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((2, 1)))
+       super(StationaryPoint, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
+
+
+class PointingAtTargetDotProd(ExprPredicate):
+
+    # RobotAt Robot Targ
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+        (self.r, self.obs) = params
+        ## constraints  |x_t - x_{t+1}| < dmoveget_vectorget_vector
+        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+        attr_inds = OrderedDict(
+            [
+                (self.r, [
+                    ("pose", np.array([0, 1], dtype=np.int_)),
+                    ("theta", np.array([0], dtype=np.int_))
+                ]),
+                (self.obs, [
+                    ("value", np.array([0, 1], dtype=np.int_)),
+                ])
+            ]
+        )
+        col_expr = Expr(self.f, grad=self.grad_f)
+
+        val = np.ones((2, 1)) * 0.01
+        e = LEqExpr(col_expr, val)
+        super(PointingAtTargetDotProd, self).__init__(name, e, attr_inds, params, expected_param_types, tol=1e-3, priority=1)
+
+    def f(self, x):
+        # breakpoint()
+        relative_obs_pose = (x[3:]-x[:2]).reshape((-1,))
+        relative_obs_dist = np.linalg.norm(relative_obs_pose)
+
+        # return np.array([diff, -diff])
+        f_val = relative_obs_dist - np.cos(x[2]) * relative_obs_pose[0] - np.sin(x[2]) * relative_obs_pose[1]
+        f_res =  np.array([f_val, -f_val])
+        
+        return f_res
+
+    def grad_f(self, x):
+        # breakpoint()
+        relative_obs_pose = x[3:]-x[:2]
+        relative_obs_dist = np.linalg.norm(relative_obs_pose)
+
+        grad_int = np.array([
+            - relative_obs_pose[0]/relative_obs_dist + np.cos(x[2]),
+            - relative_obs_pose[1]/relative_obs_dist + np.sin(x[2]),
+            np.sin(x[2]) * relative_obs_pose[0] - np.cos(x[2]) * relative_obs_pose[1],
+            relative_obs_pose[0]/relative_obs_dist - np.cos(x[2]),
+            relative_obs_pose[1]/relative_obs_dist - np.sin(x[2])
+        ]).reshape(1,-1)
+
+        grad = np.concatenate([grad_int, -grad_int])
+
+        return grad
 
 class CertainPosition(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -444,9 +772,9 @@ class CertainPosition(ExprPredicate):
         diff_vec = self.target.belief.samples[:,:,time_trunc].detach().numpy() - self.target.value[:,0]
 
         if negated:
-            return not np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.05
+            return not np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.1
         
-        return np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.05
+        return np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.1
 
 
 class PathClear(ExprPredicate):
@@ -479,6 +807,7 @@ class PathClear(ExprPredicate):
         # breakpoint()
         return -grad
 
+
 class IsMP(ExprPredicate):
 
    # IsMP Robot
@@ -487,11 +816,74 @@ class IsMP(ExprPredicate):
        self.r, = params
        ## constraints  |x_t - x_{t+1}| < dmove
        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
-       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_))])])
-       A = np.array([[1, 0, -1, 0],
-                     [0, 1, 0, -1],
-                     [-1, 0, 1, 0],
-                     [0, -1, 0, 1]])
-       b = np.zeros((4, 1))
-       e = LEqExpr(AffExpr(A, b), dmove*np.ones((4, 1)))
-       super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-3)
+       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))])])
+       A = np.array([[1, 0, 0, -1, 0, 0],
+                     [0, 1, 0, 0, -1, 0],
+                     [0, 0, 1, 0, 0, -1],
+                     [-1, 0, 0, 1, 0, 0],
+                     [0, -1, 0, 0, 1, 0],
+                     [0, 0, -1, 0, 0, 1]])
+       b = np.zeros((6, 1))
+       e = LEqExpr(AffExpr(A, b), np.ones((6, 1)) * dmove)
+       super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
+
+class BAvoidObs(ExprPredicate):
+
+   # IsMP Robot
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+        self.r, self.rt = params
+        ## constraints  |x_t - x_{t+1}| < dmove
+        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+        attr_inds = OrderedDict(
+            [
+                (self.r, [("pose", np.array([0, 1], dtype=np.int_))])
+            ]
+        )
+        col_expr = Expr(self.vector_f, grad=None)
+        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 0.1
+        # val = np.zeros((1, 1))
+        e = LEqEpsExpr(col_expr, val, conf=0.95)
+        super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=1)
+
+    def f(self, x):
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
+        norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
+        norm = norm.detach().numpy()
+        # return np.array([diff, -diff])
+        # if not np.isnan(x).any():
+        #     breakpoint()
+        norm_thresh = np.minimum(-norm, -0.05)
+        norm_thresh = np.maximum(norm_thresh, -1.0)
+        return np.sum(norm_thresh, axis=0)
+
+    ## give another expression than the one defining the eval constraints -- for grads and stuff
+    def get_expr(self, negated=False):
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = -np.ones((1, 1)) * 0.1 * self.rt.belief.samples.shape[0]
+        # val = np.zeros((1, 1))
+        e = LEqExpr(col_expr, val)
+        return e
+
+    def vector_f(self, x):
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
+        norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
+        norm = norm.detach().numpy()
+        # return np.array([diff, -diff])
+        # if not np.isnan(x).any():
+        #     breakpoint()
+        norm_thresh = np.minimum(-norm, -0.05)
+        norm_thresh = np.maximum(norm_thresh, -1.0)
+        return norm_thresh
+
+
+    def grad_f(self, x):
+        diff = torch.from_numpy(x).T - self.rt.belief.samples[:,:,-1]
+        grad = 2 * diff
+        eval_x = torch.from_numpy(self.f(x))
+        grad = torch.where(-1.0 < eval_x, grad, torch.zeros(grad.shape)) ## only zero constrains out when 
+        grad = torch.where(eval_x < -.2, grad, torch.zeros(grad.shape)) ## only zero constrains out when 
+        grad_flip = -grad.detach().numpy()
+        return np.sum(grad_flip, axis=0).reshape(1, -1)

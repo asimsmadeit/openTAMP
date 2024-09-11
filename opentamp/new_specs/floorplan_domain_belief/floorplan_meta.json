@@ -1,5 +1,5 @@
 {
-    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target"],
+    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d"],
         "opentamp.core.util_classes.beliefs": ["UniformPrior"]
@@ -28,12 +28,16 @@
         "Location": {
             "value": "Vector2d"
         },
+        "Vantage": {
+            "value": "Vector2d"
+        },
         "Target": {
             "value": "Vector2d",
             "belief": "UniformPrior"
         },
         "Obstacle": {
-            "value": "Vector2d"
+            "value": "Vector2d",
+            "belief": "UniformPrior"
         },
         "DomainSettings": {
             "value": "Vector2d",
@@ -47,10 +51,19 @@
         "LocationInRoom": ["Location", "Room"],
         "TargetInRoom": ["Target", "Room"],
         "RobotAtLocation": ["Robot", "Location"],
-        "RobotNearTarget": ["Robot", "Target"],
+        "RobotLookingDistance": ["Robot", "Target"],
         "RobotAtTarget": ["Robot", "Target"],
+        "RobotNearTarget": ["Robot", "Target"],
+        "RobotNearVantage": ["Robot", "Vantage"],
         "CertainPosition": ["Target"],
-        "PathClear": ["Robot", "Obstacle", "Location", "Location"],
-        "IsMP": ["Robot"]
+        "BAvoidObs": ["Robot", "Obstacle"],
+        "IsMP": ["Robot"],
+        "PointingAtTargetDotProd": ["Robot", "Target"],
+        "IsStationary": ["Robot"],
+        "StationaryPoint": ["Robot"],
+        "StationaryBase": ["Robot"],
+        "IsCentral": ["Robot"],
+        "TaskComplete": ["Robot"],
+        "MovedToLoc": ["Robot"]
     }
 }

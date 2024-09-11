@@ -48,6 +48,9 @@ OBS_DIM = 5
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
+    if len(path) > 19:
+        path = path[:19]
+
     # Remove observation actions for easier imitation          
     active_anums = []
     for a_num in range(len(plan.actions)):
@@ -58,7 +61,8 @@ def sample_fill_method(path, plan, agent, x0):
     st = plan.actions[active_anums[0]].active_timesteps[0]
     tasks = agent.encode_plan(plan)
 
-    for a_num_idx in range(len(active_anums)):
+    for i in range(20):
+        a_num_idx = min(i, len(plan.actions)-1)
         if a_num_idx > 0:
             # prior_st = plan.actions[active_anums[a_num_idx-1]].active_timesteps[0]
             # past_targ = plan.params['target1'].pose[:, prior_st]
@@ -71,9 +75,9 @@ def sample_fill_method(path, plan, agent, x0):
             past_targ = np.array([0., 0.])
             past_ang = np.array([0.])
 
-        targ_pred = plan.params['rob'].pose[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1]
+        targ_pred = plan.params['rob'].pose[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1]  ## target prediction is in the middle of ray
         # targ_pred = np.array([3.0, 3.0])
-                
+
         mjc_obs_array = []
         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
         mjc_obs_array = torch.flatten(mjc_obs_array.T)
@@ -119,8 +123,15 @@ def rollout_fill_method(path, agent):
                             mjc_obs_array]) if path \
     else agent.store_hist_info([len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array])
 
-def skolem_populate_fcn(plan):
-    pass
+def skolem_populate_fcn(plan, repln=False):
+    if not repln:
+        plan.params['vantage'].value = plan.params['rob'].pose[:,0].copy().reshape((2, 1))
+    else:
+        plan.params['vantage'].value = plan.params['targ'].value.copy()
+    
+    # location skolem is the target
+
+
     # idx = None
     # for a_idx in range(len(plan.actions)):
     #     if plan.actions[a_idx] == 'move_avoid_to_end':

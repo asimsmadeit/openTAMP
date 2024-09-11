@@ -182,6 +182,8 @@ class MotionServer(Server):
                 node.belief_true = self.agent.gym_env.sample_belief_true()
                 print('Node Belief True: ', node.belief_true)
 
+            self.config['skolem_populate_fcn'](plan)
+
             for param in plan.belief_params:
                 if self._hyperparams['assume_true']:
                     planned_obs[param.name] = node.belief_true[param.name]
@@ -197,7 +199,6 @@ class MotionServer(Server):
                 else:
                     param.pose[:, 0] = planned_obs[param.name].detach().numpy()
 
-            self.config['skolem_populate_fcn'](plan)
             
             plan.observation_model.set_active_planned_observations(planned_obs)
             
@@ -310,6 +311,8 @@ class MotionServer(Server):
 
             for t in true_obs.keys():
                 for obj in true_obs[t].keys():
+                    if t not in node.conditioned_obs.keys():
+                        continue
                     if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.25 and (replan_fail_step == -1 or replan_fail_step > t[1]):
                         replan_fail_step = t[1]
             
@@ -321,6 +324,7 @@ class MotionServer(Server):
 
                 ## remove all observations after the replan_start
                 del_list = []
+
                 for t in node.conditioned_obs.keys():
                     if t[0] >= plan.actions[node.replan_start].active_timesteps[0]:
                         del_list.append(t)
@@ -475,6 +479,8 @@ class MotionServer(Server):
                     if a.active_timesteps[0] <= fail_step and fail_step < a.active_timesteps[1]:
                         for param in plan.belief_params:
                             ## set new assumed value for planning to sample from belief -- random choice
+                            self.config['skolem_populate_fcn'](plan, repln=True)
+                            
                             if self._hyperparams['assume_true']:
                                 new_assumed_goal[param.name] = node.belief_true[param.name]
                             else:
@@ -489,8 +495,6 @@ class MotionServer(Server):
                         
                         if replan_fail_step > -1: ## update the counter only when you get failures from a replan
                             node.replan_start = anum
-
-                        self.config['skolem_populate_fcn'](plan)
 
                         ## populate with new goal
                         plan.observation_model.set_active_planned_observations(new_assumed_goal)
