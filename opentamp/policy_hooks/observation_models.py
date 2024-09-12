@@ -357,7 +357,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
 
         obs_id = 'targ'
         # closest to center of current room
-        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
+        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - np.array([2.5,2.5]), axis=1))
 
         rdul_offsets = [np.array([0.0, 0.0]), np.array([0.0, -1.0]), np.array([-1.0,-1.0]), np.array([-1.0,0.0])]
         rdul_idx = 0
@@ -371,8 +371,8 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 closest_idx = closest_idx_arr[i]
                 closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
                 # if not in current room
-                if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
-                    continue
+                # if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
+                #     continue
 
                 arr_in_low = np.min(self.low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
                 arr_in_high = np.min(params['targ'].belief.samples[:,:,-1].numpy() <= self.high_bound.reshape(1, 2), axis=1)
