@@ -37,7 +37,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 
-IS_BELIEF = False
+IS_BELIEF = True
 ROLL_PRIORITY = 5
 ROLLOUT_HORIZON = 50
 
