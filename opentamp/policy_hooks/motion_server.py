@@ -313,6 +313,7 @@ class MotionServer(Server):
                 for obj in true_obs[t].keys():
                     if t not in node.conditioned_obs.keys():
                         replan_fail_step = t[1]
+                        continue
                     if torch.linalg.vector_norm(true_obs[t][obj] - node.conditioned_obs[t][obj]) >= 0.25 and (replan_fail_step == -1 or replan_fail_step > t[1]):
                         replan_fail_step = t[1]
             
