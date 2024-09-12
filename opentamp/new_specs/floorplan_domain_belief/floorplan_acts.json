@@ -56,63 +56,16 @@
                     "args": ["?robot", "?w"],
                     "active_timesteps": [0, 19]
                 }
-            }
-        ]
-    },
-    "verify_obs": {
-        "params": [
-            ["?robot", "Robot"],
-            ["?targ1", "Target"],
-            ["?room1", "Room"]
-        ],
-        "horizon": 5,
-        "pre": [
-            {
-                "type": "RobotInRoom",
-                "args": ["?robot", "?room1"],
-                "active_timesteps": [0, 0]
-            },
-            {
-                "type": "TargetInRoom",
-                "args": ["?targ1", "?room1"],
-                "active_timesteps": [0, 0]
-            },
-            {
-                "type": "PointingAtTargetDotProd",
-                "args": ["?robot", "?targ1"],
-                "active_timesteps": [0, 0]
-            },
-            {
-                "type": "MovedToLoc",
-                "args": ["?robot"],
-                "active_timesteps": [0, 0]
-            }
-        ],
-        "eff": [
-            {
-                "type": "RobotInRoom",
-                "args": ["?robot", "?room1"],
-                "active_timesteps": [0, 4]
-            },
-            {
-                "type": "TargetInRoom",
-                "args": ["?targ1", "?room1"],
-                "active_timesteps": [0, 4]
-            },
-            {
-                "type": "IsStationary",
-                "args": ["?robot"],
-                "active_timesteps": [0, 4]
             },
             {
                 "type": "CertainPosition",
                 "args": ["?targ1"],
-                "active_timesteps": [4, 3]
+                "active_timesteps": [19, 18]
             },
             {
                 "type": "~MovedToLoc",
                 "args": ["?robot"],
-                "active_timesteps": [4, 3]
+                "active_timesteps": [19, 18]
             }
         ],
         "non_deterministic": true
