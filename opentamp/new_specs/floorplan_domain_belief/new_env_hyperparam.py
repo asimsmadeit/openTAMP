@@ -58,6 +58,8 @@ def sample_fill_method(path, plan, agent, x0):
 
     ## populate the sample with the entire plan
     # a_num = 0
+    # plan.params['rob'].actions
+
     st = plan.actions[active_anums[0]].active_timesteps[0]
     tasks = agent.encode_plan(plan)
 
@@ -77,6 +79,7 @@ def sample_fill_method(path, plan, agent, x0):
 
         targ_pred = plan.params['rob'].pose[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1]  ## target prediction is in the middle of ray
         # targ_pred = np.array([3.0, 3.0])
+        targ_pred = np.concatenate([targ_pred, plan.params['rob'].theta[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1] ])
 
         mjc_obs_array = []
         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
@@ -88,7 +91,7 @@ def sample_fill_method(path, plan, agent, x0):
         new_path, x0 = agent.run_action(plan, 
                     active_anums[a_num_idx], 
                     x0,
-                    [np.array([0.0, 0.0])], 
+                    [np.array([0.0, 0.0, 0.0])], 
                     tasks[active_anums[a_num_idx]], 
                     st,
                     reset=True,
@@ -296,10 +299,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'sensor_dims': {
                 # utils.OBJ_POSE_ENUM: 2,
-                utils.DEST_PRED: 2,
+                utils.DEST_PRED: 3,
                 utils.PAST_ANG_ENUM: 1,
-                utils.TARG_ENUM: 2,
-                utils.PAST_TARG_ENUM: 2,
+                utils.TARG_ENUM: 3,
+                utils.PAST_TARG_ENUM: 3,
                 utils.PAST_COUNT_ENUM: 1,
                 utils.PAST_POINT_ENUM: 1,
                 utils.PAST_VAL_ENUM: 1,
