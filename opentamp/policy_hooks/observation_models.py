@@ -429,20 +429,20 @@ class ParticleFilterTargetObservationModel(ObservationModel):
 
             for i in range(self.num_obstacles):
                 obs_id = 'o'+str(i)      
-                # ## overrides the current belief sample with a true state
-                # b_global_samp = np.sign(provided_state[obs_id].to(DEVICE)) * (np.abs(provided_state[obs_id].to(DEVICE)))
+                ## overrides the current belief sample with a true state
+                b_global_samp = np.sign(provided_state[obs_id].to(DEVICE)) * (np.abs(provided_state[obs_id].to(DEVICE)))
 
-                # mod_obs = torch.sign(b_global_samp.detach().to('cpu')) * (torch.abs(b_global_samp.detach().to('cpu')))
-                # rel_vec = mod_obs  - params['rob'].pose[:,active_ts[1]-1]
+                mod_obs = torch.sign(b_global_samp.detach().to('cpu')) * (torch.abs(b_global_samp.detach().to('cpu')))
+                rel_vec = mod_obs  - params['rob'].pose[:,active_ts[1]-1]
 
-                # angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
+                angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
 
-                # if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= mod_obs.numpy().reshape(2,1)).all() and (mod_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-                #     ## sample around the true belief, with extremely low variation / error
-                #     max_obs_dict[obs_id] = dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2)).sample()
-                # else:
+                if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= mod_obs.numpy().reshape(2,1)).all() and (mod_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+                    ## sample around the true belief, with extremely low variation / error
+                    max_obs_dict[obs_id] = dist.MultivariateNormal(b_global_samp.float().to(DEVICE), 0.01 * torch.eye(2)).sample()
+                else:
                     ## sample from prior dist -- have no additional knowledge, don't read it
-                max_obs_dict[obs_id] = dist.MultivariateNormal((-torch.ones((2,))), 0.01 * torch.eye(2)).sample()  # plan not to see the obstacle
+                    max_obs_dict[obs_id] = dist.MultivariateNormal((-torch.ones((2,))), 0.01 * torch.eye(2)).sample()
 
                 # return tensors on CPU for compatib
                 for samp in max_obs_dict:
@@ -473,21 +473,21 @@ class ParticleFilterTargetObservationModel(ObservationModel):
 
             for i in range(self.num_obstacles): 
                 obs_id = 'o'+str(i)  
-                ## give observation from nearest particle (maximum-likelihood observation)
-                # obstacle_particles = params[obs_id].value[:,0] ## assume you'll see the current
+                # ## give observation from nearest particle (maximum-likelihood observation)
+                # # obstacle_particles = params[obs_id].value[:,0] ## assume you'll see the current
 
-                # closest_idx = np.argmin(np.linalg.norm(obstacle_particles - params['rob'].pose[:, active_ts[1]-1], axis=1))
+                # # closest_idx = np.argmin(np.linalg.norm(obstacle_particles - params['rob'].pose[:, active_ts[1]-1], axis=1))
 
-                closest_particle = torch.tensor(params[obs_id].value[:,0])  ## assume you'll see the current proposed target
+                # closest_particle = torch.tensor(params[obs_id].value[:,0])  ## assume you'll see the current proposed target
 
-                rel_vec = closest_particle - params['rob'].pose[:,active_ts[1]-1]
+                # rel_vec = closest_particle - params['rob'].pose[:,active_ts[1]-1]
 
-                angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
+                # angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
 
-                if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= closest_particle.numpy().reshape(2,1)).all() and (closest_particle.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-                    tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
-                else:
-                    tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()   
+                # if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= closest_particle.numpy().reshape(2,1)).all() and (closest_particle.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+                #     tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
+                # else:
+                tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()   
 
                 max_obs_dict[obs_id] = tmp_observation            
 
