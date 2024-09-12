@@ -358,12 +358,20 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         obs_id = 'targ'
         # closest to center of current room
         closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params['rob'].pose[:,fail_ts], axis=1))
+
+        rdul_offsets = [np.array([0.0, 0.0]), np.array([0.0, -1.0]), np.array([-1.0,-1.0]), np.array([-1.0,0.0])]
+        rdul_idx = 0
+        rdul_magnitude = 1
+
         while True:
+            low_bound = params['rob'].pose[:,fail_ts] + rdul_offsets[rdul_idx] * rdul_magnitude
+            high_bound = low_bound + np.array([1.,1.]) * rdul_magnitude
+
             for i in range(params['targ'].belief.samples.shape[0]):
                 closest_idx = closest_idx_arr[i]
                 closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
                 # if not in current room
-                if (not ((self.low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())):
+                if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
                     continue
 
                 arr_in_low = np.min(self.low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
@@ -380,8 +388,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                         break
                 if j > 500:
                     log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
-                    return log_likelihood
-                 
+                    return log_likelihood                 
             
             # for i in range(self.num_obstacles):
             #     obs_id = 'targ'
@@ -402,7 +409,12 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             #                 ## sample from prior dist -- have no additional knowledge, don't read it
             #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
-        return log_likelihood
+            rdul_idx = (rdul_idx + 1) % 4
+
+            if rdul_idx == 0:
+                rdul_magnitude += 1
+
+        return log_likelihood  # choose arbitrarily
 
     def forward_model(self, params, active_ts, provided_state=None, past_obs={}):       
         max_obs_dict = {}
