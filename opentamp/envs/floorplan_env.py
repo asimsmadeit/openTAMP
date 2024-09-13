@@ -44,6 +44,8 @@ class FloorplanEnv(gym.Env):
         self.init_angle = 0.0
         self.door_loc = 0.0
         self.t = 0
+        self.skolem_seq = []
+        self.skolem_idx = None
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -131,7 +133,9 @@ class FloorplanEnv(gym.Env):
             if constraint_viol > self.max_violation:
                 self.max_violation = constraint_viol
             self.constraint_viol = True
-            reward -= 800 # huge penalty for obstacle avoidance
+        
+        if np.linalg.norm(self.position - self.obstacle) < 0.7:
+            reward -= 50 # huge penalty for obstacle avoidance, clearance around the obstacle
 
         observation = self.compute_observation()
 
@@ -146,11 +150,51 @@ class FloorplanEnv(gym.Env):
         else:
             reward += -2.0
         
+        reward += self.compute_skolem_cost()
+
         # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
         return observation, reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+    
+    def compute_skolem_cost(self):
+        # hit all subgoals
+        if self.skolem_idx == len(self.skolem_seq):
+            return 0.0
+        
+        curr_skolem = self.skolem_seq[self.skolem_idx]
+        rel_skolem_pose = curr_skolem - self.position
+
+        angle_diff = (np.arctan2(rel_skolem_pose[1], rel_skolem_pose[0]) - self.curr_angle) % (2 * np.pi)
+
+        # advance to next skolem, if pointing at the curent one
+        if np.linalg.norm(rel_skolem_pose) < 2.0 and (angle_diff < np.pi/8 or angle_diff > 15/8 * np.pi):
+            self.skolem_idx += 1
+
+        return -np.linalg.norm(curr_skolem - (self.position + np.array([np.cos(self.curr_angle), np.sin(self.curr_angle)])))
+
+    def compute_skolem_seq(self):
+        box_lls = [np.array([1.25, 3.75]), np.array([3.75, 3.75]), np.array([3.75, 1.25]), np.array([1.25,1.25])]
+        start_skolem = 0
+        for i in range(4):
+            if np.linalg.norm(box_lls[i] - self.position, ord=np.inf) < 1.25:
+                start_skolem = i
+
+        targ_skolem = 0
+        for i in range(4):
+            if np.linalg.norm(box_lls[i] - self.target, ord=np.inf) < 1.25:
+                targ_skolem = i
+
+        self.skolem_seq = []
+        idx = start_skolem
+        while idx != targ_skolem:
+            self.skolem_seq.append(box_lls[idx])
+            idx = (idx + 1) % 4
+        
+        self.skolem_seq.append(box_lls[targ_skolem])
+        self.skolem_idx = 0
+
     
     def reset(self, seed=None):
         self.t = 0
@@ -180,6 +224,9 @@ class FloorplanEnv(gym.Env):
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle 
         self.constraint_viol = False
+
+        self.compute_skolem_seq()
+
         return self.compute_observation(), {}
     
     def render(self, mode='rgb'):
