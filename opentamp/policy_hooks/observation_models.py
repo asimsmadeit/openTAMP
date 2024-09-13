@@ -384,8 +384,8 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
                     continue
 
-                arr_in_low = np.min(self.low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
-                arr_in_high = np.min(params['targ'].belief.samples[:,:,-1].numpy() <= self.high_bound.reshape(1, 2), axis=1)
+                arr_in_low = np.min(low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,fail_ts].numpy(), axis=1)
+                arr_in_high = np.min(params['targ'].belief.samples[:,:,fail_ts].numpy() <= high_bound.reshape(1, 2), axis=1)
                 in_room_arr = np.minimum(arr_in_low, arr_in_high)
 
                 in_room_obs = params[obs_id].belief.samples[in_room_arr, :, fail_ts]
@@ -393,10 +393,13 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 dists_to_other_obs = np.linalg.norm(in_room_obs - closest_obs, axis=1)
                 closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
 
-                for j in range(len(closest_to_obs_idx_arr)):
-                    if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
-                        break
-                if j > 500:
+                j = dists_to_other_obs[dists_to_other_obs <= 2.0].shape[0]
+
+                # for j in range(len(closest_to_obs_idx_arr)):
+                #     if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
+                #         break
+
+                if j > 300:
                     log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
                     return log_likelihood                 
             
