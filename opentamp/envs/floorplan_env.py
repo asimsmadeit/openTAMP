@@ -62,7 +62,7 @@ class FloorplanEnv(gym.Env):
             obs_arr.append(np.array([-10., -10.]))
 
         rel_obs_pose = self.obstacle - self.position
-        angle_diff_obs = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+        angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
 
         if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
             obs_arr.append(self.obstacle)
