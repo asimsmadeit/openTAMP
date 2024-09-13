@@ -357,22 +357,32 @@ class ParticleFilterTargetObservationModel(ObservationModel):
 
         obs_id = 'targ'
         # closest to center of current room
-        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - np.array([2.5,2.5]), axis=1))
 
-        rdul_offsets = [np.array([0.0, 0.0]), np.array([0.0, -1.0]), np.array([-1.0,-1.0]), np.array([-1.0,0.0])]
-        rdul_idx = 0
-        rdul_magnitude = 1
+        # rdul_offsets = [np.array([0.0, 0.0]), np.array([0.0, -1.0]), np.array([-1.0,-1.0]), np.array([-1.0,0.0])]
+        # rdul_idx = 0
+        # rdul_magnitude = 1
+
+        init_pose = params['rob'].pose[:,fail_ts]
+
+        room_left_corn = [np.array([0.0, 2.5]), np.array([2.5,2.5]), np.array([2.5, 0.]), np.array([0.,0.])]
+
+        curr_skolem_idx = 0
+        for i in range(4):
+            if ((room_left_corn[i].reshape(2,1) <= init_pose.reshape(2,1)).all() and (init_pose.reshape(2,1) <= (room_left_corn[i] + np.ones(2,) * 2.5).reshape(2,1)).all()):
+                curr_skolem_idx = i
 
         while True:
-            low_bound = params['rob'].pose[:,fail_ts] + rdul_offsets[rdul_idx] * rdul_magnitude
-            high_bound = low_bound + np.array([1.,1.]) * rdul_magnitude
+            low_bound = room_left_corn[curr_skolem_idx]
+            high_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * 2.5
+
+            closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - (low_bound + np.array([1.25,1.25])), axis=1))
 
             for i in range(params['targ'].belief.samples.shape[0]):
                 closest_idx = closest_idx_arr[i]
                 closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
                 # if not in current room
-                # if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
-                #     continue
+                if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
+                    continue
 
                 arr_in_low = np.min(self.low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
                 arr_in_high = np.min(params['targ'].belief.samples[:,:,-1].numpy() <= self.high_bound.reshape(1, 2), axis=1)
@@ -409,10 +419,10 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             #                 ## sample from prior dist -- have no additional knowledge, don't read it
             #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
-            rdul_idx = (rdul_idx + 1) % 4
+            curr_skolem_idx = (curr_skolem_idx + 1) % 4
 
-            if rdul_idx == 0:
-                rdul_magnitude += 1
+            # if rdul_idx == 0:
+            #     rdul_magnitude += 1
 
         return log_likelihood  # choose arbitrarily
 
