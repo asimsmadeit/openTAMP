@@ -44,7 +44,7 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 
-OBS_DIM = 5
+OBS_DIM = 7
 
 ## populating samples from plan to 
 def sample_fill_method(path, plan, agent, x0):
@@ -91,7 +91,7 @@ def sample_fill_method(path, plan, agent, x0):
         new_path, x0 = agent.run_action(plan, 
                     active_anums[a_num_idx], 
                     x0,
-                    [np.array([0.0, 0.0, 0.0])], 
+                    [np.array([0.0, 0.0,])], 
                     tasks[active_anums[a_num_idx]], 
                     st,
                     reset=True,
@@ -222,9 +222,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'gym_env_type': FloorplanEnvWrapper,
         'mp_solver_type': ToySolver,
         'll_solver_type': ToySolver,
-        'meta_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_meta.json',
-        'acts_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_acts.json',
-        'prob_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_prob.json',
+        'meta_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_meta.json',
+        'acts_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_acts.json',
+        'prob_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_prob.json',
         'observation_model': ParticleFilterTargetObservationModel,
         'n_dirs': N_DIRS,
 
@@ -301,8 +301,8 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 # utils.OBJ_POSE_ENUM: 2,
                 utils.DEST_PRED: 3,
                 utils.PAST_ANG_ENUM: 1,
-                utils.TARG_ENUM: 3,
-                utils.PAST_TARG_ENUM: 3,
+                utils.TARG_ENUM: 2,
+                utils.PAST_TARG_ENUM: 2,
                 utils.PAST_COUNT_ENUM: 1,
                 utils.PAST_POINT_ENUM: 1,
                 utils.PAST_VAL_ENUM: 1,

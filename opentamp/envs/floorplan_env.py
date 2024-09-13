@@ -15,7 +15,8 @@ from matplotlib.patches import Wedge
 
 
 MOV_INCR = 10
-OBS_DIM = 5
+NUM_OBSTACLES = 1
+OBS_DIM = 7
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -60,13 +61,13 @@ class FloorplanEnv(gym.Env):
         else:
             obs_arr.append(np.array([-10., -10.]))
 
-        # rel_obs_pose = self.obstacle - self.position
-        # angle_diff_obs = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+        rel_obs_pose = self.obstacle - self.position
+        angle_diff_obs = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        # if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
-        #     obs_arr.append(self.obstacle)
-        # else:
-        #     obs_arr.append(np.array([-10., -10.]))
+        if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
+            obs_arr.append(self.obstacle)
+        else:
+            obs_arr.append(np.array([-10., -10.]))
 
             # rel_angle = (np.arctan2(rel_pose[1], rel_pose[0])) % (2*np.pi)
             # if angles[i] <= rel_angle and rel_angle < angles[i+1]:
@@ -126,6 +127,9 @@ class FloorplanEnv(gym.Env):
 
         # for obstacle in self.obstacles:
         if np.linalg.norm(self.position - self.obstacle) < 0.3:
+            constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
+            if constraint_viol > self.max_violation:
+                self.max_violation = constraint_viol
             self.constraint_viol = True
             reward -= 800 # huge penalty for obstacle avoidance
 
@@ -137,17 +141,16 @@ class FloorplanEnv(gym.Env):
 
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-        #     reward += -np.linalg.norm(self.target - self.position)
-        # else:
-        #     reward += -2.0
+        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+            reward += -np.linalg.norm(self.target - self.position)
+        else:
+            reward += -2.0
         
         # reward how far up you point the pointer
-        reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
+        # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
         return observation, reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
-
     
     def reset(self, seed=None):
         self.t = 0
@@ -155,6 +158,7 @@ class FloorplanEnv(gym.Env):
         # init_square = random.randrange(self.width * self.height)
         rand1 = np.random.rand(2,) * 5.0 
         rand2 = np.random.rand(2,) * 5.0
+        self.max_violation = 0.0
         while np.linalg.norm(rand1-rand2) < 3.:
             rand1 = np.random.rand(2,) * 5.0 
             rand2 = np.random.rand(2,) * 5.0
@@ -261,6 +265,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.constraint_viol = False
         self.t = 0
         self.curr_angle = state[2]
+        self.max_violation = 0.0
         observation = self.compute_observation()
         return observation
 
@@ -323,16 +328,25 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def sample_belief_true(self):
         self.target = np.random.rand(2,) * 5.0 
-        self.obstacle = np.random.rand(2,) * 5.0
-        while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-            self.obstacle = np.random.rand(2,) * 5.0
+        self.obstacles = []
 
-        belief_true = {'targ': torch.tensor(self.target), 'o0': torch.tensor(self.obstacle)}
+        for i in range(NUM_OBSTACLES):
+            obstacle = np.random.rand(2,) * 5.0
+            while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+                self.obstacle = np.random.rand(2,) * 5.0
+            self.obstacles.append(obstacle)
+
+
+        # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+        #     self.obstacle = np.random.rand(2,) * 5.0
+
+        belief_true = {'targ': torch.tensor(self.target)}
+        belief_true.update({'o'+str(i): torch.tensor(self.obstacles[i]) for i in range(NUM_OBSTACLES)})
         return belief_true
 
     def set_belief_true(self, belief_dict):
         self.belief_true = belief_dict
-        # self.target = belief_dict['targ']
+        self.target = belief_dict['targ']
 
     def get_im(self):
         return self.render()
@@ -400,3 +414,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
             return 1.0
         else:
             return 0.0
+
+    def compute_stats_dict(self):
+        return {'final_dist_to_targ': np.linalg.norm(self.target - self.position),
+                    'max_constraint_violation': self.max_violation}
+
