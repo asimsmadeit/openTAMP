@@ -269,7 +269,7 @@ class FloorplanEnv(gym.Env):
 
 
         # define a function which returns an image as numpy array from figure
-        def get_img_from_fig(fig, dpi=100):
+        def get_img_from_fig(fig, dpi=300):
             buf = io.BytesIO()
             fig.savefig(buf, format="png", dpi=dpi)
             buf.seek(0)

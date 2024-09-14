@@ -64,6 +64,7 @@
         "StationaryBase": ["Robot"],
         "IsCentral": ["Robot"],
         "TaskComplete": ["Robot"],
-        "MovedToLoc": ["Robot"]
+        "MovedToLoc": ["Robot"],
+        "FacedLoc": ["Robot"]
     }
 }

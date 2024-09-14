@@ -16,11 +16,6 @@
                 "type": "TargetInRoom",
                 "args": ["?targ1", "?room1"],
                 "active_timesteps": [0, 0]
-            },
-            {
-                "type": "MovedToLoc",
-                "args": ["?robot"],
-                "active_timesteps": [19, 19]
             }
         ],
         "eff": [
@@ -58,8 +53,50 @@
                 }
             },
             {
+                "type": "FacedLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            }
+        ]
+    },
+    "view_vantage": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            }
+        ],
+        "eff": [
+            {
                 "type": "CertainPosition",
                 "args": ["?targ1"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~FacedLoc",
+                "args": ["?robot"],
                 "active_timesteps": [19, 18]
             },
             {
@@ -114,6 +151,11 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 0]
+            },
+            {
+                "type": "FacedLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
             }
         ],
         "eff": [

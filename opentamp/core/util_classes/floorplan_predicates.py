@@ -18,7 +18,7 @@ import time
 import traceback
 import torch
 
-dmove = 0.2
+dmove = 0.15
 
 class DoorConnectsLocs(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -410,6 +410,49 @@ class MovedToLoc(ExprPredicate):
     def test(self, time, negated=False, tol=1e-4):
         return True
 
+
+class FacedLoc(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.zeros((2,2))
+        b = np.zeros((2,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(FacedLoc, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=1e-4):
+        return True
+
+
 class RobotAtLocation(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -673,6 +716,67 @@ class StationaryPoint(ExprPredicate):
        e = EqExpr(AffExpr(A, b), np.zeros((2, 1)))
        super(StationaryPoint, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
+
+ 
+class PointingAtTarget(ExprPredicate):
+
+    # RobotAt Robot Targ
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+        (self.r, self.obs) = params
+        ## constraints  |x_t - x_{t+1}| < dmove
+        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+        attr_inds = OrderedDict(
+            [
+                (self.r, [
+                    ("pose", np.array([0, 1], dtype=np.int_)),
+                    ("theta", np.array([0], dtype=np.int_))
+                ]),
+                (self.obs, [
+                    ("value", np.array([0, 1], dtype=np.int_)),
+                ])
+            ]
+        )
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = 0.25 * np.ones((4,1))
+
+        # val = np.zeros((1, 1))
+        e = LEqExpr(col_expr, val)
+        super(PointingAtTarget, self).__init__(name, e, attr_inds, params, expected_param_types, tol=1e-3, priority=0)
+
+    def f(self, x):
+        # breakpoint()
+        relative_obs_pose = (x[3:]-x[:2]).reshape((-1,))
+        relative_obs_dist = np.linalg.norm(relative_obs_pose)
+
+        # return np.array([diff, -diff])
+        f_res =  np.array([[relative_obs_dist * np.cos(x[2]).item() - relative_obs_pose[0]],
+                         [relative_obs_dist * np.sin(x[2]).item() - relative_obs_pose[1]]])
+
+        f_res = np.concatenate([f_res, -f_res], axis=0)
+        
+        return f_res
+
+    def grad_f(self, x):
+        # breakpoint()
+        relative_obs_pose = x[3:]-x[:2]
+        relative_obs_dist = np.linalg.norm(relative_obs_pose)
+
+        grad = np.array([[(relative_obs_pose[0].item()/relative_obs_dist* -1) * np.cos(x[2]).item() + 1, 
+                          (relative_obs_pose[1].item()/relative_obs_dist* -1) * np.cos(x[2]).item(), 
+                          -relative_obs_dist * np.sin(x[2]).item(), 
+                          relative_obs_pose[0].item()/relative_obs_dist * np.cos(x[2]).item() - 1, 
+                          relative_obs_pose[1].item()/relative_obs_dist * np.cos(x[2]).item()],
+                         [(relative_obs_pose[0].item()/relative_obs_dist * -1) * np.sin(x[2]).item(), 
+                          (relative_obs_pose[1].item()/relative_obs_dist * -1) * np.sin(x[2]).item() + 1, 
+                          relative_obs_dist * np.cos(x[2]).item(), 
+                          relative_obs_pose[0].item()/relative_obs_dist * np.sin(x[2]).item(), 
+                          relative_obs_pose[1].item()/relative_obs_dist * np.sin(x[2]).item() - 1]])
+        # return np.array([grad[0], -grad[0]])
+
+        grad = np.concatenate([grad, -grad], axis=0)
+
+        return grad
 
 class PointingAtTargetDotProd(ExprPredicate):
 
