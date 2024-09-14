@@ -954,7 +954,7 @@ class BAvoidObs(ExprPredicate):
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
         norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
-        norm = norm.detach().numpy()
+        norm = norm.detach().cpu().numpy()
         # return np.array([diff, -diff])
         # if not np.isnan(x).any():
         #     breakpoint()
@@ -974,7 +974,7 @@ class BAvoidObs(ExprPredicate):
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         diff_vec = torch.from_numpy(x).to(device) - self.rt.belief.samples[:,:,-1].T.to(device)
         norm = torch.sum(diff_vec*diff_vec, axis=0).reshape(-1, 1)
-        norm = norm.detach().numpy()
+        norm = norm.detach().cpu().numpy()
         # return np.array([diff, -diff])
         # if not np.isnan(x).any():
         #     breakpoint()
