@@ -79,7 +79,7 @@ def sample_fill_method(path, plan, agent, x0):
 
         targ_pred = plan.params['rob'].pose[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1]  ## target prediction is in the middle of ray
         # targ_pred = np.array([3.0, 3.0])
-        targ_pred = np.concatenate([targ_pred, plan.params['rob'].theta[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1] ])
+        targ_pred = np.concatenate([targ_pred, plan.params['rob'].theta[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1] % (2 * np.pi)])
 
         mjc_obs_array = []
         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
@@ -222,9 +222,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'gym_env_type': FloorplanEnvWrapper,
         'mp_solver_type': ToySolver,
         'll_solver_type': ToySolver,
-        'meta_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_meta.json',
-        'acts_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_acts.json',
-        'prob_file': opentamp.__path__._path[1] + '/new_specs/floorplan_domain_belief/floorplan_prob.json',
+        'meta_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_meta.json',
+        'acts_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_acts.json',
+        'prob_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_prob.json',
         'observation_model': ParticleFilterTargetObservationModel,
         'n_dirs': N_DIRS,
 

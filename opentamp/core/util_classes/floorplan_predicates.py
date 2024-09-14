@@ -18,7 +18,7 @@ import time
 import traceback
 import torch
 
-dmove = 0.25
+dmove = 0.2
 
 class DoorConnectsLocs(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -695,7 +695,7 @@ class PointingAtTargetDotProd(ExprPredicate):
         )
         col_expr = Expr(self.f, grad=self.grad_f)
 
-        val = np.ones((2, 1)) * 0.01
+        val = np.ones((2, 1)) * 0.1
         e = LEqExpr(col_expr, val)
         super(PointingAtTargetDotProd, self).__init__(name, e, attr_inds, params, expected_param_types, tol=1e-3, priority=1)
 
@@ -772,9 +772,9 @@ class CertainPosition(ExprPredicate):
         diff_vec = self.target.belief.samples[:,:,time_trunc].detach().numpy() - self.target.value[:,0]
 
         if negated:
-            return not np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.1
+            return not np.max(np.abs(diff_vec) >= 1.0, axis=0).mean() <= 0.1
         
-        return np.max(np.abs(diff_vec) >= 0.5, axis=0).mean() <= 0.1
+        return np.max(np.abs(diff_vec) >= 1.0, axis=0).mean() <= 0.1
 
 
 class PathClear(ExprPredicate):
@@ -841,7 +841,7 @@ class BAvoidObs(ExprPredicate):
             ]
         )
         col_expr = Expr(self.vector_f, grad=None)
-        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 0.1
+        val = -np.ones((self.rt.belief.samples.shape[0], 1)) * 0.2
         # val = np.zeros((1, 1))
         e = LEqEpsExpr(col_expr, val, conf=0.95)
         super(BAvoidObs, self).__init__(name, e, attr_inds, params, expected_param_types, priority=1)
@@ -861,7 +861,7 @@ class BAvoidObs(ExprPredicate):
     ## give another expression than the one defining the eval constraints -- for grads and stuff
     def get_expr(self, negated=False):
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((1, 1)) * 0.1 * self.rt.belief.samples.shape[0]
+        val = -np.ones((1, 1)) * 0.2 * self.rt.belief.samples.shape[0]
         # val = np.zeros((1, 1))
         e = LEqExpr(col_expr, val)
         return e

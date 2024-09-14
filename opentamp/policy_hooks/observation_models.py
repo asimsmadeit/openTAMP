@@ -371,37 +371,40 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             if ((room_left_corn[i].reshape(2,1) <= init_pose.reshape(2,1)).all() and (init_pose.reshape(2,1) <= (room_left_corn[i] + np.ones(2,) * 2.5).reshape(2,1)).all()):
                 curr_skolem_idx = i
 
+        init_skolem_idx = curr_skolem_idx
+
+        rad = 0.25
+
         while True:
-            low_bound = room_left_corn[curr_skolem_idx]
-            high_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * 2.5
+            low_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 - rad)
+            high_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 + rad)
 
-            closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - (low_bound + np.array([1.25,1.25])), axis=1))
+            closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - (low_bound + np.ones((2,)) * rad), axis=1))
+            
+            # for i in range(params['targ'].belief.samples.shape[0]):
+            closest_idx = closest_idx_arr[i]
+            closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
+            # if not in current room
+            if (low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all():
+                log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+                return log_likelihood
 
-            for i in range(params['targ'].belief.samples.shape[0]):
-                closest_idx = closest_idx_arr[i]
-                closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
-                # if not in current room
-                if (not ((low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all())):
-                    continue
+            # arr_in_low = np.min(low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,fail_ts].numpy(), axis=1)
+            # arr_in_high = np.min(params['targ'].belief.samples[:,:,fail_ts].numpy() <= high_bound.reshape(1, 2), axis=1)
+            # in_room_arr = np.minimum(arr_in_low, arr_in_high)
 
-                arr_in_low = np.min(low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,fail_ts].numpy(), axis=1)
-                arr_in_high = np.min(params['targ'].belief.samples[:,:,fail_ts].numpy() <= high_bound.reshape(1, 2), axis=1)
-                in_room_arr = np.minimum(arr_in_low, arr_in_high)
+            # in_room_obs = params[obs_id].belief.samples[in_room_arr, :, fail_ts]
+            
+            # dists_to_other_obs = np.linalg.norm(in_room_obs - closest_obs, axis=1)
+            # closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
 
-                in_room_obs = params[obs_id].belief.samples[in_room_arr, :, fail_ts]
-                
-                dists_to_other_obs = np.linalg.norm(in_room_obs - closest_obs, axis=1)
-                closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
+            # j = dists_to_other_obs.shape[0]
 
-                j = dists_to_other_obs[dists_to_other_obs <= 2.0].shape[0]
 
-                # for j in range(len(closest_to_obs_idx_arr)):
-                #     if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
-                #         break
+            # for j in range(len(closest_to_obs_idx_arr)):
+            #     if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
+            #       break
 
-                if j > 300:
-                    log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
-                    return log_likelihood                 
             
             # for i in range(self.num_obstacles):
             #     obs_id = 'targ'
@@ -423,6 +426,9 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
             curr_skolem_idx = (curr_skolem_idx + 1) % 4
+
+            if curr_skolem_idx == init_skolem_idx:
+                rad += 0.25
 
             # if rdul_idx == 0:
             #     rdul_magnitude += 1
@@ -479,11 +485,11 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         else:
             obs_id = 'targ'  
             ## give observation from nearest particle (maximum-likelihood observation)
-            # obstacle_particles = params[obs_id].value[:,0] ## assume you'll see the current
+            obstacle_particles = params[obs_id].belief.samples[:,:, active_ts[1]-1] ## assume you'll see the current
 
-            # closest_idx = np.argmin(np.linalg.norm(obstacle_particles - params['rob'].pose[:, active_ts[1]-1], axis=1))
+            closest_idx = np.argmin(np.linalg.norm(obstacle_particles - (params['rob'].pose[:, active_ts[1]-1] + np.array([np.cos(params['rob'].theta[:, active_ts[1]-1]).item(), np.sin(params['rob'].theta[:, active_ts[1]-1]).item()]) * 0.5), axis=1))
 
-            closest_particle = torch.tensor(params[obs_id].value[:,0])  ## assume you'll see the current proposed target
+            closest_particle = params['targ'].belief.samples[closest_idx, :, active_ts[1]-1]  ## assume you'll see the current proposed target
 
             rel_vec = closest_particle - params['rob'].pose[:,active_ts[1]-1]
 
@@ -494,29 +500,36 @@ class ParticleFilterTargetObservationModel(ObservationModel):
             else:
                 tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample() 
 
-            max_obs_dict[obs_id] = tmp_observation  
+            max_obs_dict[obs_id] = tmp_observation
 
             for i in range(self.num_obstacles): 
                 obs_id = 'o'+str(i)  
                 # ## give observation from nearest particle (maximum-likelihood observation)
-                # # obstacle_particles = params[obs_id].value[:,0] ## assume you'll see the current
+                # obstacle_particles = params[obs_id].value[:,0] ## assume you'll see the current
 
-                # # closest_idx = np.argmin(np.linalg.norm(obstacle_particles - params['rob'].pose[:, active_ts[1]-1], axis=1))
+                # closest_idx = np.argmin(np.linalg.norm(obstacle_particles - (params['rob'].pose[:, active_ts[1]-1] + np.array(np.cos(params['rob'].theta[:, active_ts[1]-1]), np.sin(params['rob'].theta[:, active_ts[1]]))), axis=1))
 
-                # closest_particle = torch.tensor(params[obs_id].value[:,0])  ## assume you'll see the current proposed target
+                curr_targ = closest_particle
 
-                # rel_vec = closest_particle - params['rob'].pose[:,active_ts[1]-1]
+                closest_particle = params[obs_id].belief.samples[np.random.randint(params[obs_id].belief.samples.shape[0]), :, active_ts[1]-1]  ## assume you'll see the current proposed target
 
-                # angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
+                # plan to assume these are far -- in reality, always guaranteed to be >= 1.0 apart
+                while np.linalg.norm(closest_particle - curr_targ) < 0.7:
+                    closest_particle = params[obs_id].belief.samples[np.random.randint(params[obs_id].belief.samples.shape[0]), :, active_ts[1]-1]  ## assume you'll see the current proposed target
 
-                # if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= closest_particle.numpy().reshape(2,1)).all() and (closest_particle.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-                #     tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
-                # else:
-                tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()   
+                rel_vec = closest_particle - params['rob'].pose[:,active_ts[1]-1]
+
+                angle_diff = (np.arctan2(rel_vec[1], rel_vec[0]) - params['rob'].theta[:,active_ts[1]-1]) % (2 * np.pi)
+
+                if (np.linalg.norm(rel_vec) <= self.obs_dist and ((self.low_bound.reshape(2,1) <= closest_particle.numpy().reshape(2,1)).all() and (closest_particle.numpy().reshape(2,1) <= self.high_bound.reshape(2,1)).all())) and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+                    tmp_observation = dist.MultivariateNormal(torch.tensor(closest_particle).float(), 0.01 * torch.eye(2)).sample()
+                else:
+                    tmp_observation = dist.MultivariateNormal((-torch.ones((2,))).to(DEVICE), 0.01 * torch.eye(2)).sample()   
 
                 max_obs_dict[obs_id] = tmp_observation            
 
                 # observations = {}
+                # obstacle_particles = params[obs_id].belief.samples[:,:, active_ts[1]-1]
 
                 # for idx in range(obstacle_particles.shape[0]):
                 #     ## obtain sample observation for this particle
@@ -542,8 +555,9 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 # for obs in observations:
                 #     if max_count is None or max_count < observations[obs]:
                 #         max_count = observations[obs]                ## give most-likely observation on current particle set
-
                 #         max_obs = obs
+
+                # max_obs_dict[obs_id] = max_obs
             
             return max_obs_dict
 
