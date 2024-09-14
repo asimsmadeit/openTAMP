@@ -15,6 +15,7 @@
     "predicates": {
         "RobotAtLocation": ["Robot", "Loc"],
         "IsMP": ["Robot"],
+        "StationaryBase": ["Robot"],
         "GripperAtLocation": ["Robot", "Loc"],
         "RobotFacingLocation": ["Robot", "Loc"],
         "JointsInRange": ["Robot"],

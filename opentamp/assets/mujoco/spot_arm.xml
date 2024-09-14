@@ -248,7 +248,7 @@
             </body>
           </body>
         </body>
-                                  <camera name="track_spot" mode="fixed" target="body" pos=".5 -2 -0.25" euler="-1.571 3.14 3.14"/>
+  	<camera name="track_spot" mode="fixed" target="body" pos=".5 -2 0." euler="-1.571 3.14 3.14"/>
       </body>
 
     </body>

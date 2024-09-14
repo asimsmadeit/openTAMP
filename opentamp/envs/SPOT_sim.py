@@ -239,9 +239,9 @@ class SpotEnvWrapper(SpotEnv):
 
         ## initalize to center
         arr = self.reset()[0]
-        targ_nav = np.random.rand(2,) * 2 + np.array([1.,0.])
+        targ_nav = np.dot(np.random.rand(2,), np.array([0.4, 0.6])) + np.array([.7, -0.3])
 
-        return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],1.])])
+        return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],0.6])])
 
     def postproc_im(self, base_im, s, t, cam_id):
         return base_im

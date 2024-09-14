@@ -396,3 +396,18 @@ class IsMP(ExprPredicate):
        b = np.zeros((20, 1))
        e = LEqExpr(AffExpr(A, b), dmove*np.ones((20, 1)))
        super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-3)
+
+
+class StationaryBase(ExprPredicate):
+
+   # IsMP Robot
+
+   def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+       self.r, = params
+       ## constraints  |x_t - x_{t+1}| < dmove
+       ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1, 2], dtype=np.int_))])])
+       A = np.block([[np.eye(3), -np.eye(3)]])
+       b = np.zeros((3, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((3, 1)))
+       super(StationaryBase, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-3)

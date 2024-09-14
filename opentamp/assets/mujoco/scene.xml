@@ -2,7 +2,7 @@
   <option timestep="0.002"/>
   <option gravity="0 0 -9.81"/>
 
-  <include file="spot_arm.xml"/>
+  <include file="./spot_arm.xml"/>
 
   <statistic center="0.15 0.1 0.38" extent="3.0" meansize="0.05"/>
 

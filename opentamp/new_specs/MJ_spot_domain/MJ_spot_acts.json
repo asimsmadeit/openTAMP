@@ -32,11 +32,6 @@
         ],
         "horizon": 40,
         "pre": [
-            {
-                "type": "RobotFacingLocation",
-                "args": ["?robot", "?loc1"],
-                "active_timesteps": [0, 0]
-            }
         ],
         "eff": [
             {
@@ -53,6 +48,11 @@
                 "type": "JointsInRange",
                 "args": ["?robot"],
                 "active_timesteps": [0, 39]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
             }
         ]
     },
