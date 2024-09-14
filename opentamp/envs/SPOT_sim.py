@@ -9,11 +9,12 @@ import opentamp
 import random
 
 ACTION_SCALE = 40
+OBS_DIM = 13  
 
 class SpotEnv(gym.Env):
     def __init__(self):
         self.action_space = spaces.Box(low=np.array([-0.25]*10), high=np.array([0.25]*10), shape=(10,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*22), high=np.array([10.0]*22), shape=(22,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
 
         self.set_ungrasped_kin_tree()
         
@@ -100,12 +101,10 @@ class SpotEnv(gym.Env):
         self.is_grasping_ball = False
         self.set_ungrasped_kin_tree()
         self.set_mjc_pose()
-        return self.curr_state, {}
+        return self.curr_state[:13], {}
 
     # assume incremental actions
     def step(self, action):
-        print(action)
-
         action /= ACTION_SCALE ## command velocity
 
         # rotate em back!
@@ -127,13 +126,13 @@ class SpotEnv(gym.Env):
             self.is_grasping_ball = False
             self.set_ungrasped_kin_tree()
         
-        self.set_mjc_pose()
+        # self.set_mjc_pose()
 
-        for _ in range(25):
-            # with mujoco.Renderer(model) as renderer:
-            mujoco.mj_forward(self.model, self.data)
-            # mujoco.mj_step(self.model, self.data)
-            self.set_mjc_pose()
+        # for _ in range(25):
+        #     # with mujoco.Renderer(model) as renderer:
+        #     mujoco.mj_forward(self.model, self.data)
+        #     # mujoco.mj_step(self.model, self.data)
+        #     self.set_mjc_pose()
 
         self.curr_state[10:13] = self.data.qpos[26:29] 
 
@@ -150,13 +149,14 @@ class SpotEnv(gym.Env):
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        obs =  np.concatenate([self.curr_state[:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball])
+        obs =  np.concatenate([self.curr_state[:13]])
 
         # return current robot state, plus the relative distance to the gripper of the object
         return obs, 0., False, False, {}
         
     # gives 240 x 320 RGB image
     def render(self):
+        self.set_mjc_pose()
         with mujoco.Renderer(self.model) as renderer:
             mujoco.mj_forward(self.model, self.data)
             renderer.update_scene(self.data, camera="track_spot")
@@ -172,6 +172,8 @@ class SpotEnvWrapper(SpotEnv):
         # also add in the initial position of the ball
         self.data.qpos[26:29] = state[10:13]
 
+        self.is_grasping_ball = False
+
         self.kin_tree.q = self.curr_state[:9]
         eff_pose = self.kin_tree.fkine(self.kin_tree.q)
         rotation_mat = eff_pose.R
@@ -185,7 +187,7 @@ class SpotEnvWrapper(SpotEnv):
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        return np.concatenate([self.curr_state[:10], ball_to_origin, spot_to_grip, grip_to_ball, spot_to_ball])
+        return self.curr_state[:13]
 
     def get_vector(self):
         state_vector_include = {

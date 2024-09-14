@@ -44,10 +44,10 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 
-OBS_DIM = 22
+OBS_DIM = 13
 
 ## populating samples from plan to 
-def sample_fill_method(path, plan, agent, x0):
+def sample_fill_method(path, plan, agent, x0, conditioned_targ):
     if len(path) > 19:
         path = path[:19]
     # Remove observation actions for easier imitation          
