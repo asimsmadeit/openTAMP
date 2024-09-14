@@ -128,9 +128,9 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
     # def get_resample_param(self, a):
     #     return a.params[0]
 
-    def backtrack_solve(self, plan, callback=None, verbose=False, n_resamples=5, conditioned_obs={}):        
+    def backtrack_solve(self, plan, callback=None, verbose=False, n_resamples=5, conditioned_obs={}, conditioned_targ={}):        
         success = self._backtrack_solve(
-            plan, callback, anum=0, verbose=verbose, n_resamples=n_resamples, conditioned_obs=conditioned_obs
+            plan, callback, anum=0, verbose=verbose, n_resamples=n_resamples, conditioned_obs=conditioned_obs, conditioned_targ=conditioned_targ
         )
         return success
 
@@ -145,7 +145,8 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         init_traj=[],
         st=0,
         debug=False,
-        conditioned_obs={}
+        conditioned_obs={},
+        conditioned_targ={}
     ):
         if amax is None:
             amax = len(plan.actions) - 1
@@ -207,7 +208,8 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                 n_resamples=n_resamples,
                 init_traj=init_traj,
                 st=st,
-                conditioned_obs=conditioned_obs
+                conditioned_obs=conditioned_obs,
+                conditioned_targ=conditioned_targ
             )
 
             # reset free_attrs

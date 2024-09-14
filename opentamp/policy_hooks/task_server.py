@@ -111,6 +111,7 @@ class TaskServer(Server):
                                 info=node.info,
                                 replan_start=node.replan_start,
                                 conditioned_obs=node.conditioned_obs,
+                                conditioned_targ=node.conditioned_targ,
                                 observation_model=node.observation_model,
                                 belief_true=node.belief_true,
                                 path=node.path)

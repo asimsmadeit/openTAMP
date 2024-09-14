@@ -171,6 +171,7 @@ class MotionServer(Server):
             
             planned_obs = {}
             node.conditioned_obs = {}
+            node.conditioned_targ = {}
             node.replan_start = 0
 
             unnorm_loglikelihood = plan.observation_model.get_unnorm_obs_log_likelihood(plan.params, node.concr_prob.init_state.preds, node.conditioned_obs, 0)
@@ -205,6 +206,7 @@ class MotionServer(Server):
             plan.set_mc_lock(self.config['mc_lock'])
         
         print('Full Conditioned Obs At Start: ', node.conditioned_obs)
+        print('Full Conditioned Targs At Start: ', node.conditioned_targ)
         print('Planning from: ', plan.start)
 
         ## set the true state of belief variables from sim
@@ -253,7 +255,8 @@ class MotionServer(Server):
                                                       n_resamples=5,
                                                       init_traj=init_traj,
                                                       st=cur_t, 
-                                                      conditioned_obs=node.conditioned_obs)
+                                                      conditioned_obs=node.conditioned_obs,
+                                                      conditioned_targ=node.conditioned_targ)
         
         ## for belief-space replanning, only replan if indeed belief-space, and plan against sampled obs dict
         replan_fail_step = -1
@@ -341,7 +344,6 @@ class MotionServer(Server):
                 for t in true_obs.keys():
                     if t[0] <= replan_fail_step:
                         node.conditioned_obs[t] = true_obs[t]
-                
                 replan_success = False
 
         ## path of samples in imitation
@@ -354,7 +356,7 @@ class MotionServer(Server):
 
             fact_dict = self.agent.gym_env.return_dict_with_facts()
 
-            self.config['sample_fill_method'](path, plan, self.agent, x0)
+            self.config['sample_fill_method'](path, plan, self.agent, x0, node.conditioned_targ)
 
             if self.log_iter == 0:
                 self.log_path(path, 10, aux=fact_dict)
@@ -483,6 +485,10 @@ class MotionServer(Server):
                     new_goal_idx = torch.argmax(unnorm_loglikelihood).item()
 
                     if a.active_timesteps[0] <= fail_step and fail_step < a.active_timesteps[1]:
+                        if replan_fail_step > -1:
+                            for tmp_a_idx in range(node.replan_start, anum):
+                                node.conditioned_targ[tmp_a_idx] = plan.params['targ'].value[:,0].copy()
+                        
                         for param in plan.belief_params:
                             ## set new assumed value for planning to sample from belief -- random choice
                             self.config['skolem_populate_fcn'](plan, repln=True)
@@ -526,6 +532,7 @@ class MotionServer(Server):
                              info=node.info, 
                              replan_start=node.replan_start,
                              conditioned_obs=node.conditioned_obs,
+                             conditioned_targ=node.conditioned_targ,
                              observation_model=node.observation_model,
                              belief_true=node.belief_true,
                              path=node.path)

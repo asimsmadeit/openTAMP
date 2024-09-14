@@ -388,7 +388,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         #     self.obstacle = np.random.rand(2,) * 5.0
 
         belief_true = {'targ': torch.tensor(self.target)}
-        belief_true.update({'o'+str(i): torch.tensor(self.obstacles[i]) for i in range(NUM_OBSTACLES)})
+        belief_true.update({'o0': torch.tensor(self.obstacle)})
         return belief_true
 
     def set_belief_true(self, belief_dict):

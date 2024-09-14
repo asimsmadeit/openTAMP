@@ -47,7 +47,7 @@ TIME_LIMIT = 14400
 OBS_DIM = 7
 
 ## populating samples from plan to 
-def sample_fill_method(path, plan, agent, x0):
+def sample_fill_method(path, plan, agent, x0, conditioned_targ):
     if len(path) > 19:
         path = path[:19]
 
@@ -77,9 +77,14 @@ def sample_fill_method(path, plan, agent, x0):
             past_targ = np.array([0., 0.])
             past_ang = np.array([0.])
 
-        targ_pred = plan.params['rob'].pose[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1]  ## target prediction is in the middle of ray
+        if a_num_idx <= len(conditioned_targ)-1:
+            targ_pred = conditioned_targ[a_num_idx]
+        else:
+            targ_pred = plan.params['targ'].value[:,0]
+        
+        # targ_pred += np.array([np.cos(plan_angle), np.sin(plan_angle)])   ## target is 1 unit ahead of the current pose
         # targ_pred = np.array([3.0, 3.0])
-        targ_pred = np.concatenate([targ_pred, plan.params['rob'].theta[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1] % (2 * np.pi)])
+        # targ_pred = np.concatenate([targ_pred, plan.params['rob'].theta[:, plan.actions[active_anums[a_num_idx]].active_timesteps[1]-1] % (2 * np.pi)])
 
         mjc_obs_array = []
         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
@@ -299,7 +304,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'sensor_dims': {
                 # utils.OBJ_POSE_ENUM: 2,
-                utils.DEST_PRED: 3,
+                utils.DEST_PRED: 2,
                 utils.PAST_ANG_ENUM: 1,
                 utils.TARG_ENUM: 2,
                 utils.PAST_TARG_ENUM: 2,
