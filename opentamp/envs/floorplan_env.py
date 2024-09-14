@@ -109,7 +109,7 @@ class FloorplanEnv(gym.Env):
             #         self.position += small_incr
             #     elif self.grid_graph[square_idx_new] in self.grid_graph[square_idx_old].door_neighbors:
             #         if 1/3 < (self.position[0] % 1) < 2/3 and 1/3 < ((self.position[0] + small_incr[0]) % 1) < 2/3:
-            #             self.position += small_incr
+            #             self.position += small_incrs
             #         else:
             #             break
             #     else:
@@ -172,7 +172,7 @@ class FloorplanEnv(gym.Env):
         if np.linalg.norm(rel_skolem_pose) < 2.0 and (angle_diff < np.pi/8 or angle_diff > 15/8 * np.pi):
             self.skolem_idx += 1
 
-        return -np.linalg.norm(curr_skolem - (self.position + np.array([np.cos(self.curr_angle), np.sin(self.curr_angle)])))
+        return max(-np.linalg.norm(curr_skolem - (self.position + np.array([np.cos(self.curr_angle), np.sin(self.curr_angle)]))), -2.0) - 2.0 * (len(self.skolem_seq) - self.skolem_idx)
 
     def compute_skolem_seq(self):
         box_lls = [np.array([1.25, 3.75]), np.array([3.75, 3.75]), np.array([3.75, 1.25]), np.array([1.25,1.25])]
