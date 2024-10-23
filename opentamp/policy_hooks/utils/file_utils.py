@@ -20,12 +20,12 @@ def load_config(args, config=None, reload_module=None):
         imp.reload(config_module)
     else:
         config_module = importlib.import_module(config_file)
-    config = config_module.refresh_config(args.nobjs, args.nobjs)
-    config['num_objs'] = args.nobjs if args.nobjs > 0 else config['num_objs']
-    config['num_targs'] = args.ntargs if args.nobjs > 0 else config['num_targs']
+    config = config_module.refresh_config()
+    # config['num_objs'] = args.nobjs if args.nobjs > 0 else config['num_objs']
+    # config['num_targs'] = args.ntargs if args.nobjs > 0 else config['num_targs']
     config['server_id'] = args.server_id if args.server_id != '' else str(random.randint(0,2**32))
     config['descr'] = args.descr if args.descr else config.get('descr', "no_descr")
-    dir_name = config['base_weight_dir'] + 'objs{0}_{1}/{2}'.format(config['num_objs'], config['num_targs'], config['descr'])
+    dir_name = config['descr']
     config['weight_dir_prefix'] = dir_name
     config['index'] = args.index
 
@@ -59,10 +59,10 @@ def setup_dirs(c, args, rank=0):
         if not os.path.isdir(dir_name+'samples/'):
             os.mkdir(dir_name+'samples/')
 
-        if args.hl_retrain:
-            src = LOG_DIR + args.hl_data + '/hyp.py'
+        # if args.hl_retrain:
+        #     src = LOG_DIR + args.hl_data + '/hyp.py'
 
-        elif hasattr(args, 'expert_path') and len(args.expert_path):
+        if hasattr(args, 'expert_path') and len(args.expert_path):
             src = args.expert_path+'/hyp.py'
 
         elif len(args.test):

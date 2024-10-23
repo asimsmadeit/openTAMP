@@ -26,7 +26,7 @@ from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 import multiprocessing as mp
 
 def load_agent(config):
-    prob = config['prob']
+    # prob = config['prob']
     use_grb = config.get('use_grb', False)
 
     if use_grb:
@@ -36,7 +36,8 @@ def load_agent(config):
 
     bt_ll.COL_COEFF = config.get('col_coeff', 0.)
     time_limit = config.get('time_limit', 14400)
-    task_list = tuple(sorted(list(get_tasks(config['task_map_file']).keys())))
+    task_list = tuple(sorted(list(config['gym_env_type']().get_prim_choices()[TASK_ENUM])))
+    print(task_list)
     cur_n_rollout = 0
     config['task_list'] = task_list
     task_encoding = get_task_encoding(task_list)
@@ -46,9 +47,11 @@ def load_agent(config):
 
     domain, problem, hl_solver = get_planner_objs(config['meta_file'], config['acts_file'], config['prob_file'])
 
-    plans, openrave_bodies, env = prob.get_plans()
-    state_vector_include, action_vector_include, target_vector_include = config['get_vector'](config)
-    print(state_vector_include)
+    # plans, openrave_bodies, env = prob.get_plans()
+    plans = {}
+    openrave_bodies = {}
+    env = None
+    state_vector_include, action_vector_include, target_vector_include = config['gym_env_type']().get_vector()
     
     if plans:
         # using nonvacuous get_plans method
@@ -64,7 +67,8 @@ def load_agent(config):
         horizon = max([act.horizon for act in domain.action_schemas.values()])
         params = hl_solver._spawn_plan_params(problem, horizon)
 
-        _, openrave_bodies, _ = prob.get_plans(params=params)
+        # _, openrave_bodies, _ = config['get_plans'](params=params)
+        openrave_bodies = {}
 
         # using vacuous get_plans method
         dX, state_inds, dU, action_inds, symbolic_bound = utils.get_state_action_inds_from_params(params, 
@@ -77,7 +81,8 @@ def load_agent(config):
                                                 target_vector_include)
         
     
-    x0, targets = prob.get_random_initial_state_vec(config, False, dX, state_inds, 0)
+    x0 = [config['gym_env_type']().get_random_init_state()]
+    targets = []
 
     im_h = config.get('image_height', utils.IM_H)
     im_w = config.get('image_width', utils.IM_W)
@@ -139,7 +144,7 @@ def load_agent(config):
         config['obs_include'].append(utils.IM_ENUM)
         config['load_render'] = True
 
-    options = prob.get_prim_choices(task_list)
+    options = config['gym_env_type']().get_prim_choices(task_list)
     if config.get('flat', False):
         obs_include = config['obs_include']
         config['obs_include'] = []
@@ -212,8 +217,8 @@ def load_agent(config):
     config['encode_f'] = None # prob.sorting_state_encode
 
     agent_config = {
-        'num_objs': config['num_objs'],
-        'num_targs': config['num_targs'],
+        # 'num_objs': config['num_objs'],
+        # 'num_targs': config['num_targs'],
         'type': config['agent_type'],
         'x0': x0,
         'targets': targets,
@@ -241,7 +246,6 @@ def load_agent(config):
         'cont_out_include': cont_out,
         'solver': None,
         'rollout_seed': config.get('rollout_seed', False),
-        'num_objs': config['num_objs'],
         'obj_list': [],
         'image_width': im_w,
         'image_height': im_h,
@@ -253,7 +257,6 @@ def load_agent(config):
         'env': env,
         'openrave_bodies': openrave_bodies,
         'n_dirs': config.get('n_dirs', 1),
-        'prob': prob,
         'attr_map': config['attr_map'],
         'prim_dims': prim_dims,
         'mp_solver_type': config['mp_solver_type'],

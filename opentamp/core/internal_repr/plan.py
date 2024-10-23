@@ -458,8 +458,11 @@ class Plan(object):
     
     # wrapper for particle filter called in 
     def particle_filter(self, active_ts, provided_goal=None, past_obs={}):
+        print('Reached Filter')
         obs = self.observation_model.forward_model(copy.deepcopy(self.params), active_ts, provided_state=provided_goal)
+        print('Passed Forward Model')
         particles = self.observation_model.filter_samples(copy.deepcopy(self.params), active_ts, obs) ## TODO method that generates list of likely particles
+        print('Passed Particle Filter')
         return particles, obs
 
     ## based off of hmm example from pyro docs

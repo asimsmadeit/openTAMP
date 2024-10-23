@@ -133,7 +133,6 @@ class Sample(object):
                         else self._data[data_type][t, :])
 
                 if np.any(np.isnan(data)):
-                    #breakpoint()
                     print("Nans in ctrl obs for data_type", data_type)
 
                 self.agent.pack_data_obs(obs, data, data_types=[data_type])
@@ -142,7 +141,6 @@ class Sample(object):
     def get_prim_obs(self, t=None):
         """ Get the observation. Put it together if not precomputed. """
         obs = self._prim_obs if t is None else self._prim_obs[t, :]
-        # breakpoint()
         if np.any(np.isnan(obs)):
             for data_type in self._data:
                 if data_type not in self.agent.prim_obs_data_types:
@@ -153,12 +151,10 @@ class Sample(object):
                         else self._data[data_type][t, :])
 
                 if np.any(np.isnan(data)):
-                    #breakpoint()
                     print("Nans in prim obs for data_type", data_type)
                     
                 self.agent.pack_data_prim_obs(obs, data, data_types=[data_type])
         if np.any(np.isnan(obs)):
-            #breakpoint()
             print("Still have nans in obs, idxs are", self.agent._prim_obs_idx, self.agent.dPrim)
         return obs.copy()
 

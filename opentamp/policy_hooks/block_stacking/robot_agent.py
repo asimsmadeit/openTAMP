@@ -34,7 +34,7 @@ import opentamp.core.util_classes.transform_utils as T
 from opentamp.policy_hooks.sample import Sample
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
-from opentamp.policy_hooks.tamp_agent import TAMPAgent
+from opentamp.policy_hooks.core_agents.tamp_agent import TAMPAgent
 
 
 PANDA_XML = opentamp.__path__._path[0] + "/robot_info/robodesk/franka_panda.xml"

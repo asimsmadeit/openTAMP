@@ -51,9 +51,9 @@ def run_baseline(args):
     baseline = args.baseline
 
     old_dir = config['weight_dir']
-    old_file = config['task_map_file']
+    # old_file = config['task_map_file']
     old_source = config['old_source']
-    config = {'args': args, 'task_map_file': old_file}
+    config = {'args': args,}
     config.update(vars(args))
     config['source'] = old_source
     config['weight_dir'] = old_dir
@@ -95,8 +95,8 @@ def run_baseline(args):
 def main():
     args = argsparser()
     #print(f"{args}")
-    if args.run_baseline:
-        run_baseline(args)
+    # if args.run_baseline:
+    #     run_baseline(args)
 
     exps = None
     if args.file == "":
@@ -109,8 +109,8 @@ def main():
             exps = eval(f.read())
             
     exps_info = exps
-    n_objs = args.nobjs if args.nobjs > 0 else None
-    n_targs = args.nobjs if args.nobjs > 0 else None
+    # n_objs = args.nobjs if args.nobjs > 0 else None
+    # n_targs = args.nobjs if args.nobjs > 0 else None
     #n_targs = args.ntargs if args.ntargs > 0 else None]
     
     ## reload old arguments for consistency with the loaded policy, ignoring loaded args
@@ -137,29 +137,28 @@ def main():
         for key in old_vars:
             if key not in var_args: var_args[key] = old_vars[key]
 
-    if args.hl_retrain:
-        sys.path.insert(1, LOG_DIR+args.hl_data)
-        exps_info = [['hyp']]
+    # if args.hl_retrain:
+    #     sys.path.insert(1, LOG_DIR+args.hl_data)
+    #     exps_info = [['hyp']]
 
     config, config_module = load_config(args)
 
     print('\n\n\n\n\n\nLOADING NEXT EXPERIMENT\n\n\n\n\n\n')
     old_dir = config['weight_dir_prefix']
-    old_file = config['task_map_file']
-    config = {'args': args, 
-              'task_map_file': old_file}
+    # old_file = config['task_map_file']
+    config = {'args': args}
     config.update(vars(args))
     config['source'] = args.config
     config['weight_dir_prefix'] = old_dir
     current_id = 0
 
-    if args.hl_retrain:
-        cur_main = MultiProcessMain(config, load_at_spawn=False)
-        cur_main.monitor = False # If true, m will wait to finish before moving on
-        cur_main.group_id = current_id
-        cur_main.hl_only_retrain()
+    # if args.hl_retrain:
+    #     cur_main = MultiProcessMain(config, load_at_spawn=False)
+    #     cur_main.monitor = False # If true, m will wait to finish before moving on
+    #     cur_main.group_id = current_id
+    #     cur_main.hl_only_retrain()
 
-    elif len(args.test) or len(args.deploy):
+    if len(args.test) or len(args.deploy):
         current_id = old_args.index
         config['group_id'] = current_id
         config['weight_dir'] = config['weight_dir_prefix']+'_{0}'.format(current_id)
@@ -205,36 +204,37 @@ def argsparser():
     parser.add_argument('-test', '--test', type=str, default='')
     parser.add_argument('-deploy', '--deploy', type=str, default='') 
     parser.add_argument('-sandbox', '--sandbox', action='store_true', default=False)
-    parser.add_argument('-no', '--nobjs', type=int, default=1)
-    parser.add_argument('-nt', '--ntargs', type=int, default=1)
+    # parser.add_argument('-no', '--nobjs', type=int, default=1)
+    # parser.add_argument('-nt', '--ntargs', type=int, default=1)
     parser.add_argument('-motion', '--num_motion', type=int, default=16)
     parser.add_argument('-task', '--num_task', type=int, default=16)
     parser.add_argument('-rollout', '--num_rollout', type=int, default=16)
     parser.add_argument('-num_test', '--num_test', type=int, default=0)
-    parser.add_argument('-label', '--label_server', action='store_true', default=False)
-    parser.add_argument('-class_label', '--classify_labels', action='store_true', default=False)
-    parser.add_argument('-max_label', '--max_label', type=int, default=-1)
-    parser.add_argument('-hist_len', '--hist_len', type=int, default=1)
-    parser.add_argument('-task_hist_len', '--task_hist_len', type=int, default=1)
+    # parser.add_argument('-label', '--label_server', action='store_true', default=False) #?
+    # parser.add_argument('-class_label', '--classify_labels', action='store_true', default=False) #?
+    parser.add_argument('-max_label', '--max_label', type=int, default=-1) #?
+    # parser.add_argument('-hist_len', '--hist_len', type=int, default=1)
+    # parser.add_argument('-task_hist_len', '--task_hist_len', type=int, default=1)
     parser.add_argument('-n_gpu', '--n_gpu', type=int, default=4)
     parser.add_argument('-obs_del', '--add_obs_delta', action='store_true', default=False)
-    parser.add_argument('-act_hist', '--add_action_hist', action='store_true', default=False)
-    parser.add_argument('-task_hist', '--add_task_hist', action='store_true', default=False)
-    parser.add_argument('-smooth', '--traj_smooth', action='store_true', default=False)
-    parser.add_argument('-seq', '--seq', action='store_true', default=False)
-    parser.add_argument('-verbose', '--verbose', action='store_true', default=False)
-    parser.add_argument('-backup', '--backup', action='store_true', default=False)
-    parser.add_argument('-swap', '--swap', action='store_true', default=False)
-    parser.add_argument('-f', '--file', type=str, default='')
+    # parser.add_argument('-act_hist', '--add_action_hist', action='store_true', default=False) #?
+    # parser.add_argument('-task_hist', '--add_task_hist', action='store_true', default=False) #?
+    # parser.add_argument('-smooth', '--traj_smooth', action='store_true', default=False) #?
+    # parser.add_argument('-seq', '--seq', action='store_true', default=False) #?
+    parser.add_argument('-verbose', '--verbose', action='store_true', default=False) 
+    # parser.add_argument('-backup', '--backup', action='store_true', default=False) #?
+    # parser.add_argument('-swap', '--swap', action='store_true', default=False) #?
+    parser.add_argument('-f', '--file', type=str, default='') #?
     parser.add_argument('-descr', '--descr', type=str, default='')
-    parser.add_argument('-save_exp', '--save_expert', action='store_true', default=False)
+    parser.add_argument('-save_exp', '--save_expert', action='store_true', default=False) 
     parser.add_argument('-render', '--load_render', action='store_true', default=False)
-    parser.add_argument('-retime', '--retime', action='store_true', default=False)
-    parser.add_argument('-vel', '--velocity', type=float, default=0.3)
+    # parser.add_argument('-retime', '--retime', action='store_true', default=False)
+    # parser.add_argument('-vel', '--velocity', type=float, default=0.3) #?
     parser.add_argument('-save_data', '--save_data', action='store_true', default=False)
     parser.add_argument('-debug', '--debug', action='store_true', default=False)
     parser.add_argument('-plan_only', '--plan_only', action='store_true', default=False)
-    parser.add_argument('-assume_true ', '--assume_true', action='store_true', default=False)
+    parser.add_argument('-step_debug', '--step_debug', action='store_true', default=False)
+    parser.add_argument('-assume_true', '--assume_true', action='store_true', default=False)
     parser.add_argument('-absolute', '--absolute_policy', action='store_true', default=False)
     parser.add_argument('-trig', '--trig_policy', action='store_true', default=False)
     parser.add_argument('-rot', '--rot_policy', action='store_true', default=False)
@@ -258,17 +258,17 @@ def argsparser():
     parser.add_argument('-hlus', '--prim_update_size', type=int, default=5000)
     parser.add_argument('-iters', '--train_iterations', type=int, default=50)
     parser.add_argument('-batch', '--batch_size', type=int, default=256)
-    parser.add_argument('-lldec', '--weight_decay', type=float, default=1e-3)
-    parser.add_argument('-hldec', '--prim_weight_decay', type=float, default=1e-3)
-    parser.add_argument('-contdec', '--cont_weight_decay', type=float, default=1e-3)
+    parser.add_argument('-lldec', '--weight_decay', type=float, default=1e-3) #? check if active
+    parser.add_argument('-hldec', '--prim_weight_decay', type=float, default=1e-3) #? check if active
+    parser.add_argument('-contdec', '--cont_weight_decay', type=float, default=1e-3)  #? check if active
     parser.add_argument('-lr', '--lr', type=float, default=1e-3)
     parser.add_argument('-contlr', '--contlr', type=float, default=1e-3)
     parser.add_argument('-hllr', '--hllr', type=float, default=1e-3)
     parser.add_argument('-lr_schedule', '--lr_schedule', type=str, default='fixed')
-    parser.add_argument('-split_hl', '--split_hl_loss', action='store_true', default=False)
-    parser.add_argument('-image', '--add_image', action='store_true', default=False)
-    parser.add_argument('-hl_image', '--add_hl_image', action='store_true', default=False)
-    parser.add_argument('-cont_image', '--add_cont_image', action='store_true', default=False)
+    # parser.add_argument('-split_hl', '--split_hl_loss', action='store_true', default=False) #?
+    # parser.add_argument('-image', '--add_image', action='store_true', default=False) #? test, check if functional
+    # parser.add_argument('-hl_image', '--add_hl_image', action='store_true', default=False) #? test, check if functional
+    # parser.add_argument('-cont_image', '--add_cont_image', action='store_true', default=False) #? test, check if functional 
     parser.add_argument('-recur', '--add_recur', action='store_true', default=False)
     parser.add_argument('-hl_recur', '--add_hl_recur', action='store_true', default=False)
 
@@ -280,99 +280,99 @@ def argsparser():
     parser.add_argument('-run_time', '--run_time', type=int, default=-1)
 
     # HL args
-    parser.add_argument('-check_t', '--check_prim_t', type=int, default=1)
-    parser.add_argument('-n_resample', '--n_resample', type=int, default=5)
-    parser.add_argument('-ff', '--ff_thresh', type=float, default=1.)
-    parser.add_argument('-hlfeed', '--hl_feedback_thresh', type=float, default=0.)
-    parser.add_argument('-ff_only', '--ff_only', action='store_true', default=False)
-    parser.add_argument('-hl_post', '--hl_post', action='store_true', default=False)
-    parser.add_argument('-opt_wt', '--opt_wt', action='store_true', default=False)
-    parser.add_argument('-l1_loss', '--l1_loss', action='store_true', default=False)
-    parser.add_argument('-roll_post', '--rollout_post', action='store_true', default=False)
-    parser.add_argument('-roll_ll', '--ll_rollout_opt', action='store_true', default=False)
-    parser.add_argument('-roll_hl', '--hl_rollout_opt', action='store_true', default=False)
-    parser.add_argument('-roll_opt', '--rollout_opt', action='store_true', default=False)
-    parser.add_argument('-fail', '--train_on_fail', action='store_true', default=False)
-    parser.add_argument('-failmode', '--fail_mode', type=str, default='start')
-    parser.add_argument('-aughl', '--augment_hl', action='store_true', default=False)
-    parser.add_argument('-x_select', '--state_select', type=str, default='base')
-    parser.add_argument('-prim_decay', '--prim_decay', type=float, default=1.)
-    parser.add_argument('-prim_first_wt', '--prim_first_wt', type=float, default=1e0)
-    parser.add_argument('-end2end', '--end_to_end_prob', type=float, default=0.)
-    parser.add_argument('-soft', '--soft', action='store_true', default=False)
-    parser.add_argument('-eta', '--eta', type=float, default=5.)
-    parser.add_argument('-add_noop', '--add_noop', type=int, default=0)
-    parser.add_argument('-flat', '--flat', action='store_true', default=False)
-    parser.add_argument('-goal_type', '--goal_type', type=str, default='default')
-    parser.add_argument('-softev', '--soft_eval', action='store_true', default=False)
-    parser.add_argument('-pre', '--check_precond', action='store_true', default=False)
-    parser.add_argument('-post', '--check_postcond', action='store_true', default=False)
-    parser.add_argument('-mid', '--check_midcond', action='store_true', default=False)
-    parser.add_argument('-random', '--check_random_switch', action='store_true', default=False)
-    parser.add_argument('-neg_ratio', '--perc_negative', type=float, default=0)
-    parser.add_argument('-opt_ratio', '--perc_optimal', type=float, default=1.)
-    parser.add_argument('-dagger_ratio', '--perc_dagger', type=float, default=1.)
-    parser.add_argument('-roll_ratio', '--perc_rollout', type=float, default=0.)
-    parser.add_argument('-human_ratio', '--perc_human', type=float, default=0.)
-    parser.add_argument('-neg', '--negative', type=int, default=0)
-    parser.add_argument('-neg_pre', '--neg_precond', action='store_true', default=False)
-    parser.add_argument('-neg_post', '--neg_postcond', action='store_true', default=False)
-    parser.add_argument('-dwind', '--dagger_window', type=int, default=0)
-    parser.add_argument('-mask', '--hl_mask', action='store_false', default=True)
-    parser.add_argument('-rs', '--rollout_seed', action='store_true', default=False)
-    parser.add_argument('-switch', '--use_switch', action='store_true', default=False)
-    parser.add_argument('-permute', '--permute_hl', type=int, default=0)
-    parser.add_argument('-ntest', '--num_tests', type=int, default=25)
-    parser.add_argument('-col_coeff', '--col_coeff', type=float, default=0.)
-    parser.add_argument('-expl_eta', '--explore_eta', type=float, default=5.)
-    parser.add_argument('-expl_wt', '--explore_wt', type=float, default=1.)
-    parser.add_argument('-expl_n', '--explore_n', type=int, default=10)
-    parser.add_argument('-expl_m', '--explore_nmax', type=int, default=1)
-    parser.add_argument('-expl_suc', '--explore_success', type=int, default=5)
-    parser.add_argument('-warmup', '--warmup_iters', type=int, default=300)
-    parser.add_argument('-tfwarmup', '--tf_warmup_iters', type=int, default=0)
+    # parser.add_argument('-check_t', '--check_prim_t', type=int, default=1) #?
+    # parser.add_argument('-n_resample', '--n_resample', type=int, default=5) #?
+    # parser.add_argument('-ff', '--ff_thresh', type=float, default=1.) #?
+    # parser.add_argument('-hlfeed', '--hl_feedback_thresh', type=float, default=0.) #?
+    # parser.add_argument('-ff_only', '--ff_only', action='store_true', default=False) #?
+    # parser.add_argument('-hl_post', '--hl_post', action='store_true', default=False) #?
+    # parser.add_argument('-opt_wt', '--opt_wt', action='store_true', default=False) #?
+    # parser.add_argument('-l1_loss', '--l1_loss', action='store_true', default=False) #?
+    # parser.add_argument('-roll_post', '--rollout_post', action='store_true', default=False) #?
+    parser.add_argument('-roll_ll', '--ll_rollout_opt', action='store_true', default=False) #?  document
+    parser.add_argument('-roll_hl', '--hl_rollout_opt', action='store_true', default=False) #? document
+    parser.add_argument('-roll_opt', '--rollout_opt', action='store_true', default=False) #? document
+    # parser.add_argument('-fail', '--train_on_fail', action='store_true', default=False) #?
+    # parser.add_argument('-failmode', '--fail_mode', type=str, default='start') #?
+    # parser.add_argument('-aughl', '--augment_hl', action='store_true', default=False) #?
+    # parser.add_argument('-x_select', '--state_select', type=str, default='base') #?
+    # parser.add_argument('-prim_decay', '--prim_decay', type=float, default=1.) #?
+    # # parser.add_argument('-prim_first_wt', '--prim_first_wt', type=float, default=1e0)
+    # parser.add_argument('-end2end', '--end_to_end_prob', type=float, default=0.) #?
+    # parser.add_argument('-soft', '--soft', action='store_true', default=False) #?
+    # parser.add_argument('-eta', '--eta', type=float, default=5.) #?
+    # parser.add_argument('-add_noop', '--add_noop', type=int, default=0) #?
+    # parser.add_argument('-flat', '--flat', action='store_true', default=False) #?
+    # parser.add_argument('-goal_type', '--goal_type', type=str, default='default') #?
+    # parser.add_argument('-softev', '--soft_eval', action='store_true', default=False) #?
+    # # parser.add_argument('-pre', '--check_precond', action='store_true', default=False)
+    # # parser.add_argument('-post', '--check_postcond', action='store_true', default=False)
+    # parser.add_argument('-mid', '--check_midcond', action='store_true', default=False) #?
+    # parser.add_argument('-random', '--check_random_switch', action='store_true', default=False) #?
+    # # parser.add_argument('-neg_ratio', '--perc_negative', type=float, default=0)
+    parser.add_argument('-opt_ratio', '--perc_optimal', type=float, default=1.) #? todo look into logic
+    parser.add_argument('-dagger_ratio', '--perc_dagger', type=float, default=1.) #? todo look into logic
+    parser.add_argument('-roll_ratio', '--perc_rollout', type=float, default=0.) #? todo look into logic
+    parser.add_argument('-human_ratio', '--perc_human', type=float, default=0.) #? todo look into logic
+    # parser.add_argument('-neg', '--negative', type=int, default=0) #?
+    # parser.add_argument('-neg_pre', '--neg_precond', action='store_true', default=False)#?
+    # parser.add_argument('-neg_post', '--neg_postcond', action='store_true', default=False)#?
+    # parser.add_argument('-dwind', '--dagger_window', type=int, default=0)#?
+    # parser.add_argument('-mask', '--hl_mask', action='store_false', default=True) #?
+    # parser.add_argument('-rs', '--rollout_seed', action='store_true', default=False) #?
+    # parser.add_argument('-switch', '--use_switch', action='store_true', default=False) #?
+    # parser.add_argument('-permute', '--permute_hl', type=int, default=0)
+    # parser.add_argument('-ntest', '--num_tests', type=int, default=25) #?
+    # # parser.add_argument('-col_coeff', '--col_coeff', type=float, default=0.)
+    # parser.add_argument('-expl_eta', '--explore_eta', type=float, default=5.) #?
+    # parser.add_argument('-expl_wt', '--explore_wt', type=float, default=1.)#?
+    # parser.add_argument('-expl_n', '--explore_n', type=int, default=10) #?
+    # parser.add_argument('-expl_m', '--explore_nmax', type=int, default=1) #?
+    # parser.add_argument('-expl_suc', '--explore_success', type=int, default=5)#?
+    parser.add_argument('-warmup', '--warmup_iters', type=int, default=300) #? todo test function? probably not functional...
+    # parser.add_argument('-tfwarmup', '--tf_warmup_iters', type=int, default=0) #?
 
 
     # Old
-    parser.add_argument('-her', '--her', action='store_true', default=False)
-    parser.add_argument('-hindsight', '--hindsight', action='store_true', default=False)
-    parser.add_argument('-e', '--expand_process', action='store_true', default=False)
-    parser.add_argument('-oht', '--onehot_task', action='store_true', default=False)
-    parser.add_argument('-local_retime', '--local_retime', action='store_true', default=False)
-    parser.add_argument('-nocol', '--check_col', action='store_false', default=True)
-    parser.add_argument('-cond', '--conditional', action='store_true', default=False)
-    parser.add_argument('-easy', '--easy', action='store_true', default=False)
-    parser.add_argument('-ind', '--index', type=int, default=-1)
-    parser.add_argument('-p', '--pretrain', action='store_true', default=False)
-    parser.add_argument('-nf', '--nofull', action='store_true', default=False)
-    parser.add_argument('-n', '--nconds', type=int, default=0)
-    parser.add_argument('-hlt', '--hl_timeout', type=int, default=0)
-    parser.add_argument('-k', '--killall', action='store_true', default=True)
-    parser.add_argument('-r', '--remote', action='store_true', default=False)
-    parser.add_argument('-t', '--timing', action='store_true', default=False)
-    parser.add_argument('-mcts', '--mcts_server', action='store_true', default=False)
-    parser.add_argument('-mp', '--mp_server', action='store_true', default=False)
-    parser.add_argument('-pol', '--policy_server', action='store_true', default=False)
-    parser.add_argument('-log', '--log_server', action='store_true', default=False)
-    parser.add_argument('-vs', '--view_server', action='store_true', default=False)
-    parser.add_argument('-all', '--all_servers', action='store_true', default=False)
-    parser.add_argument('-ps', '--pretrain_steps', type=int, default=0)
-    parser.add_argument('-v', '--viewer', action='store_true', default=False)
-    parser.add_argument('-id', '--server_id', type=str, default='')
-    parser.add_argument('-hl_retrain', '--hl_retrain', action='store_true', default=False)
-    parser.add_argument('-hl_only_retrain', '--hl_only_retrain', action='store_true', default=False)
-    parser.add_argument('-cur', '--curric_thresh', type=int, default=-1)
-    parser.add_argument('-ncur', '--n_thresh', type=int, default=10)
-    parser.add_argument('-view', '--view_policy', action='store_true', default=False)
+    # parser.add_argument('-her', '--her', action='store_true', default=False) #?
+    # parser.add_argument('-hindsight', '--hindsight', action='store_true', default=False) #?
+    # parser.add_argument('-e', '--expand_process', action='store_true', default=False) #?
+    # parser.add_argument('-oht', '--onehot_task', action='store_true', default=False)#?
+    # parser.add_argument('-local_retime', '--local_retime', action='store_true', default=False) #?
+    # parser.add_argument('-nocol', '--check_col', action='store_false', default=True) #?
+    # parser.add_argument('-cond', '--conditional', action='store_true', default=False) #?
+    # parser.add_argument('-easy', '--easy', action='store_true', default=False) #?
+    parser.add_argument('-ind', '--index', type=int, default=-1) #?
+    # parser.add_argument('-p', '--pretrain', action='store_true', default=False) #?
+    # parser.add_argument('-nf', '--nofull', action='store_true', default=False) #?
+    # parser.add_argument('-n', '--nconds', type=int, default=0) #?
+    # parser.add_argument('-hlt', '--hl_timeout', type=int, default=0) #?
+    # parser.add_argument('-k', '--killall', action='store_true', default=True) #?
+    # parser.add_argument('-r', '--remote', action='store_true', default=False) #?
+    # parser.add_argument('-t', '--timing', action='store_true', default=False) #?
+    # parser.add_argument('-mcts', '--mcts_server', action='store_true', default=False) #?
+    # parser.add_argument('-mp', '--mp_server', action='store_true', default=False) #?
+    # parser.add_argument('-pol', '--policy_server', action='store_true', default=False) #?
+    # parser.add_argument('-log', '--log_server', action='store_true', default=False) #?
+    # parser.add_argument('-vs', '--view_server', action='store_true', default=False) #?
+    # parser.add_argument('-all', '--all_servers', action='store_true', default=False) #?
+    # parser.add_argument('-ps', '--pretrain_steps', type=int, default=0) #?
+    # parser.add_argument('-v', '--viewer', action='store_true', default=False) #?
+    parser.add_argument('-id', '--server_id', type=str, default='') #? figure out what it does
+    # parser.add_argument('-hl_retrain', '--hl_retrain', action='store_true', default=False) #?
+    # parser.add_argument('-hl_only_retrain', '--hl_only_retrain', action='store_true', default=False) #?
+    # parser.add_argument('-cur', '--curric_thresh', type=int, default=-1) #?
+    # parser.add_argument('-ncur', '--n_thresh', type=int, default=10) #?
+    # parser.add_argument('-view', '--view_policy', action='store_true', default=False) #?
 
 
-    # Q learn args', passed through to other codebases
-    parser.add_argument('-run_baseline', '--run_baseline', action='store_true', default=False)
-    if USE_BASELINES:
-        parser.add_argument('-baseline', '--baseline', type=str, default='')
-        parser.add_argument('-ref_key', '--reference_keyword', type=str, default='')
-        parser.add_argument('-reward_type', '--reward_type', type=str, default='binary')
-        baseline_argsparser(parser)
+    # # Q learn args', passed through to other codebases
+    # parser.add_argument('-run_baseline', '--run_baseline', action='store_true', default=False)
+    # if USE_BASELINES:
+    #     parser.add_argument('-baseline', '--baseline', type=str, default='')
+    #     parser.add_argument('-ref_key', '--reference_keyword', type=str, default='')
+    #     parser.add_argument('-reward_type', '--reward_type', type=str, default='binary')
+    #     baseline_argsparser(parser)
 
     args = parser.parse_args()
     return args

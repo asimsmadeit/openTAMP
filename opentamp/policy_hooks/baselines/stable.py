@@ -11,7 +11,7 @@ from stable_baselines.common.evaluation import evaluate_policy
 from stable_baselines.common.noise import NormalActionNoise, OrnsteinUhlenbeckActionNoise, AdaptiveParamNoiseSpec
 from stable_baselines.common.vec_env import DummyVecEnv, SubprocVecEnv, VecEnv, sync_envs_normalization
 
-from opentamp.policy_hooks.agent_env_wrapper import AgentEnvWrapper, gen_agent_env, register_env
+from opentamp.policy_hooks.utils.agent_env_wrapper import AgentEnvWrapper, gen_agent_env, register_env
 from opentamp.policy_hooks.multiprocess_main import load_config, setup_dirs, LOG_DIR
 
 

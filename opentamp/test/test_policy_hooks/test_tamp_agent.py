@@ -7,8 +7,9 @@ from mujoco_py.mjlib import mjlib
 
 from opentamp.core.parsing import parse_domain_config, parse_problem_config
 from opentamp.core.util_classes.plan_hdf5_serialization import PlanDeserializer
+from opentamp.policy_hooks.core_agents import tamp_agent
 from pma import hl_solver
-from opentamp.policy_hooks import policy_solver, tamp_agent, policy_hyperparams, policy_solver_utils
+from opentamp.policy_hooks import policy_solver, policy_hyperparams, policy_solver_utils
 
 
 def load_environment(domain_file, problem_file):

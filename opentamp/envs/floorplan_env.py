@@ -13,6 +13,8 @@ from shapely.geometry import LineString
 
 from matplotlib.patches import Wedge
 
+import opentamp.policy_hooks.utils.policy_solver_utils as utils
+from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
@@ -330,6 +332,11 @@ class FloorplanEnvWrapper(FloorplanEnv):
         
         return state_vector_include, action_vector_include, target_vector_include
 
+    def get_prim_choices(self, task_list=None):
+        out = OrderedDict({})
+        out[utils.TASK_ENUM] = sorted(['move_near_loc_and_observe', 'view_vantage', 'zzzzz', 'approach_vantage', 'approach_targ', 'move_through_door'])
+        out[utils.DEST_PRED] = 2
+        return out
 
     # reset without affecting the simulator
     def get_random_init_state(self):
@@ -451,8 +458,6 @@ class FloorplanEnvWrapper(FloorplanEnv):
             return 0.0
         else:
             return 1.0
-
-
         # return 0.0 ## always succeeds for now
 
     # determine whether constraints have been violated since last reset

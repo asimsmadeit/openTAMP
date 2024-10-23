@@ -257,7 +257,9 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
             if len(plan.belief_params) > 0:
                 if plan.actions[anum].non_deterministic:
                     ## perform MCMC to update
+                    print('Belief Filtering!')
                     obs = plan.filter_beliefs(active_ts, past_obs=conditioned_obs)
+                    print('Belief Filtered!')
                     conditioned_obs[plan.actions[anum].active_timesteps] = obs
                 else:
                     ## just propagate beliefs forward, no inference needed
@@ -325,7 +327,9 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                 if len(plan.belief_params) > 0:
                     if plan.actions[anum].non_deterministic:
                         ## perform MCMC to update
+                        print('Belief Filtering!')
                         obs = plan.filter_beliefs(active_ts, past_obs=conditioned_obs)
+                        print('Belief Filtered!')
                         conditioned_obs[plan.actions[anum].active_timesteps] = obs
                     else:
                         ## just propagate beliefs forward, no inference needed

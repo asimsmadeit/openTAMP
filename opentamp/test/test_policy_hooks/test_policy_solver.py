@@ -4,7 +4,8 @@ import numpy as np
 
 from opentamp.core.parsing import parse_domain_config, parse_problem_config
 from opentamp.pma import hl_solver, robot_ll_solver
-from opentamp.policy_hooks import policy_solver, tamp_agent, policy_hyperparams, policy_solver_utils
+from opentamp.policy_hooks import policy_solver, policy_hyperparams, policy_solver_utils
+from opentamp.policy_hooks.core_agents import tamp_agent
 
 def load_environment(domain_file, problem_file):
     domain_fname = domain_file

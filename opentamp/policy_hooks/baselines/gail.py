@@ -21,7 +21,7 @@ from baselines import logger
 from baselines.gail.adversary import TransitionClassifier
 
 from opentamp.policy_hooks.baselines.mujoco_dset import Mujoco_Dset
-from opentamp.policy_hooks.agent_env_wrapper import *
+from opentamp.policy_hooks.utils.agent_env_wrapper import *
 
 
 DIR_PREFIX = 'tf_saved/'

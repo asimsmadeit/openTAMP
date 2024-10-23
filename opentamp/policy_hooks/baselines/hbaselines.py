@@ -9,7 +9,7 @@ from hbaselines.utils.env_util import ENV_ATTRIBUTES
 from stable_baselines.common.env_checker import check_env
 from stable_baselines.common.vec_env import DummyVecEnv, SubprocVecEnv, VecEnv, sync_envs_normalization
 
-from opentamp.policy_hooks.agent_env_wrapper import AgentEnvWrapper, gen_agent_env, register_env
+from opentamp.policy_hooks.utils.agent_env_wrapper import AgentEnvWrapper, gen_agent_env, register_env
 from opentamp.policy_hooks.multiprocess_main import load_config, setup_dirs, LOG_DIR
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 

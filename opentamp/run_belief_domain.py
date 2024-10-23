@@ -21,34 +21,35 @@ import torch
 import copy
 # from opentamp.policy_hooks.utils.load_task_definitions import *
 
-import pyro
-import pyro.distributions as dist
+# import pyro
+# import pyro.distributions as dist
 from core.util_classes.custom_dist import CustomDist
-import pyro.poutine as poutine
-from pyro.infer import MCMC, NUTS
+# import pyro.poutine as poutine
+# from pyro.infer import MCMC, NUTS
+import torch.distributions as dist
 
 
 # NOTE: expected names for pyro samples are "belief_"{param-name}+""
-def toy_observation(rs_params, belief_mean, belief_cov):
-    # LaPlace estimate: todo SVI if needed
-    b_global = pyro.sample('belief_global', dist.Normal(belief_mean, belief_cov))
+# def toy_observation(rs_params, belief_mean, belief_cov):
+#     # LaPlace estimate: todo SVI if needed
+#     b_global = pyro.sample('belief_global', dist.Normal(belief_mean, belief_cov))
 
-    if rs_params is None:
-        return b_global
+#     if rs_params is None:
+#         return b_global
 
-    # start observations in the first action todo: loop this over actions in the plan
-    obs = torch.torch.empty(rs_params[0].pose.shape[1]-1)
-    print(obs.shape)
-    for a in rs_params:
-        for i in range(1, rs_params[0].pose.shape[1]):
-            # differentially take conditional depending on the ray
-            # 1.10714871779
-            if is_in_ray(a.pose[0][i], b_global.item()):
-                obs[i - 1] = pyro.sample('obs'+str(i), dist.Uniform(b_global-torch.tensor(0.001), b_global+torch.tensor(0.001)))
-            else:
-                obs[i - 1] = pyro.sample('obs'+str(i), dist.Uniform(b_global-torch.tensor(1), b_global+torch.tensor(1)))  # no marginal information gotten
+#     # start observations in the first action todo: loop this over actions in the plan
+#     obs = torch.torch.empty(rs_params[0].pose.shape[1]-1)
+#     print(obs.shape)
+#     for a in rs_params:
+#         for i in range(1, rs_params[0].pose.shape[1]):
+#             # differentially take conditional depending on the ray
+#             # 1.10714871779
+#             if is_in_ray(a.pose[0][i], b_global.item()):
+#                 obs[i - 1] = pyro.sample('obs'+str(i), dist.Uniform(b_global-torch.tensor(0.001), b_global+torch.tensor(0.001)))
+#             else:
+#                 obs[i - 1] = pyro.sample('obs'+str(i), dist.Uniform(b_global-torch.tensor(1), b_global+torch.tensor(1)))  # no marginal information gotten
 
-    return obs
+#     return obs
 
 
 if __name__ == '__main__':

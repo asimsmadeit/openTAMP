@@ -18,6 +18,8 @@ from stable_baselines3.common.logger import configure
 import mediapy as media
 import imageio
 
+import pickle
+
 import matplotlib.pyplot as plt
 
 # import multiprocessing
@@ -82,9 +84,9 @@ def make_env():
 
 
 def main_load(load_string):
-    dists = []
+    stats_dicts = []
 
-    for i in range(20):
+    for i in range(100):
         num_envs = 128
 
         model = RecurrentPPO.load(load_string)
@@ -106,36 +108,45 @@ def main_load(load_string):
         gif_images = []
 
         dummy_env = make_env()
+        dummy_env.reset()
+
         dummy_env.env.position = vec_env.envs[0].position
         dummy_env.env.target = vec_env.envs[0].target
         dummy_env.env.walls = vec_env.envs[0].walls
+        dummy_env.env.curr_angle = vec_env.envs[0].curr_angle
+
+        curr_stats_dict = None
 
         while not should_stop:
             action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts)
             obs, rewards, dones, info = vec_env.step(action)
 
             if dones[0]:
-                dists.append(np.linalg.norm(dummy_env.env.position - dummy_env.env.target))
+                stats_dicts.append(curr_stats_dict)
 
             episode_starts = dones
-            dummy_env.env.position = vec_env.envs[0].position
-            dummy_env.env.target = vec_env.envs[0].target
+            dummy_env.step(action[0])
 
-            gif_images.append(dummy_env.render())        
+            # gif_images.append(dummy_env.render())        
             # media.write_image('tmp_image', imgs[0])
             should_stop = dones[0]
 
+            curr_stats_dict = dummy_env.compute_stats_dict()
+
         print('Finished episode!')
 
-        imageio.mimwrite('tmp/stochastic_gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
+        # imageio.mimwrite('tmp/obstacle_gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
     
-    plt.axis('on')
+    # plt.axis('on')
 
-    plt.hist(dists)
-    plt.xlabel('Distance from Target')
-    plt.ylabel('Frequency')
+    # # plt.hist(dists)
+    # plt.xlabel('Distance from Target')
+    # plt.ylabel('Frequency')
 
-    plt.savefig('tmp/distance_hist.pdf')
+    # plt.savefig('tmp/distance_hist.pdf')
+
+    with open('pickle_samp_baselines_redo.pkl', 'wb') as f:    
+        pickle.dump(stats_dicts, f)
 
 
     
@@ -144,14 +155,14 @@ def main_train(save_str):
     tmp_path = "./tmp/server_logs/"+save_str
     # set up logger
     new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 128
+    num_envs = 2
     num_ts = 1e7
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
 
     # env = tmp_env()
 
-    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096)
+    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096, deterministic=True)
     model.set_logger(new_logger)
     model.learn(num_ts, callback=EvalCallback(DummyVecEnv([make_env for _ in range(num_envs)]), eval_freq=1000, n_eval_episodes=20))
 
@@ -189,5 +200,5 @@ def main_train(save_str):
     #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
 if __name__ == '__main__':
-    main_train('tmp/server_runs/server_saves/ppo_search_singleroomobsspotlight_400hor')
-    # main_load('tmp/server_runs/server_saves/ppo_search_singleroomspotlight_400hor_monitorenv')
+    # main_train('tmp/server_runs/server_saves/ppo_search_singleroomobsspotlight_testrotate')
+    main_load('tmp/server_runs/server_runs/server_saves/ppo_search_singleroomobsspotlight_avoid0.7_50pen_debugobs_skolemrewardprog')

@@ -12,7 +12,7 @@ import opentamp.policy_hooks.utils.policy_solver_utils as utils
 from opentamp.core.util_classes.namo_grip_predicates import ATTRMAP
 # from opentamp.pma.namo_grip_solver import NAMOSolverOSQP as NAMOSolver
 from opentamp.pma.toy_solver import ToySolver
-from opentamp.policy_hooks.gym_agent import GymAgent
+from opentamp.policy_hooks.custom_agents.gym_agent import GymAgent
 import opentamp.new_specs.pointer_domain_bimodal.gym_prob as prob
 from opentamp.policy_hooks.utils.file_utils import LOG_DIR
 from opentamp.policy_hooks.observation_models import *

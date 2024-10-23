@@ -1,7 +1,7 @@
 import numpy as np
 import gym
 
-from opentamp.policy_hooks.agent_env_wrapper import *
+from opentamp.policy_hooks.utils.agent_env_wrapper import *
 from opentamp.policy_hooks.utils.load_agent import *
 
 def run(config, mode='train'):

@@ -20,7 +20,7 @@ from opentamp.policy_hooks.observation_models import *
 from opentamp.envs.floorplan_env import FloorplanEnvWrapper
 
 import torch.nn.functional as F
-from opentamp.policy_hooks.tamp_agent import ACTION_SCALE
+from opentamp.policy_hooks.core_agents.tamp_agent import ACTION_SCALE
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 BASE_DIR = opentamp.__path__._path[0] +  '/policy_hooks/'

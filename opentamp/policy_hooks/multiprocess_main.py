@@ -19,12 +19,12 @@ from multiprocessing import Process, Pool, Queue
 
 import numpy as np
 
-from opentamp.policy_hooks.motion_server import MotionServer
-from opentamp.policy_hooks.policy_opt import TorchPolicyOpt
-from opentamp.policy_hooks.policy_server import PolicyServer
-from opentamp.policy_hooks.rollout_server import RolloutServer
-from opentamp.policy_hooks.task_server import TaskServer
-import opentamp.policy_hooks.hl_retrain as hl_retrain
+from opentamp.policy_hooks.servers.motion_server import MotionServer
+from opentamp.policy_hooks.utils.policy_opt import TorchPolicyOpt
+from opentamp.policy_hooks.servers.policy_server import PolicyServer
+from opentamp.policy_hooks.servers.rollout_server import RolloutServer
+from opentamp.policy_hooks.servers.task_server import TaskServer
+import opentamp.policy_hooks.utils.hl_retrain as hl_retrain
 from opentamp.policy_hooks.utils.load_agent import *
 from opentamp.policy_hooks.utils.load_task_definitions import *
 from opentamp.policy_hooks.utils.policy_solver_utils import *
@@ -74,12 +74,12 @@ class MultiProcessMain(object):
         self.config = config
         if load_at_spawn:
             task_file = config.get('task_map_file', '')
-            self.pol_list = ('control',) if not config['args'].split_nets else tuple(get_tasks(task_file).keys())
+            self.pol_list = ('control',) if not config['args'].split_nets else tuple(self.config['gym_env_type']().get_prim_choices()[TASK_ENUM])
             # config['main'] = self
 
         else:
             task_file = config.get('task_map_file', '')
-            self.pol_list = ('control',) if not config['args'].split_nets else tuple(get_tasks(task_file).keys())
+            self.pol_list = ('control',) if not config['args'].split_nets else tuple(self.config['gym_env_type']().get_prim_choices()[TASK_ENUM])
             new_config, config_mod = load_config(config['args'])
             new_config.update(config)
             setup_dirs(self.config, self.config['args'])
@@ -97,8 +97,8 @@ class MultiProcessMain(object):
         if 'id' not in self.config: self.config['id'] = -1
         self.config['start_t'] = time.time()
 
-        prob = config['prob']
-        self.task_list = tuple(sorted(list(get_tasks(self.config['task_map_file']).keys())))
+        # prob = config['prob']
+        self.task_list = tuple(sorted(list(self.config['gym_env_type']().get_prim_choices()[TASK_ENUM])))
         self.config['task_list'] = self.task_list
         self.weight_dir = self.config['weight_dir']
 
@@ -119,7 +119,7 @@ class MultiProcessMain(object):
         self.task_types = []
         self.discrete_opts = []
         self.continuous_opts = []
-        opts = self.agent.prob.get_prim_choices(self.agent.task_list)
+        opts = self.agent.get_prim_choices(self.agent.task_list)
         for key, val in opts.items():
             if hasattr(val, '__len__'):
                 self.task_types.append('discrete')
@@ -384,8 +384,7 @@ class MultiProcessMain(object):
         hyperparams = copy.copy(hyperparams)
         hyperparams['run_hl_test'] = True
         hyperparams['id'] = 'test'
-        hyperparams['view'] = hyperparams['view_policy']
-        hyperparams['load_render'] = hyperparams['load_render'] or hyperparams['view_policy']
+        # hyperparams['load_render'] = hyperparams['load_render'] or hyperparams['view_policy']
         hyperparams['check_precond'] = False
         if hyperparams['debug'] and not hyperparams['plan_only']:
             self.create_server_debug(RolloutServer, copy.copy(hyperparams))
@@ -402,7 +401,7 @@ class MultiProcessMain(object):
         for n in range(hyperparams['num_test']):
             hyperparams['id'] = 'server_test_{}'.format(n)
             hyperparams['view'] = False 
-            hyperparams['load_render'] = hyperparams['load_render'] or hyperparams['view_policy']
+            # hyperparams['load_render'] = hyperparams['load_render'] or hyperparams['view_policy']
             hyperparams['check_precond'] = False
             if hyperparams['debug'] and not hyperparams['plan_only']:
                 self.create_server_debug(RolloutServer, copy.copy(hyperparams))

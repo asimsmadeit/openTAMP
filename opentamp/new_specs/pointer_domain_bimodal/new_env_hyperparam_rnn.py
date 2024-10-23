@@ -21,7 +21,7 @@ from opentamp.envs.blank_gym_env_bimodal import BlankEnvWrapperBimodal
 
 import torch.nn.functional as F
 import time
-from opentamp.policy_hooks.tamp_agent import ACTION_SCALE
+from opentamp.policy_hooks.core_agents.tamp_agent import ACTION_SCALE
 from opentamp.policy_hooks.utils.policy_solver_utils import *
 
 
