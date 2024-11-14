@@ -72,14 +72,15 @@ class MultiProcessMain(object):
         self.monitor = True
         self.cpu_use = []
         self.config = config
+        tmp_config,_ = load_config(config['args'])
         if load_at_spawn:
             task_file = config.get('task_map_file', '')
-            self.pol_list = ('control',) if not config['args'].split_nets else tuple(self.config['gym_env_type']().get_prim_choices()[TASK_ENUM])
-            # config['main'] = self
+            # breakpoint()
+            self.pol_list = ('control',) if not config['args'].split_nets else tuple(tmp_config['gym_env_type']().get_prim_choices()[TASK_ENUM])
 
         else:
             task_file = config.get('task_map_file', '')
-            self.pol_list = ('control',) if not config['args'].split_nets else tuple(self.config['gym_env_type']().get_prim_choices()[TASK_ENUM])
+            self.pol_list = ('control',) if not config['args'].split_nets else tuple(tmp_config['gym_env_type']().get_prim_choices()[TASK_ENUM])
             new_config, config_mod = load_config(config['args'])
             new_config.update(config)
             setup_dirs(self.config, self.config['args'])
@@ -633,7 +634,7 @@ class MultiProcessMain(object):
         # server.hl_test_log = 'tf_saved/' + hyperparams['weight_dir'] + '_testruns/hl_test_rerun_log.npy'
         ind = 0
 
-        no = hyperparams['num_objs']
+        # no = hyperparams['num_objs']
         n_vids = 20
 
         print('CHECKING WEIGHT DIR')

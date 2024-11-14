@@ -474,8 +474,8 @@ class Server(object):
                 print("NAN IN OBS PRIM:", obs, sample.task, 'SAMPLE')
             obs_data = np.concatenate((obs_data, obs))
             prc = np.concatenate([self.agent.get_mask(sample, enum) for enum in self.discrete_opts], axis=-1)
-            if not self.config['hl_mask']:
-                prc[:] = 1.
+            # if not self.config['hl_mask']:
+            #     prc[:] = 1.
             # prc = np.ones((sample.T,dP))
             tgt_prc = np.concatenate((tgt_prc, prc))
 
@@ -678,7 +678,7 @@ class Server(object):
                     ims = []
                     for ind, cam_id in enumerate(cam_ids):
                         if annotate and ind == 0:
-                            ims.append(self.agent.get_annotated_image(step, t, cam_id=cam_id))
+                            ims.append(self.agent.get_annotated_image(step, t, rollout, cam_id=cam_id))
                         else:
                             ims.append(self.agent.get_image(step.get_X(t=t), cam_id=cam_id))
                     #breakpoint()
