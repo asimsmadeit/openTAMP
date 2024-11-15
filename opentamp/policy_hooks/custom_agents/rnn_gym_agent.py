@@ -20,19 +20,19 @@ class RnnGymAgent(GymAgent):
         self.past_task = -1.0
         self.horizon = 20
         self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * self.gym_env.observation_space.shape[0] * self.horizon)
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0] + 2) * self.horizon)
 
     def reset_to_state(self, x):
         self.curr_obs = self.gym_env.reset_to_state(x)
         self.curr_state = self.gym_env.curr_state
         self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * self.gym_env.observation_space.shape[0] * self.horizon)
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0] + 2) * self.horizon)
 
     def reset(self, m):
         self.curr_obs = self.gym_env.reset()
         self.curr_state = self.gym_env.curr_state
         self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * self.gym_env.observation_space.shape[0] * self.horizon)
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0] + 2) * self.horizon)
 
     ## subclass as needed for different kinds of sample populations (e.g. RNN stuff)
     def fill_sample(self, cond, sample, mp_state, t, task, fill_obs=False, targets=None):
