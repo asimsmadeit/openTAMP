@@ -11,7 +11,7 @@ import random
 NUM_OBSTACLES = 1
 
 class RnnGymFloorplanAgent(RnnGymAgent):
-    def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0):
+    def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0, eval_spawn=False):
         # TODO: randomization logic for initial stuff...
         init_loc = np.random.rand(2, 1) * np.array([5., 5.]).reshape(2, 1) ## random init location in the grid
         
