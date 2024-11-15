@@ -85,9 +85,9 @@ class GymAgent(TAMPAgent):
         im = self.gym_env.render()
         return im
     
-    def get_annotated_image(self, s, t, cam_id=None):
+    def get_annotated_image(self, s, t, path, cam_id=None):
         base_im = self.get_image(s.get_X()[t,:], depth=False, cam_id=cam_id)
-        im = self.gym_env.postproc_im(base_im, s, t, cam_id)
+        im = self.gym_env.postproc_im(base_im, s, t, path, cam_id)
         return im
 
     def store_hist_info(self, hist_info):

@@ -247,6 +247,7 @@ class MotionServer(Server):
 
             plan.state_inds = self.agent.state_inds
 
+        ## calls out to the backtracking solver to refine the task plan
         refine_success = self.agent.ll_solver._backtrack_solve(plan,
                                                       anum=plan.start,
                                                       n_resamples=5,
@@ -362,7 +363,7 @@ class MotionServer(Server):
                     tasks = self.config['get_task_nums'](plan, self.agent)
                     st = plan.actions[0].active_timesteps[0]
                     for task_idx, task in enumerate(tasks):
-                        hist_info=self.config['build_hist_info'](path)
+                        hist_info=self.config['build_hist_info'](path, node.conditioned_targ)
                         aux_info=self.config['build_aux_info'](plan, node.conditioned_targ, task_idx)
                         new_path, x0 = self.agent.run_action(plan, 
                             min(task_idx, len(plan.actions)-1), ## by default, repeat the last action
@@ -388,7 +389,7 @@ class MotionServer(Server):
             tasks = self.config['get_task_nums'](plan, self.agent)
             st = plan.actions[0].active_timesteps[0]
             for task_idx, task in enumerate(tasks):
-                hist_info=self.config['build_hist_info'](path)
+                hist_info=self.config['build_hist_info'](path, node.conditioned_targ)
                 aux_info=self.config['build_aux_info'](plan, node.conditioned_targ, task_idx)
                 new_path, x0 = self.agent.run_action(plan, 
                     min(task_idx, len(plan.actions)-1), ## by default, repeat the last action
@@ -494,7 +495,7 @@ class MotionServer(Server):
 
         n_problem = node.get_problem(fail_step, fail_pred, fail_negated)
         removed_pred = None
-        ## TODO migrate out -- skolem facts for problems
+        ## TODO make domain independent -- skolem logic for facts (instead of just values)
         swap_room = False
         for pred in [p for p in n_problem.init_state.preds]:
             if pred.get_type() == 'TargetInRoom':
@@ -532,6 +533,7 @@ class MotionServer(Server):
                     if a.active_timesteps[0] <= fail_step and fail_step < a.active_timesteps[1]:
                         if replan_fail_step > -1:
                             for tmp_a_idx in range(node.replan_start, anum):
+                                ## TODO make domain independent -- 
                                 node.conditioned_targ[tmp_a_idx] = plan.params['targ'].value[:,0].copy()
                         
                         for param in plan.belief_params:
