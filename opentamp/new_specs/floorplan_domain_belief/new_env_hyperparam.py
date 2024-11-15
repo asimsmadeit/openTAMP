@@ -191,7 +191,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_TASK_ENUM: 1,
                 utils.PAST_TASK_ARR_ENUM: 20,
                 utils.PAST_MJCOBS_ARR_ENUM: 20 * FloorplanEnvWrapper().observation_space.shape[0],
-                utils.PAST_RECUR_ENUM: 20 + 20 * FloorplanEnvWrapper().observation_space.shape[0],
+                utils.PAST_RECUR_ENUM: 20 + 20 * (FloorplanEnvWrapper().observation_space.shape[0] + 2),
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
                 utils.IM_ENUM: 256 * 256 * 3,
