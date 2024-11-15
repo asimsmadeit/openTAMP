@@ -62,15 +62,15 @@ def get_task_nums(plan, agent):
         i+=1
     return active_anums
 
-
-def build_hist_info(path):
+def build_hist_info(path, conditioned_targ):
     if len(path) > 19:
         path = path[:19]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
+    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM+conditioned_targ[0].shape[0])] + [list(np.concatenate((s.get(MJC_SENSOR_ENUM)[-1,:], conditioned_targ[min(i, len(conditioned_targ)-1)]))) for i, s in enumerate(path)])
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
+
 
     return [len(path), 
         np.array([0.]), 
@@ -86,90 +86,8 @@ def build_aux_info(plan, conditioned_targ, a_num_idx):
         targ_pred = conditioned_targ[a_num_idx]
     else:
         targ_pred = plan.params['targ'].value[:,0]
+    print(targ_pred)
     return targ_pred
-
-## take path object use it for each 
-# def sample_fill_method(path, plan, agent, x0, conditioned_targ):
-#     if len(path) > 19:
-#         path = path[:19]
-
-#     # Remove observation actions for easier imitation          
-#     active_anums = []
-#     for a_num in range(len(plan.actions)):
-#         active_anums.append(a_num)
-
-#     ## populate the sample with the entire plan
-#     # a_num = 0
-#     # plan.params['rob'].actions
-
-#     for i in range(20):
-#         ## computing featured used in the plan
-#         if i > len(plan.actions)-1:
-#             break ## NEED TO REPLAY LAST ACTION! CUZ NOT DOING THE STOP THING ANYMORE!
-#         a_num_idx = min(i, len(plan.actions)-1)
-#         if a_num_idx > 0:
-#             # prior_st = plan.actions[active_anums[a_num_idx-1]].active_timesteps[0]
-#             # past_targ = plan.params['target1'].pose[:, prior_st]
-#             past_targ = np.array([3.0, 3.0])
-#             past_ang = np.arctan(np.array([past_targ[1]])/np.array([past_targ[0]])) \
-#                 if not np.any(np.isnan(np.arctan(np.array([past_targ[1]])/np.array([past_targ[0]])))) \
-#                     else np.pi/2
-#             past_ang *= ACTION_SCALE
-#         else:
-#             past_targ = np.array([0., 0.])
-#             past_ang = np.array([0.])
-
-#         if a_num_idx <= len(conditioned_targ)-1:
-#             targ_pred = conditioned_targ[a_num_idx]
-#         else:
-#             targ_pred = plan.params['targ'].value[:,0]
-        
-#         mjc_obs_array = []
-#         mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
-#         mjc_obs_array = torch.flatten(mjc_obs_array.T)
-#         mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
-
-#         print('Targ pred: ', targ_pred)
-
-#         ## run the action
-#         new_path, x0 = agent.run_action(plan, 
-#                     active_anums[a_num_idx], 
-#                     x0,
-#                     [np.array([0.0, 0.0,])], 
-#                     tasks[active_anums[a_num_idx]], 
-#                     st,
-#                     reset=True,
-#                     save=True, 
-#                     record=True,
-#                     hist_info=[len(path), 
-#                                 past_ang, 
-#                                 sum([1 if (s.task)[0] == 1 else 0 for s in path]),
-#                                 sum([1 if (s.task)[0] == 0 else 0 for s in path]),
-#                                 (path[-1].task)[0] if len(path) > 0 else -1.0,
-#                                 [0.] + [s.task[0] for s in path],
-#                                 mjc_obs_array],
-#                     aux_info=targ_pred)
-        
-#         path.extend(new_path)
-
-## take path object, record historical info for stuff
-# def rollout_fill_method(path, agent):
-#     if len(path) > 19:
-#         path = path[:19]
-
-#     mjc_obs_array = []
-#     mjc_obs_array = torch.tensor([[0.]*OBS_DIM] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for s in path])
-#     mjc_obs_array = torch.flatten(mjc_obs_array.T)
-#     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
-    
-#     agent.store_hist_info([len(path), 
-#                             np.array([0.]), 
-#                             sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
-#                             sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
-#                             (path[-1].task)[0],
-#                             [0.] + [s.task[0] for s in path],
-#                             mjc_obs_array]) if path \
-#     else agent.store_hist_info([len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array])
 
 ## populate the planning with custom skolem values
 def skolem_populate_fcn(plan, repln=False):
@@ -181,8 +99,8 @@ def skolem_populate_fcn(plan, repln=False):
 def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
     config = {
-        'robot_name': 'pr2',  ## used to identify parameter
-        'attr_map': ATTRMAP, ## used to get object dims??? why is this necessary?
+        'robot_name': 'pr2', ## used to identify parameter in problem descr (changed to rob -- is deprecated?)
+        'attr_map': ATTRMAP, ## used to get object dims??? why is this necessary? deprecated?
         'agent_type': RnnGymFloorplanAgent,
         'gym_env_type': FloorplanEnvWrapper,
         'mp_solver_type': ToySolver, #? todo document 

@@ -62,7 +62,7 @@ class RnnGymAgent(GymAgent):
         self.past_val = hist_info[3]
         self.past_task = hist_info[4]
         self.past_task_arr[:self.num_tasks+1] = hist_info[5][:self.num_tasks+1]
-        obs_dim = self.gym_env.observation_space.shape[0]
+        obs_dim = self.gym_env.observation_space.shape[0] + 2 ## add conditioned targ dim
         # try:
         self.past_obs_arr[:(self.num_tasks+1)*obs_dim] = hist_info[6][:(self.num_tasks+1)*obs_dim]
         # except:

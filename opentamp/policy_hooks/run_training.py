@@ -122,16 +122,16 @@ def main():
         old_args = args
         with open(LOG_DIR+load_args+'/args.pkl', 'rb') as f:
             args = pickle.load(f)
-        args.soft_eval = old_args.soft_eval
+        # args.soft_eval = old_args.soft_eval
         args.test = old_args.test
         args.deploy = old_args.deploy
-        args.use_switch = old_args.use_switch
+        # args.use_switch = old_args.use_switch
         args.ll_policy = load_args
         args.hl_policy = load_args
         args.load_render = old_args.load_render
-        args.eta = old_args.eta
+        # args.eta = old_args.eta
         args.descr = old_args.descr
-        args.easy = old_args.easy
+        # args.easy = old_args.easy
         var_args = vars(args)
         old_vars = vars(old_args)
         for key in old_vars:
@@ -238,8 +238,7 @@ def argsparser():
     parser.add_argument('-absolute', '--absolute_policy', action='store_true', default=False)
     parser.add_argument('-trig', '--trig_policy', action='store_true', default=False)
     parser.add_argument('-rot', '--rot_policy', action='store_true', default=False)
-
-
+    parser.add_argument('-eval_spawn', '--eval_spawn', action='store_true', default=False)
 
     # Previous policy directories
     parser.add_argument('-llpol', '--ll_policy', type=str, default='')

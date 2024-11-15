@@ -10,6 +10,7 @@ import cv2
 import matplotlib.pyplot as plt
 import torch
 from shapely.geometry import LineString
+import pygame
 
 from matplotlib.patches import Wedge
 
@@ -48,6 +49,7 @@ class FloorplanEnv(gym.Env):
         self.t = 0
         self.skolem_seq = []
         self.skolem_idx = None
+        pygame.init()
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -231,64 +233,73 @@ class FloorplanEnv(gym.Env):
 
         return self.compute_observation(), {}
     
+    def get_pixel_position(self, pos):
+        return (int(pos[0] * (256.-24.)/5 + 12.), int(pos[1] * (256.-24.)/5 + 12.))
+    
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-
-        # plot sin wave
-        plt.axis('off')
-        fig = plt.figure()
-        ax = fig.add_subplot(111)
-
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-        ax.axis('off')
         
-        ##  draw all walls, locations, and obstacles
-        for wall in self.walls:
-            ax.plot(np.array([wall[0][0], wall[1][0]]), np.array([wall[0][1], wall[1][1]]), 'k')
+        width, height = 256, 256
+        screen = pygame.Surface((256, 256))
 
-        for loc in self.locations:
-            ax.scatter([loc[0]], [loc[1]], color='g')
-        
-        # for obs in self.obstacles:
-        ax.scatter([self.obstacle[0]], [self.obstacle[1]], color='r')
-        ax.add_patch(plt.Circle((self.obstacle[0], self.obstacle[1]), 0.3,  color='r',  alpha=0.3))
-        
-        ## indicate current location
-        ax.scatter([self.position[0]], [self.position[1]], color='b') 
-        ax.scatter([self.target[0]], [self.target[1]], color='g') 
+        # Set up colors
+        black = (0, 0, 0)
+        white = (255, 255, 255)
+        red = (255, 0, 0)
+        green = (0, 255, 0)
+        blue = (0, 0, 255)
+        yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
 
-        patches = []
+        # Fill background
+        # Draw circles
+        # for i in range(1):
+        screen.fill(white)
+        circle_radius = 5
+        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle))
+        pixel_target = tuple(self.get_pixel_position(self.target))
+        pixel_position = tuple(self.get_pixel_position(self.position))
+        circle_positions = {
+            "red": pixel_obstacle,
+            "green": pixel_target,
+            "blue": pixel_position
+        }
+        pygame.draw.line(screen, black, (12, 12), (12, 244), 2)
+        pygame.draw.line(screen, black, (12, 12), (244, 12), 2)
+        pygame.draw.line(screen, black, (244, 12), (244, 244), 2)
+        pygame.draw.line(screen, black, (12, 244), (244, 244), 2)
 
-        ang1 = (self.curr_angle * 360 / (2 * np.pi) - 45.) % 360.
-        ang2 = (self.curr_angle * 360 / (2 * np.pi) + 45.) % 360.
+        pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
+        pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
 
-        we = Wedge(self.position,2.,ang1,ang2,color='y', alpha=0.3)
-        
-        ax.add_patch(we)
+        # Draw a translucent, rounded yellow cone from the blue circle
+        ang1 = -self.curr_angle  - np.pi/4
+        ang2 = -self.curr_angle  + np.pi/4
 
-        # ax.set(xlim=[2740, 2800], ylim=[5339740, 5339780])
+        cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
+        arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
+        arc_radius = 2 * (232/5)  # Radius of the arc for the cone effect
+        # start_angle = -np.pi / 4  # 30 degrees in radians
+        # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
+        # Draw the arc
+        pygame.draw.arc(cone_surface, yellow_translucent, 
+                        (arc_center[0] - arc_radius, arc_center[1] - arc_radius, arc_radius * 2, arc_radius * 2),
+                        ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
-        # define a function which returns an image as numpy array from figure
-        def get_img_from_fig(fig, dpi=300):
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=dpi)
-            buf.seek(0)
-            img_arr = np.frombuffer(buf.getvalue(), dtype=np.uint8)
-            buf.close()
-            img = cv2.imdecode(img_arr, 1)
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            img = cv2.resize(img, (256, 256))  ## make image 64x64
-            return img
+        # Blit the arc onto the main screen
+        screen.blit(cone_surface, (0, 0))
 
-        # you can get a high-resolution image as numpy array!!
-        plot_img_np = get_img_from_fig(fig)
-        fig.clf() # ensure no carry-over for plt
-        plt.close()
+        # Update the display
+        # pygame.display.flip()
 
-        return plot_img_np
+        # Capture the screen as a 3D NumPy array
+        image_data = pygame.surfarray.array3d(screen)  # Shape will be (width, height, 3)
 
+        # Transpose to (height, width, 3) to match typical image data format
+        image_data = np.transpose(image_data, (1, 0, 2))
+
+        return image_data
 
     def wall_collides_after_action(self, incr):
         return False
@@ -377,7 +388,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
         return np.concatenate([arr[:2], np.array([0.0])])
 
-    def postproc_im(self, base_im, s, t, cam_id):
+    def postproc_im(self, base_im, s, t, path, cam_id):
         return base_im
 
     def sample_belief_true(self):
