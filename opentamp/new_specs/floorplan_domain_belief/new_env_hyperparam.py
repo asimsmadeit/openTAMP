@@ -67,7 +67,7 @@ def build_hist_info(path):
         path = path[:19]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(np.concatenate((s.get(MJC_SENSOR_ENUM)[-1,:]))) for i, s in enumerate(path)])
+    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for i, s in enumerate(path)])
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
 
