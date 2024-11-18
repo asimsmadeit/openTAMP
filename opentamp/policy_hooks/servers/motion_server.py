@@ -363,7 +363,7 @@ class MotionServer(Server):
                     tasks = self.config['get_task_nums'](plan, self.agent)
                     st = plan.actions[0].active_timesteps[0]
                     for task_idx, task in enumerate(tasks):
-                        hist_info=self.config['build_hist_info'](path, node.conditioned_targ)
+                        hist_info=self.config['build_hist_info'](path)
                         aux_info=self.config['build_aux_info'](plan, node.conditioned_targ, task_idx)
                         new_path, x0 = self.agent.run_action(plan, 
                             min(task_idx, len(plan.actions)-1), ## by default, repeat the last action
@@ -389,7 +389,7 @@ class MotionServer(Server):
             tasks = self.config['get_task_nums'](plan, self.agent)
             st = plan.actions[0].active_timesteps[0]
             for task_idx, task in enumerate(tasks):
-                hist_info=self.config['build_hist_info'](path, node.conditioned_targ)
+                hist_info=self.config['build_hist_info'](path)
                 aux_info=self.config['build_aux_info'](plan, node.conditioned_targ, task_idx)
                 new_path, x0 = self.agent.run_action(plan, 
                     min(task_idx, len(plan.actions)-1), ## by default, repeat the last action
