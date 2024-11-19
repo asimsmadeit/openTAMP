@@ -67,7 +67,8 @@ def build_hist_info(path):
         path = path[:19]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(s.get(MJC_SENSOR_ENUM)[-1,:]) for i, s in enumerate(path)])
+    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:], s.get_cont_out()[-1,:]]))  for i, s in enumerate(path)])
+    breakpoint()
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
 
@@ -86,7 +87,6 @@ def build_aux_info(plan, conditioned_targ, a_num_idx):
         targ_pred = conditioned_targ[a_num_idx]
     else:
         targ_pred = plan.params['targ'].value[:,0]
-    print(targ_pred)
     return targ_pred
 
 ## populate the planning with custom skolem values
@@ -191,7 +191,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_TASK_ENUM: 1,
                 utils.PAST_TASK_ARR_ENUM: 20,
                 utils.PAST_MJCOBS_ARR_ENUM: 20 * FloorplanEnvWrapper().observation_space.shape[0],
-                utils.PAST_RECUR_ENUM: 20 + 20 * (FloorplanEnvWrapper().observation_space.shape[0]),
+                utils.PAST_RECUR_ENUM: 20 + 20 * (FloorplanEnvWrapper().observation_space.shape[0] + 2),
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
                 utils.IM_ENUM: 256 * 256 * 3,
