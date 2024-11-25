@@ -438,6 +438,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
                     self.target = param.value.reshape(-1)
                 else:
                     self.locations.append(param.value.reshape(-1))
+            elif param._type == 'Target':
+                self.target = param.value.reshape(-1)
             elif param._type == 'Obstacle':
                 self.obstacles.append(param.value.reshape(-1))
             elif param._type == 'Robot':
