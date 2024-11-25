@@ -425,7 +425,7 @@ class MultiProcessMain(object):
 
     def kill_processes(self):
         for p in self.processes:
-            p.terminate()
+            p.kill()
 
     def check_processes(self):
         states = []
