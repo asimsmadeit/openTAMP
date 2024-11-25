@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 4
+OBS_DIM = 7
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square

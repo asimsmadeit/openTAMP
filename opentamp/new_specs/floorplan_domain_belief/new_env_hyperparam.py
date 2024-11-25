@@ -45,7 +45,7 @@ N_OPTIMIZERS = 0
 N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
-OBS_DIM = 4
+OBS_DIM = 7
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
