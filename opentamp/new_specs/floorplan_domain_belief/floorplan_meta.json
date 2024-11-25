@@ -1,5 +1,5 @@
 {
-    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage"],
+    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage", "Origin"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d"],
         "opentamp.core.util_classes.beliefs": ["UniformPrior"]
@@ -31,6 +31,9 @@
         "Vantage": {
             "value": "Vector2d"
         },
+        "Origin": {
+            "value": "Vector2d"
+        },
         "Target": {
             "value": "Vector2d"
         },
@@ -49,6 +52,7 @@
         "LocationInRoom": ["Location", "Room"],
         "TargetInRoom": ["Target", "Room"],
         "RobotAtLocation": ["Robot", "Location"],
+        "RobotAtOrigin": ["Robot", "Origin"],
         "RobotLookingDistance": ["Robot", "Target"],
         "RobotAtTarget": ["Robot", "Target"],
         "RobotNearTarget": ["Robot", "Target"],

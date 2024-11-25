@@ -110,13 +110,13 @@
     "zzzzz": {
         "params": [
             ["?robot", "Robot"],
-            ["?targ1", "Target"]
+            ["?origin1", "Origin"]
         ],
         "horizon": 20,
         "pre": [
             {
-                "type": "RobotAtTarget",
-                "args": ["?robot", "?targ1"],
+                "type": "RobotAtOrigin",
+                "args": ["?robot", "?origin1"],
                 "active_timesteps": [19, 19]
             }
         ],
@@ -157,6 +157,54 @@
             {
                 "type": "RobotAtTarget",
                 "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "approach_origin": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?origin1", "Origin"],
+            ["?room1", "Room"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtOrigin",
+                "args": ["?robot", "?origin1"],
                 "active_timesteps": [19, 19]
             },
             {

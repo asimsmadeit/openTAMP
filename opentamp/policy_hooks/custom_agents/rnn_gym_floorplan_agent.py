@@ -114,6 +114,12 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             }
         )
 
+        new_obj_arr.append({
+            'name': 'origin',
+            'value': locations[0][0],
+            'type': 'Origin'
+        })
+
         # init_facts.append('(LocationInRoom targ r'+str(target[1])+' )')
 
 
