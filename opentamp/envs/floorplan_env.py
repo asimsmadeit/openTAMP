@@ -346,7 +346,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_prim_choices(self, task_list=None):
         out = OrderedDict({})
-        out[utils.TASK_ENUM] = sorted(['move_near_loc_and_observe', 'view_vantage', 'zzzzz', 'approach_vantage', 'approach_targ', 'move_through_door'])
+        out[utils.TASK_ENUM] = sorted(['move_near_loc_and_observe', 'view_vantage', 'zzzzz', 'approach_vantage', 'approach_targ', 'move_through_door', 'approach_origin'])
         out[utils.DEST_PRED] = 2
         return out
 
