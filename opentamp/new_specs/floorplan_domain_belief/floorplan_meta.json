@@ -32,12 +32,10 @@
             "value": "Vector2d"
         },
         "Target": {
-            "value": "Vector2d",
-            "belief": "UniformPrior"
+            "value": "Vector2d"
         },
         "Obstacle": {
-            "value": "Vector2d",
-            "belief": "UniformPrior"
+            "value": "Vector2d"
         },
         "DomainSettings": {
             "value": "Vector2d",

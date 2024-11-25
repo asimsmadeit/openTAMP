@@ -48,7 +48,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
         locations = [(init_loc.reshape(-1,), 0)]
-        target = ([4.,4.],0)
+        target = (np.random.rand(2,)*5., 0)
         connections = []
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
 
@@ -92,7 +92,6 @@ class RnnGymFloorplanAgent(RnnGymAgent):
                 {
                     'name': 'o'+str(obs_idx),
                     'value': obs,
-                    'belief': [1000,0,0,5.0,5.0],
                     'type': 'Obstacle'
                 }
             )
@@ -111,8 +110,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             {
                 'name': 'targ',
                 'value': target[0],
-                'type': 'Target',
-                'belief': [1000,0,0,5.0,5.0]
+                'type': 'Target'
             }
         )
 
@@ -184,12 +182,12 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         self.curr_obs = self.gym_env.compute_observation()
         self.curr_state = self.gym_env.curr_state
 
-        # rejection sample points nearby to init
-        for i in range(problem.init_state.params['targ'].belief.samples.shape[0]):
-            while np.linalg.norm(problem.init_state.params['targ'].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
-                problem.init_state.params['targ'].belief.samples[i,:,0] = torch.rand((2,)) * 5.
+        # # rejection sample points nearby to init
+        # for i in range(problem.init_state.params['targ'].belief.samples.shape[0]):
+        #     while np.linalg.norm(problem.init_state.params['targ'].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
+        #         problem.init_state.params['targ'].belief.samples[i,:,0] = torch.rand((2,)) * 5.
         
-        for idx in range(NUM_OBSTACLES):
-            for i in range(problem.init_state.params['o'+str(idx)].belief.samples.shape[0]):
-                while np.linalg.norm(problem.init_state.params['o'+str(idx)].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
-                    problem.init_state.params['o'+str(idx)].belief.samples[i,:,0] = torch.rand((2,)) * 5.
+        # for idx in range(NUM_OBSTACLES):
+        #     for i in range(problem.init_state.params['o'+str(idx)].belief.samples.shape[0]):
+        #         while np.linalg.norm(problem.init_state.params['o'+str(idx)].belief.samples[i,:,0] - problem.init_state.params['rob'].pose[:,0]) < 1.0:
+        #             problem.init_state.params['o'+str(idx)].belief.samples[i,:,0] = torch.rand((2,)) * 5.

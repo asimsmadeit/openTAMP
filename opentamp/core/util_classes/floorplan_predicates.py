@@ -18,7 +18,7 @@ import time
 import traceback
 import torch
 
-dmove = 0.15
+dmove = 0.5
 
 class DoorConnectsLocs(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):

@@ -45,7 +45,7 @@ N_OPTIMIZERS = 0
 N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
-OBS_DIM = 7
+OBS_DIM = 4
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
@@ -68,7 +68,6 @@ def build_hist_info(path):
 
     mjc_obs_array = []
     mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:], s.get_cont_out()[-1,:]]))  for i, s in enumerate(path)])
-    breakpoint()
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
 
@@ -79,8 +78,9 @@ def build_hist_info(path):
         sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
         (path[-1].task)[0],
         [0.] + [s.task[0] for s in path],
-        mjc_obs_array] if path \
-    else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array]
+        mjc_obs_array,
+        path[-1].get_cont_out()[-1:]] if path \
+    else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1.])]
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
     if a_num_idx <= len(conditioned_targ)-1:

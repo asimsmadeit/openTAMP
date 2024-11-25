@@ -495,28 +495,29 @@ class MotionServer(Server):
 
         n_problem = node.get_problem(fail_step, fail_pred, fail_negated)
         removed_pred = None
-        ## TODO make domain independent -- skolem logic for facts (instead of just values)
+        ## TODO make domain independent -- skolem logic for facts (instead of just values), make it so that initial logic is actually evaluated on the *current* state of the problem
+        ## Q: why was this not the case before?
         swap_room = False
-        for pred in [p for p in n_problem.init_state.preds]:
-            if pred.get_type() == 'TargetInRoom':
-                par = pred.params[1]
-                arr_in_low = np.min(par.low_bound.reshape(1, 2) <= plan.params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
-                arr_in_high = np.min(plan.params['targ'].belief.samples[:,:,-1].numpy() <= par.high_bound.reshape(1, 2), axis=1)
-                in_room_arr = np.minimum(arr_in_low, arr_in_high)
-                if in_room_arr.mean() < 0.05:  
-                    n_problem.init_state.preds.discard(pred)
-                    removed_pred = pred
-                    swap_room = True
-        if swap_room:
-            for par in plan.params.values():
-                if par.get_type() == 'Room':
-                    arr_in_low = np.min(par.low_bound.reshape(1, 2) <= plan.params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
-                    arr_in_high = np.min(plan.params['targ'].belief.samples[:,:,-1].numpy() <= par.high_bound.reshape(1, 2), axis=1)
-                    in_room_arr = np.minimum(arr_in_low, arr_in_high)
-                    if in_room_arr.mean() >= 0.05:
-                        removed_pred.params[1] = par
-                        n_problem.init_state.preds.add(removed_pred)
-                        break
+        # for pred in [p for p in n_problem.init_state.preds]:
+        #     if pred.get_type() == 'TargetInRoom':
+        #         par = pred.params[1]
+        #         arr_in_low = np.min(par.low_bound.reshape(1, 2) <= plan.params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
+        #         arr_in_high = np.min(plan.params['targ'].belief.samples[:,:,-1].numpy() <= par.high_bound.reshape(1, 2), axis=1)
+        #         in_room_arr = np.minimum(arr_in_low, arr_in_high)
+        #         if in_room_arr.mean() < 0.05:  
+        #             n_problem.init_state.preds.discard(pred)
+        #             removed_pred = pred
+        #             swap_room = True
+        # if swap_room:
+        #     for par in plan.params.values():
+        #         if par.get_type() == 'Room':
+        #             arr_in_low = np.min(par.low_bound.reshape(1, 2) <= plan.params['targ'].belief.samples[:,:,-1].numpy(), axis=1)
+        #             arr_in_high = np.min(plan.params['targ'].belief.samples[:,:,-1].numpy() <= par.high_bound.reshape(1, 2), axis=1)
+        #             in_room_arr = np.minimum(arr_in_low, arr_in_high)
+        #             if in_room_arr.mean() >= 0.05:
+        #                 removed_pred.params[1] = par
+        #                 n_problem.init_state.preds.add(removed_pred)
+        #                 break
         abs_prob = self.agent.hl_solver.translate_problem(n_problem, goal=node.concr_prob.goal)
         prefix = node.curr_plan.prefix(fail_step)
 

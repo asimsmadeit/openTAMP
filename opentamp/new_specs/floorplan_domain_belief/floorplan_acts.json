@@ -151,16 +151,11 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 0]
-            },
-            {
-                "type": "FacedLoc",
-                "args": ["?robot"],
-                "active_timesteps": [19, 19]
             }
         ],
         "eff": [
             {
-                "type": "RobotNearTarget",
+                "type": "RobotAtTarget",
                 "args": ["?robot", "?targ1"],
                 "active_timesteps": [19, 19]
             },
@@ -168,11 +163,6 @@
                 "type": "IsMP",
                 "args": ["?robot"],
                 "active_timesteps": [0, 18]
-            },
-            {
-                "type": "MovedToLoc",
-                "args": ["?robot"],
-                "active_timesteps": [19, 19]
             },
             {
                 "type": "StationaryPoint",
@@ -183,14 +173,6 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 19]
-            },
-            {
-                "forall": ["?w", "Obstacle"],
-                "pred": {
-                    "type": "BAvoidObs",
-                    "args": ["?robot", "?w"],
-                    "active_timesteps": [0, 19]
-                }
             }
         ]
     },
