@@ -35,7 +35,7 @@
         ],
         "eff": [
             {
-                "type": "GripperAtLocation",
+                "type": "RobotAtLocation",
                 "args": ["?robot", "?loc1"],
                 "active_timesteps": [39, 39]
             },
@@ -43,6 +43,37 @@
                 "type": "IsMP",
                 "args": ["?robot"],
                 "active_timesteps": [0, 38]
+            },
+            {
+                "type": "JointsInRange",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            }
+        ]
+    },
+    "move_to_grasp": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?loc1", "Loc"]
+        ],
+        "horizon": 40,
+        "pre": [
+            {
+                "type": "GripperNearLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "GripperAtLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
             },
             {
                 "type": "JointsInRange",

@@ -9,7 +9,7 @@ import json
 import random 
 
 class RnnGymMJSpotDomainAgent(RnnGymAgent):
-    def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0):
+    def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0, eval_spawn=False):
         new_obj_arr = []
         
         new_obj_arr.append({
@@ -35,7 +35,7 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
         targ_nav = np.dot(np.random.rand(2,), np.array([0.3, 0.4])) + np.array([.8, -0.2])
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
-        return [], '(GripperAtLocation rob loc ) (GripperClosed rob )', new_obj_arr, np.concatenate([np.array([.15, 0.]), np.random.rand(7,) * 0.05 + np.array([0., 0., -np.pi/3, np.pi/3, 0., np.pi/2, 0.]), np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],0.8])])
+        return [], '(RobotAtLocation rob loc )', new_obj_arr, np.concatenate([np.array([.15, 0.]), np.random.rand(7,) * 0.05 + np.array([0., 0., -np.pi/3, np.pi/3, 0., np.pi/2, 0.]), np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],0.8])])
 
 
     def populate_sim_with_facts(self, problem):

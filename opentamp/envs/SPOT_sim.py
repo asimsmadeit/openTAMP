@@ -8,8 +8,11 @@ import numpy as np
 import opentamp
 import random
 
+from collections import OrderedDict
+import opentamp.policy_hooks.utils.policy_solver_utils as utils
+
 ACTION_SCALE = 40
-OBS_DIM = 13  
+OBS_DIM = 13
 
 class SpotEnv(gym.Env):
     def __init__(self):
@@ -100,7 +103,7 @@ class SpotEnv(gym.Env):
         self.curr_state = np.array([0.0]*13) ## robot config + ball pose
         self.is_grasping_ball = False
         self.set_ungrasped_kin_tree()
-        self.set_mjc_pose()
+        # self.set_mjc_pose()
         return self.curr_state[:13], {}
 
     # assume incremental actions
@@ -134,7 +137,7 @@ class SpotEnv(gym.Env):
         #     # mujoco.mj_step(self.model, self.data)
         #     self.set_mjc_pose()
 
-        self.curr_state[10:13] = self.data.qpos[26:29] 
+        # self.curr_state[10:13] = self.data.qpos[26:29] 
 
         self.kin_tree.q = self.curr_state[:9]
         eff_pose = self.kin_tree.fkine(self.kin_tree.q)
@@ -149,7 +152,7 @@ class SpotEnv(gym.Env):
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        obs =  np.concatenate([self.curr_state[:13]])
+        obs = np.concatenate([self.curr_state[:10], spot_to_ball])
 
         # return current robot state, plus the relative distance to the gripper of the object
         return obs, 0., False, False, {}
@@ -168,7 +171,7 @@ class SpotEnvWrapper(SpotEnv):
     def reset_to_state(self, state):
         self.curr_state = state ## robot config + ball pose
         self.set_ungrasped_kin_tree()
-        self.set_mjc_pose()
+        # self.set_mjc_pose()
         # also add in the initial position of the ball
         self.data.qpos[26:29] = state[10:13]
 
@@ -187,7 +190,7 @@ class SpotEnvWrapper(SpotEnv):
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        return self.curr_state[:13]
+        return np.concatenate([self.curr_state[:10], spot_to_ball])
 
     def get_vector(self):
         state_vector_include = {
@@ -245,7 +248,7 @@ class SpotEnvWrapper(SpotEnv):
 
         return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],0.6])])
 
-    def postproc_im(self, base_im, s, t, cam_id):
+    def postproc_im(self, base_im, s, t, path, cam_id):
         return base_im
 
     # def sample_belief_true(self):
@@ -330,3 +333,21 @@ class SpotEnvWrapper(SpotEnv):
         # else:
         #     return 0.0
         return 0.0
+    
+    def get_prim_choices(self, task_list=None):
+        out = OrderedDict({})
+        # if task_list is None:
+        #     out[utils.TASK_ENUM] = sorted(list(get_tasks(mapping_file).keys()))
+        # else:
+        #     out[utils.TASK_ENUM] = sorted(list(task_list))
+        # out[utils.OBJ_ENUM] = ['can{0}'.format(i) for i in range(NUM_OBJS)]
+        # out[utils.TARG_ENUM] = []
+        # for i in range(n_aux):
+        #     out[utils.TARG_ENUM] += ['aux_target_{0}'.format(i)]
+        # for i in range(len(END_TARGETS)):
+        #     out[utils.TARG_ENUM] += ['end_target_{0}'.format(i)]
+        #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
+        #out[utils.ABS_POSE_ENUM] = 2
+        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp', 'move_to_origin', 'move_to_grasp'])
+        # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
+        return out

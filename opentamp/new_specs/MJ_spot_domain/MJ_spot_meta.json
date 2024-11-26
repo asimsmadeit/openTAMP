@@ -17,6 +17,7 @@
         "IsMP": ["Robot"],
         "StationaryBase": ["Robot"],
         "GripperAtLocation": ["Robot", "Loc"],
+        "GripperNearLocation": ["Robot", "Loc"],
         "RobotFacingLocation": ["Robot", "Loc"],
         "JointsInRange": ["Robot"],
         "GripperClosed": ["Robot"],
