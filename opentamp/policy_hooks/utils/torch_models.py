@@ -125,7 +125,7 @@ class TorchNet(nn.Module):
 
     def recur_forward(self, nn_input):
         ## unpack current data into a sequence of tensors, removing all -1 / sentinel entries
-        recurrent_entries = [(r[r != np.inf]).view(self.num_recur_features, -1).T for r in list(nn_input[:, self.recur_idx])]
+        recurrent_entries = [(r[r != np.inf]).view(-1, self.num_recur_features) for r in list(nn_input[:, self.recur_idx])]
         
         recur_input = nn.utils.rnn.pack_sequence(recurrent_entries, enforce_sorted=False)
 
