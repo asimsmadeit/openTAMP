@@ -67,11 +67,11 @@ def build_hist_info(path):
         path = path[:19]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:], s.get_cont_out()[-1,:]]))  for i, s in enumerate(path)])
+    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:], s.get_cont_out()[-1,:]]))  for i, s in enumerate(path)])
     mjc_obs_array = torch.flatten(mjc_obs_array)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
 
-    return [len(path), 
+    return [len(path),
         np.array([0.]), 
         sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
         sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
@@ -89,8 +89,9 @@ def build_aux_info(plan, conditioned_targ, a_num_idx):
     # if len(conditioned_targ) > 0:
     #     targ_pred = conditioned_targ[0] ## repeat relative pose of target
     # else:
+    
     targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,0] ## relative pose of target from the initial robot pose
- 
+    
     return targ_pred
 
 ## populate the planning with custom skolem values
