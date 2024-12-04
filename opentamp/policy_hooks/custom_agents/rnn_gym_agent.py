@@ -40,7 +40,7 @@ class RnnGymAgent(GymAgent):
         sample.set(utils.STATE_ENUM, self.curr_state, t)
         sample.set(utils.PAST_COUNT_ENUM, np.array([self.num_tasks]), t)
         if fill_obs:
-            sample.set(utils.DEST_PRED, self.curr_targ - sample.get(utils.MJC_SENSOR_ENUM, 0)[:2], t=t) ## only write when filling in from plans, not when filling in from samples
+            sample.set(utils.DEST_PRED, self.curr_targ, t=t) ## only write when filling in from plans, not when filling in from samples
         sample.set(utils.PAST_ANG_ENUM, self.past_targ, t=t)
         sample.set(utils.PAST_POINT_ENUM, np.array([self.past_point]), t=t)
         sample.set(utils.PAST_VAL_ENUM, np.array([self.past_val]), t=t)
