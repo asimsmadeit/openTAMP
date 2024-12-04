@@ -50,6 +50,25 @@ class SpotEnv(gym.Env):
 
         self.set_mjc_pose()
         
+    def refresh_mjc_objects(self):   
+        urdf_path = opentamp.__path__._path[0]+ "/assets/mujoco/scene.xml"
+
+        with open(urdf_path) as f:
+            data = f.read()
+
+     
+        past_wd = os.getcwd()
+        
+        os.chdir(opentamp.__path__._path[0]+ "/assets/mujoco/")
+
+        del self.model
+        del self.data
+        
+        self.model = mujoco.MjModel.from_xml_string(data)
+        self.data = mujoco.MjData(self.model)
+
+        os.chdir(past_wd)
+
 
     def set_ungrasped_kin_tree(self):
         self.transforms = ET.tx() * ET.ty() * ET.tz(0.75) * ET.Rz() * ET.tx(0.292) * ET.tz(0.188) *ET.Rz() *ET.Ry()* ET.tx(0.3385) *  ET.Ry() * ET.tx(0.1033) * ET.tz(0.075)* ET.Rx() * ET.tx(0.3) * ET.Ry() * ET.tx(0.11745) * ET.Rx() * ET.tx(0.075) 
@@ -68,14 +87,25 @@ class SpotEnv(gym.Env):
         self.kin_tree = rtb.Robot(self.transforms)
     
     def set_mjc_pose(self):
-        self.data.qpos[0] = self.curr_state[0]
-        self.data.qpos[1] = self.curr_state[1]
-        self.data.qpos[2] = 0.75
-        spot_angle = self.curr_state[2]
-        self.data.qpos[3] = np.cos(spot_angle/2) # quaternion shit
-        self.data.qpos[6] = np.sin(spot_angle/2) # quaternion shit
-        self.data.qpos[19:26] = self.curr_state[3:10] # remainder is a straightforward assignment
+        # self.data.qpos[0] = self.curr_state[0]
+        # self.data.qpos[1] = self.curr_state[1]
+        # self.data.qpos[2] = 0.75
+        # spot_angle = self.curr_state[2]
+        # self.data.qpos[3] = np.cos(spot_angle/2) # quaternion shit
+        # self.data.qpos[6] = np.sin(spot_angle/2) # quaternion shit
+        # self.data.qpos[:] = self.curr_state[3:10] # remainder is a straightforward assignment
 
+        for i in range(25):
+            x_error = self.curr_state[0] - self.data.qpos[0]
+            y_error = self.curr_state[1] - self.data.qpos[1]
+            k_p = 100.0 # gain
+            k_v = 10.0 # damping
+            x_force = k_p * x_error - k_v * self.data.qvel[0]
+            y_force = k_p * y_error - k_v * self.data.qvel[1]
+            self.data.ctrl[-3] = x_force
+            self.data.ctrl[-2] = y_force
+            mujoco.mj_step(self.model, self.data)
+            # mujoco.mj_forward(self.model, self.data)
         # if ball is being grasped, do forward kin to determine the position of the ball
         if self.is_grasping_ball:
             self.kin_tree.q = self.curr_state[:9]
@@ -84,7 +114,7 @@ class SpotEnv(gym.Env):
             # if np.linalg.norm(ball_coords - np.array([1.,1.,1.])) > 0.1:
             #     breakpoint()
 
-            self.data.qpos[26:29] = ball_coords
+            # self.data.qpos[26:29] = ball_coords
     
     def round_in_grasp_bounds(self):
         self.curr_state[3:10] = np.maximum(self.curr_state[3:10], self.joint_bounds[:,0])
@@ -103,12 +133,13 @@ class SpotEnv(gym.Env):
         self.curr_state = np.array([0.0]*13) ## robot config + ball pose
         self.is_grasping_ball = False
         self.set_ungrasped_kin_tree()
+        self.refresh_mjc_objects()
         # self.set_mjc_pose()
         return self.curr_state[:13], {}
 
     # assume incremental actions
     def step(self, action):
-        action /= ACTION_SCALE ## command velocity
+        # action /= ACTION_SCALE ## command velocity
 
         # rotate em back!
         forward_rot_mat = np.array([[np.cos(self.curr_state[2]), -np.sin(self.curr_state[2])],[np.sin(self.curr_state[2]), np.cos(self.curr_state[2])]])
@@ -129,12 +160,12 @@ class SpotEnv(gym.Env):
             self.is_grasping_ball = False
             self.set_ungrasped_kin_tree()
         
-        # self.set_mjc_pose()
+        self.set_mjc_pose()
 
         # for _ in range(25):
         #     # with mujoco.Renderer(model) as renderer:
-        #     mujoco.mj_forward(self.model, self.data)
-        #     # mujoco.mj_step(self.model, self.data)
+        #     # mujoco.mj_forward(self.model, self.data)
+        #     mujoco.mj_step(self.model, self.data)
         #     self.set_mjc_pose()
 
         # self.curr_state[10:13] = self.data.qpos[26:29] 
@@ -161,19 +192,21 @@ class SpotEnv(gym.Env):
     def render(self):
         self.set_mjc_pose()
         with mujoco.Renderer(self.model) as renderer:
-            mujoco.mj_forward(self.model, self.data)
+            # mujoco.mj_forward(self.model, self.data)
             renderer.update_scene(self.data, camera="track_spot")
 
             img = renderer.render()
+            # print(np.linalg.norm(self.curr_state[10:13] - self.data.qpos[:3]))
         return img
 
 class SpotEnvWrapper(SpotEnv):
-    def reset_to_state(self, state):
+    def reset_to_state(self, state, render=False):
         self.curr_state = state ## robot config + ball pose
         self.set_ungrasped_kin_tree()
+        
         # self.set_mjc_pose()
         # also add in the initial position of the ball
-        self.data.qpos[26:29] = state[10:13]
+        # self.data.qpos[26:29] = state[10:13]
 
         self.is_grasping_ball = False
 
@@ -189,6 +222,14 @@ class SpotEnvWrapper(SpotEnv):
         grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
+
+        if not render:
+            print('resetting to state')
+            self.refresh_mjc_objects()
+            self.data.qpos[0] = self.curr_state[0]
+            self.data.qpos[1] = self.curr_state[1]
+            self.data.qpos[2] = 0.0
+            self.data.qpos[-7:-4] = self.curr_state[10:13]  ## write MJC position
 
         return np.concatenate([self.curr_state[:10], spot_to_ball])
 
