@@ -143,9 +143,10 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'cont_obs_include': [#utils.LIDAR_ENUM,
                         utils.MJC_SENSOR_ENUM,
+                        utils.PAST_MJCOBS_ENUM,
                         # utils.PAST_ANG_ENUM,
                         utils.TASK_ENUM,
-                        utils.PAST_RECUR_ENUM,
+                        # utils.PAST_RECUR_ENUM,
                         utils.PAST_TASK_ENUM
                         # utils.PAST_TASK_ARR_ENUM,
                         # utils.PAST_MJCOBS_ARR_ENUM
@@ -159,14 +160,14 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         # utils.THETA_VEC_ENUM,
                         ],
 
-        'cont_recur_obs_include': [
-            utils.PAST_RECUR_ENUM,
-        ],
+        # 'cont_recur_obs_include': [
+        #     utils.PAST_RECUR_ENUM,
+        # ],
 
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
-                            utils.PAST_RECUR_ENUM,
+                            # utils.PAST_RECUR_ENUM,
                             utils.PAST_TASK_ENUM
                             # utils.PAST_TASK_ENUM,
                             # utils.PAST_TASK_ARR_ENUM,
@@ -178,9 +179,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'cont_out_include': [utils.DEST_PRED],
 
-        'prim_recur_obs_include': [
-            utils.PAST_RECUR_ENUM,
-        ],
+        # 'prim_recur_obs_include': [
+        #     utils.PAST_RECUR_ENUM,
+        # ],
 
         'prim_out_include': list(FloorplanEnvWrapper().get_prim_choices().keys()),
 
@@ -200,6 +201,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
                 utils.IM_ENUM: 256 * 256 * 3,
+                utils.PAST_MJCOBS_ENUM: FloorplanEnvWrapper().observation_space.shape[0] + 2,
                 # utils.EE_ENUM: 2,
                 # utils.END_POSE_ENUM: 2,
                 # utils.GRIPPER_ENUM: 1,

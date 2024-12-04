@@ -47,8 +47,10 @@ class RnnGymAgent(GymAgent):
         sample.set(utils.PAST_TASK_ENUM, np.array([self.past_task]), t=t)
         sample.set(utils.PAST_TASK_ARR_ENUM, self.past_task_arr, t)
         sample.set(utils.PAST_MJCOBS_ARR_ENUM, self.past_obs_arr, t)
+        obs_dim = self.gym_env.observation_space.shape[0] + 2 ## add conditioned targ dim
+        sample.set(utils.PAST_MJCOBS_ENUM, self.past_obs_arr[(self.num_tasks)*obs_dim:(self.num_tasks+1)*obs_dim], t)
         sample.set(utils.PAST_TARG_ENUM, self.past_targ, t=t)
-        sample.set(utils.PAST_RECUR_ENUM, np.concatenate([self.past_task_arr.reshape((-1,1)), self.past_obs_arr.reshape(-1, (self.gym_env.observation_space.shape[0] + 2))], axis=1).flatten(), t)
+        sample.set(utils.PAST_RECUR_ENUM, np.concatenate([self.past_task_arr.reshape((-1,1)), self.past_obs_arr.reshape(-1, obs_dim)], axis=1).flatten(), t)
         # sample.set(utils.PAST_MJCOBS_ARR_CURR_ENUM, sample., t)
         # past_mjc_obs_curr_arr = np.array([-1.] * self.gym_env.observation_space.shape[0] * self.horizon)
         # past_mjc_obs_curr_arr[:t*self.gym_env.observation_space.shape[0]] = sample.get(utils.MJC_SENSOR_ENUM)[:t,:].flatten()
