@@ -46,8 +46,8 @@ class GymAgent(TAMPAgent):
         # TODO read off from problem file, don't use this one
         return None
 
-    def reset_to_state(self, x):
-        self.curr_obs = self.gym_env.reset_to_state(x)
+    def reset_to_state(self, x, render=False):
+        self.curr_obs = self.gym_env.reset_to_state(x, render=render)
         self.curr_state = self.gym_env.curr_state
 
     def reset(self, m):
@@ -73,14 +73,14 @@ class GymAgent(TAMPAgent):
         # pos = str(pos.round(2))[1:-1]
         # textover1 = self.mjc_env.get_text_overlay(body='Task: {0}'.format(task))
         # textover2 = self.mjc_env.get_text_overlay(body='{0}; {1}'.format(u, pos), position='bottom left')
-        self.reset_to_state(x)
+        self.reset_to_state(x, render=True)
         # im = self.mjc_env.render(camera_id=cam_id, height=self.image_height, width=self.image_width, view=False, overlays=(textover1, textover2))
         im = self.gym_env.render()
         return im
 
     ## gets the image for this agent
     def get_image(self, x, depth=False, cam_id=None):
-        self.reset_to_state(x)
+        self.reset_to_state(x, render=True)
         if cam_id is None: cam_id = self.camera_id
         im = self.gym_env.render()
         return im

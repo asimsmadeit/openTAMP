@@ -320,7 +320,7 @@ class FloorplanEnv(gym.Env):
 
 
 class FloorplanEnvWrapper(FloorplanEnv):
-    def reset_to_state(self, state):
+    def reset_to_state(self, state, render=False):
         self.position = state[:2]
         self.curr_state[:2] = self.position
         self.constraint_viol = False

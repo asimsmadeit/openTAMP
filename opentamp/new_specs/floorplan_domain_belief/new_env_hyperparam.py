@@ -82,10 +82,15 @@ def build_hist_info(path):
     else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1.])]
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
-    if a_num_idx <= len(conditioned_targ)-1:
-        targ_pred = conditioned_targ[a_num_idx]
-    else:
-        targ_pred = plan.params['targ'].value[:,0]
+    # if a_num_idx <= len(conditioned_targ)-1:
+    #     targ_pred = conditioned_targ[a_num_idx]
+    # else:
+    #     targ_pred = plan.params['targ'].value[:,0]
+    # if len(conditioned_targ) > 0:
+    #     targ_pred = conditioned_targ[0] ## repeat relative pose of target
+    # else:
+    targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,0] ## relative pose of target from the initial robot pose
+ 
     return targ_pred
 
 ## populate the planning with custom skolem values

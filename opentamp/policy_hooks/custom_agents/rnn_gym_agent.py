@@ -22,8 +22,8 @@ class RnnGymAgent(GymAgent):
         self.past_task_arr = np.array([np.inf] * self.horizon)
         self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0] + 2) * self.horizon)
 
-    def reset_to_state(self, x):
-        self.curr_obs = self.gym_env.reset_to_state(x)
+    def reset_to_state(self, x, render=False):
+        self.curr_obs = self.gym_env.reset_to_state(x, render=render)
         self.curr_state = self.gym_env.curr_state
         self.past_task_arr = np.array([np.inf] * self.horizon)
         self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0] + 2) * self.horizon)
