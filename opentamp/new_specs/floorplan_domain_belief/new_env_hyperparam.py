@@ -45,7 +45,7 @@ N_OPTIMIZERS = 0
 N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
-OBS_DIM = 7
+OBS_DIM = 2
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
@@ -167,6 +167,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
+                            # utils.PAST_MJCOBS_ENUM,
                             # utils.PAST_RECUR_ENUM,
                             utils.PAST_TASK_ENUM
                             # utils.PAST_TASK_ENUM,

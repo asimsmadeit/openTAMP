@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 7
+OBS_DIM = 2
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -53,7 +53,7 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position, np.array([self.curr_angle])]
+        obs_arr = []
         # obs_arr = []
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
@@ -68,11 +68,11 @@ class FloorplanEnv(gym.Env):
         # else:
         #     obs_arr.append(np.array([-10., -10.]))
 
-        rel_obs_pose = self.obstacle - self.position
-        angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
+        # rel_obs_pose = self.obstacle - self.position
+        # angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        # if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
-        obs_arr.append(rel_obs_pose)
+        # # if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
+        # obs_arr.append(rel_obs_pose)
         # else:
         #     obs_arr.append(np.array([-10., -10.]))
 
