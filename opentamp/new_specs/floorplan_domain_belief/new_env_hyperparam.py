@@ -55,16 +55,16 @@ def get_task_nums(plan, agent):
     for a_num in range(len(plan.actions)):
         active_anums.append(tasks[a_num])
         i+=1
-        if i > 19:
+        if i > 2:
             break
-    while i < 20:
+    while i < 3:
         active_anums.append(active_anums[-1])
         i+=1
     return active_anums
 
 def build_hist_info(path):
-    if len(path) > 19:
-        path = path[:19]
+    if len(path) > 2:
+        path = path[:2]
 
     mjc_obs_array = []
     mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:], s.get_cont_out()[-1,:]]))  for i, s in enumerate(path)])
