@@ -37,8 +37,6 @@ from bosdyn.client import ResponseError, RpcError, create_standard_sdk
 from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
-
-IS_BELIEF = True
 ROLL_PRIORITY = 5
 ROLLOUT_HORIZON = 20
 
@@ -213,12 +211,12 @@ class RolloutServer(Server):
 
         print('Initialized policies: ', self.agent.policies_initialized())
 
-        for i in range(100):
+        for i in range(20):
             x0 = self.agent.gym_env.get_random_init_state()
             node = self.spawn_problem(x0=x0)
             self.agent.reset_to_state(x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
-            if IS_BELIEF:
+            if 'observation_model' in self.config.keys():
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
             val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=ROLLOUT_HORIZON)
@@ -226,16 +224,18 @@ class RolloutServer(Server):
             vals.append(val)
             constraint_viols.append(constraint_viol)
             paths.append(path)
-            if IS_BELIEF:
+            if 'observation_model' in self.config.keys():
                 samps.append(samp)
             x0s.append(x0)
             failures.append((val<1 or constraint_viol > 0))
 
             stats_dict = self.agent.gym_env.compute_stats_dict()
             stats_dicts.append(stats_dict)
+            # breakpoint()
 
             # print(samp)
             print([s.task for s in path])
+            print([s.get_cont_out()[-1,:] for s in path])
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             # print([s.get(MJC_SENSOR_ENUM)[-1,:] for s in path])
             # print([s.get(TARG_ENUM)[-1,:] for s in path])
@@ -246,7 +246,8 @@ class RolloutServer(Server):
             # print([s.get(PAST_TASK_ENUM)[-1,:] for s in path])
             # print([s.get(PAST_POINT_ENUM)[-1,:] for s in path])
             # print([s.get(TASK_ENUM)[-1,:] for s in path])
-            # self.save_video(path, val > 0, lab='vid_imit_constr_viol_'+str(constraint_viol == 1.0)+'_'+str(i))
+            # breakpoint()
+            self.save_video(path, val > 0, lab='vid_imit_constr_viol_'+str(constraint_viol == 1.0)+'_'+str(i))
 
         # write statisics from these rollouts
         with open('pickle_samp_targpred_splitnet.pkl', 'wb') as f:    
@@ -412,12 +413,12 @@ class RolloutServer(Server):
         self.agent.hl_pol = False
         while not self.stopped:
             step += 1
-            cont_samples = self.agent.get_cont_samples()
+            # cont_samples = self.agent.get_cont_samples()
             if self._n_plans <= self.ff_iters:
                 n_plans = self._hyperparams['policy_opt']['buffer_sizes']['n_plans']
                 self._n_plans = n_plans.value
 
-            # make it so not running constantly!
+            # wait 30s before running the first test
             if self.run_hl_test and time.time() - self.last_hl_test > 30:
                 self.agent._eval_mode = True
                 # self.agent.replace_cond(0)
@@ -440,7 +441,7 @@ class RolloutServer(Server):
                         node = self.spawn_problem(x0=x0s[i])  # spawn a planning instance
                         node.path = paths[i]
                         node.priority=1 ## always choose this over spawned problems
-                        if IS_BELIEF:
+                        if 'observation_model' in self.config.keys():
                             node.belief_true = samps[i]
                             node.observation_model = self._hyperparams['observation_model']()
                         self.push_queue(node, self.task_queue)
@@ -630,6 +631,13 @@ class RolloutServer(Server):
             # self.config['rollout_fill_method'](path, self.agent)
             self.agent.store_hist_info(self.config['build_hist_info'](path))
             l = self.get_task(state, targets, l, soft)
+            # for now, hardcode a task sequence
+            # if t == 0:
+            #     l = (2,)
+            # elif t == 1:
+            #     l = (0,)
+            # else:
+            #     l = (6,)
             if l is None: break
             task_name = self.task_list[l[0]]
             pol = self.agent.policies[task_name]
@@ -670,7 +678,7 @@ class RolloutServer(Server):
 
     def get_log_info(self):
         info = {
-                'time': time.time() - self.start_t,
+            'time': time.time() - self.start_t,
                 }
 
         wind = 100
