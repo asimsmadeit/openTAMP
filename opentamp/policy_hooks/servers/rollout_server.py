@@ -229,8 +229,8 @@ class RolloutServer(Server):
             x0s.append(x0)
             failures.append((val<1 or constraint_viol > 0))
 
-            stats_dict = self.agent.gym_env.compute_stats_dict()
-            stats_dicts.append(stats_dict)
+            # stats_dict = self.agent.gym_env.compute_stats_dict()
+            # stats_dicts.append(stats_dict)
             # breakpoint()
 
             # print(samp)
