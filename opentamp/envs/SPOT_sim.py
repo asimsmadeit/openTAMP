@@ -11,7 +11,7 @@ import random
 from collections import OrderedDict
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
 
-ACTION_SCALE = 40
+ACTION_SCALE = 1
 OBS_DIM = 13
 
 class SpotEnv(gym.Env):
