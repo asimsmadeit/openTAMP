@@ -226,7 +226,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
-                            utils.PAST_RECUR_ENUM,
+                            # utils.PAST_RECUR_ENUM,
                             # utils.PAST_TASK_ENUM,
                             # utils.PAST_TASK_ARR_ENUM,
                             # utils.PAST_MJCOBS_ARR_ENUM,
@@ -237,9 +237,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         # 'cont_out_include': [utils.ANG_ENUM],
 
-        'prim_recur_obs_include': [
-            utils.PAST_RECUR_ENUM,
-        ],
+        # 'prim_recur_obs_include': [
+        #     utils.PAST_RECUR_ENUM,
+        # ],
 
         'prim_out_include': list(SpotEnvWrapper().get_prim_choices().keys()),
 
