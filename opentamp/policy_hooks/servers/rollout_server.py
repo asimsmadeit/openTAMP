@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 3
+ROLLOUT_HORIZON = 20
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
