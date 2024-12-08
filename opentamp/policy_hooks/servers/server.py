@@ -499,28 +499,31 @@ class Server(object):
         tgt_aux = np.zeros((0))
         tgt_x = np.zeros((0, self.agent.dX))
 
+        # only populate with first timestep of each sample (e.g. task)
         for ind, sample in enumerate(samples):
-            mu = sample.get_cont_out()
+            mu = sample.get_cont_out()[:1,:]
             tgt_mu = np.concatenate((tgt_mu, mu))
-            tgt_x = np.concatenate((tgt_x, sample.get_X()))
+            tgt_x = np.concatenate((tgt_x, sample.get_X()[:1,:]))
             st, et = 0, sample.T # st, et = sample.step * sample.T, (sample.step + 1) * sample.T
             #aux = np.ones(sample.T)
             #if sample.task_start: aux[0] = 0.
             aux = int(sample.opt_strength) * np.ones(sample.T)
-            tgt_aux = np.concatenate((tgt_aux, aux))
+            tgt_aux = np.concatenate((tgt_aux, aux[:1]))
             wt = np.ones(sample.T)
-            tgt_wt = np.concatenate((tgt_wt, wt))
+            tgt_wt = np.concatenate((tgt_wt, wt[:1]))
             obs = sample.get_cont_obs()
             if np.any(np.isnan(obs)):
                 print("NAN IN OBS CONT:", obs, sample.task, 'SAMPLE')
-            obs_data = np.concatenate((obs_data, obs))
+            obs_data = np.concatenate((obs_data, obs[:1,:]))
             prc = np.tile(np.eye(dP), (sample.T,1,1))
-            tgt_prc = np.concatenate((tgt_prc, prc))
+            tgt_prc = np.concatenate((tgt_prc, prc[:1,:]))
 
         # breakpoint()
 
         if len(tgt_mu):
             print('Sending update to cont net')
+            print(obs_data, 'obs_data')
+            print(tgt_mu, 'tgt_mu')
             self.update(obs_data, tgt_mu, tgt_prc, tgt_wt, 'cont', 'optimal', aux=tgt_aux, x=tgt_x)
 
 
