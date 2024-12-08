@@ -46,6 +46,7 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 OBS_DIM = 2
+ROLLOUT_LEN = 3
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
@@ -55,16 +56,16 @@ def get_task_nums(plan, agent):
     for a_num in range(len(plan.actions)):
         active_anums.append(tasks[a_num])
         i+=1
-        if i > 19:
+        if i > ROLLOUT_LEN - 1:
             break
-    while i < 20:
+    while i < ROLLOUT_LEN:
         active_anums.append(active_anums[-1])
         i+=1
     return active_anums
 
 def build_hist_info(path):
-    if len(path) > 19:
-        path = path[:19]
+    if len(path) > ROLLOUT_LEN - 1:
+        path = path[:ROLLOUT_LEN - 1]
 
     mjc_obs_array = []
     mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:]]))  for i, s in enumerate(path)])

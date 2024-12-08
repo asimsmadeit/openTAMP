@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 20
+ROLLOUT_HORIZON = 3
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -219,7 +219,7 @@ class RolloutServer(Server):
             if 'observation_model' in self.config.keys():
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=ROLLOUT_HORIZON)
+            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=20)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -234,8 +234,9 @@ class RolloutServer(Server):
             # breakpoint()
 
             # print(samp)
-            print([s.task for s in path])
-            print([s.get_cont_out()[-1,:] for s in path])
+            # breakpoint()
+            print([s.get(MJC_SENSOR_ENUM).shape for s in path])
+            print([s.get_cont_out()[-1,:].shape for s in path])
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             # print([s.get(MJC_SENSOR_ENUM)[-1,:] for s in path])
             # print([s.get(TARG_ENUM)[-1,:] for s in path])
