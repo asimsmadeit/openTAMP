@@ -522,8 +522,6 @@ class Server(object):
 
         if len(tgt_mu):
             print('Sending update to cont net')
-            print(obs_data, 'obs_data')
-            print(tgt_mu, 'tgt_mu')
             self.update(obs_data, tgt_mu, tgt_prc, tgt_wt, 'cont', 'optimal', aux=tgt_aux, x=tgt_x)
 
 
