@@ -624,6 +624,9 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         sample.task = task
         sample.set(TASK_ENUM, np.tile(np.array([1. if i == task[0] else 0. for i in range(len(self.task_list))]), (hor, 1)))
 
+        # run null step as a test, ensure task prediction works
+        self.run_policy_step(np.zeros((self.dU,)), cur_state)
+        
         self.fill_sample(condition, sample, cur_state.copy(), 0, task, fill_obs=True)
 
         # do one cont prediction per task!
@@ -1054,225 +1057,225 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         return self.backtrack_solve(plan, anum=anum, n_resamples=n_resamples, st=st)
 
 
-    def backtrack_solve(self, 
-                        plan, 
-                        anum=0, 
-                        n_resamples=5, 
-                        x0=None, 
-                        targets=None, 
-                        rollout=False, 
-                        traj=[], 
-                        st=0, 
-                        backup=False, 
-                        label=None, 
-                        permute=False, 
-                        verbose=False, 
-                        hist_info=None,
-                        opt_backtrack=False,):
+    # def backtrack_solve(self, 
+    #                     plan, 
+    #                     anum=0, 
+    #                     n_resamples=5, 
+    #                     x0=None, 
+    #                     targets=None, 
+    #                     rollout=False, 
+    #                     traj=[], 
+    #                     st=0, 
+    #                     backup=False, 
+    #                     label=None, 
+    #                     permute=False, 
+    #                     verbose=False, 
+    #                     hist_info=None,
+    #                     opt_backtrack=False,):
 
-        # Handle to make PR Graph integration easier
-        # Handle integration with Agent class
-        a = anum
-        bad_rollout = []
-        info = {'to_render': []}
-        init_t = time.time()
-        path = []
-        ref_traj = traj
-        rollout_success = False
-        success = False
-        tasks = self.encode_plan(plan)
-        used_rollout = False
-        x_hist = {}
+    #     # Handle to make PR Graph integration easier
+    #     # Handle integration with Agent class
+    #     a = anum
+    #     bad_rollout = []
+    #     info = {'to_render': []}
+    #     init_t = time.time()
+    #     path = []
+    #     ref_traj = traj
+    #     rollout_success = False
+    #     success = False
+    #     tasks = self.encode_plan(plan)
+    #     used_rollout = False
+    #     x_hist = {}
         
-        if targets is None: targets = self.target_vecs[0]
-        self.target_vecs[0] = targets
-        # create perm_tasks vs tasks
-        perm_tasks, perm_targets, perm = tasks, targets, {}
+    #     if targets is None: targets = self.target_vecs[0]
+    #     self.target_vecs[0] = targets
+    #     # create perm_tasks vs tasks
+    #     perm_tasks, perm_targets, perm = tasks, targets, {}
 
-        # sets the state, target inds, dimensions
-        self._set_plan_inds(plan)
-        # if x0 is None, fill it in with the current state ind from plan
-        if x0 is None:
-            x0 = np.zeros_like(self.x0[0])
-            fill_vector(plan.params, self.state_inds, x0, st)
+    #     # sets the state, target inds, dimensions
+    #     self._set_plan_inds(plan)
+    #     # if x0 is None, fill it in with the current state ind from plan
+    #     if x0 is None:
+    #         x0 = np.zeros_like(self.x0[0])
+    #         fill_vector(plan.params, self.state_inds, x0, st)
         
-        # populate plan params with ref_x0 state, store initial state for each action
-        init_x0 = {}
-        init_x0[anum] = x0
-        ref_x0 = self.clip_state(x0)
-        set_params_attrs(plan.params, self.state_inds, ref_x0, st, plan=plan)
+    #     # populate plan params with ref_x0 state, store initial state for each action
+    #     init_x0 = {}
+    #     init_x0[anum] = x0
+    #     ref_x0 = self.clip_state(x0)
+    #     set_params_attrs(plan.params, self.state_inds, ref_x0, st, plan=plan)
 
-        # initialize a dummy state, for use later
-        dummy_sample = Sample(self)
+    #     # initialize a dummy state, for use later
+    #     dummy_sample = Sample(self)
 
-        self.reset_to_state(x0)
-        if hist_info is not None:
-            self.store_hist_info(hist_info)
-        else:
-            hist_info = self.get_hist_info()
+    #     self.reset_to_state(x0)
+    #     if hist_info is not None:
+    #         self.store_hist_info(hist_info)
+    #     else:
+    #         hist_info = self.get_hist_info()
 
-        # iterate through high-level plan
-        while a < len(plan.actions):
-            success = False
-            act_ts = plan.actions[a].active_timesteps
-            act_st, act_et = act_ts
-            act_st = max(st, act_st)
+    #     # iterate through high-level plan
+    #     while a < len(plan.actions):
+    #         success = False
+    #         act_ts = plan.actions[a].active_timesteps
+    #         act_st, act_et = act_ts
+    #         act_st = max(st, act_st)
 
-            if permute:
-                perm_tasks, perm_targets, perm = self.permute_tasks(tasks, targets, plan)
+    #         if permute:
+    #             perm_tasks, perm_targets, perm = self.permute_tasks(tasks, targets, plan)
 
-            task = tuple(tasks[a])
-            perm_task = tuple(perm_tasks[a])
+    #         task = tuple(tasks[a])
+    #         perm_task = tuple(perm_tasks[a])
 
-            # update state history
-            if x_hist.get(a, None) is None:
-                cur_x_hist = self._x_delta.copy()
-                x_hist[a] = cur_x_hist
-            else:
-                cur_x_hist = x_hist[a]
+    #         # update state history
+    #         if x_hist.get(a, None) is None:
+    #             cur_x_hist = self._x_delta.copy()
+    #             x_hist[a] = cur_x_hist
+    #         else:
+    #             cur_x_hist = x_hist[a]
 
-            # get the initial state stored, and optionally clip
-            if a in init_x0:
-                x0 = init_x0[a]
-                ref_x0 = self.clip_state(x0.copy())
-            else:
-                x0 = self.get_state()
-                ref_x0 = self.clip_state(x0.copy())
-                init_x0[a] = x0
+    #         # get the initial state stored, and optionally clip
+    #         if a in init_x0:
+    #             x0 = init_x0[a]
+    #             ref_x0 = self.clip_state(x0.copy())
+    #         else:
+    #             x0 = self.get_state()
+    #             ref_x0 = self.clip_state(x0.copy())
+    #             init_x0[a] = x0
             
-            # initialize the dummy sample with the current state + targets
-            dummy_sample.set(STATE_ENUM, ref_x0, t=0)
-            dummy_sample.targets = targets
+    #         # initialize the dummy sample with the current state + targets
+    #         dummy_sample.set(STATE_ENUM, ref_x0, t=0)
+    #         dummy_sample.targets = targets
 
-            # reset to state x0, and store the historical info
-            self.update_hist_info(hist_info)
-            self.reset_to_state(x0)
-            self.store_hist_info(hist_info)
+    #         # reset to state x0, and store the historical info
+    #         self.update_hist_info(hist_info)
+    #         self.reset_to_state(x0)
+    #         self.store_hist_info(hist_info)
 
-            # get precondition cost when executing in the simulator
-            pre_cost = self.precond_cost(dummy_sample, task, 0)
-            if pre_cost > 1e-4:
-                print('FAILED EXECUTION OF PRECONDITIONS', 
-                      plan.actions[a], 
-                      plan.actions, 
-                      task)
-                self.precond_cost(dummy_sample, task, 0, debug=True)
-                return False, False, path, info
+    #         # get precondition cost when executing in the simulator
+    #         pre_cost = self.precond_cost(dummy_sample, task, 0)
+    #         if pre_cost > 1e-4:
+    #             print('FAILED EXECUTION OF PRECONDITIONS', 
+    #                   plan.actions[a], 
+    #                   plan.actions, 
+    #                   task)
+    #             self.precond_cost(dummy_sample, task, 0, debug=True)
+    #             return False, False, path, info
 
-            ref_traj, cost = [], 1.
-            # if (backup or rollout) and a not in bad_rollout:
-            #     ref_traj, cost = self.sample_rollout(x0, act_st, act_et, task)
+    #         ref_traj, cost = [], 1.
+    #         # if (backup or rollout) and a not in bad_rollout:
+    #         #     ref_traj, cost = self.sample_rollout(x0, act_st, act_et, task)
 
-            if rollout and cost == 0:
-                success = True
-                used_rollout = opt_backtrack
-                if last_t is None: last_t = sample.T-1
-                next_x0 = sample.get_X(t=last_t)
-                ref_x0 = next_x0.copy()
-                ref_x0 = self.clip_state(ref_x0)
-                path.append(sample)
-                sample._postsuc = True
-                sample.success = 1. - self.goal_f(0, next_x0, targets)
-                #self.update_hist_info(hist_info)
-                self.reset_to_state(next_x0)
-                self.update_hist_info(hist_info)
-                self.store_hist_info(hist_info)
-                set_params_attrs(plan.params, self.state_inds, ref_x0, act_et, plan=plan)
-                self._x_delta[:] = sample.get(STATE_HIST_ENUM, t=last_t).reshape(self._x_delta.shape)
+    #         if rollout and cost == 0:
+    #             success = True
+    #             used_rollout = opt_backtrack
+    #             if last_t is None: last_t = sample.T-1
+    #             next_x0 = sample.get_X(t=last_t)
+    #             ref_x0 = next_x0.copy()
+    #             ref_x0 = self.clip_state(ref_x0)
+    #             path.append(sample)
+    #             sample._postsuc = True
+    #             sample.success = 1. - self.goal_f(0, next_x0, targets)
+    #             #self.update_hist_info(hist_info)
+    #             self.reset_to_state(next_x0)
+    #             self.update_hist_info(hist_info)
+    #             self.store_hist_info(hist_info)
+    #             set_params_attrs(plan.params, self.state_inds, ref_x0, act_et, plan=plan)
+    #             self._x_delta[:] = sample.get(STATE_HIST_ENUM, t=last_t).reshape(self._x_delta.shape)
 
-            else:
-                success = self._run_solver(plan, task, a, ref_x0, act_st, ref_traj, targets, rollout, n_resamples)
+    #         else:
+    #             success = self._run_solver(plan, task, a, ref_x0, act_st, ref_traj, targets, rollout, n_resamples)
 
-                if not success:
-                    self.n_fail_opt[task] = self.n_fail_opt.get(task, 0) + 1
-                    try:
-                        print('FAILED TO SOLVE:', a, plan.actions[a], plan.get_failed_preds((act_st, act_et)), used_rollout)
-                    except Exception as e:
-                        print('FAILED, Error IN FAIL CHECK', e)
+    #             if not success:
+    #                 self.n_fail_opt[task] = self.n_fail_opt.get(task, 0) + 1
+    #                 try:
+    #                     print('FAILED TO SOLVE:', a, plan.actions[a], plan.get_failed_preds((act_st, act_et)), used_rollout)
+    #                 except Exception as e:
+    #                     print('FAILED, Error IN FAIL CHECK', e)
 
-                    if not used_rollout:
-                        # Scenario: 
-                        # -> the optimizer failed
-                        # -> and the previous sample tracked an optimal traj
-                        # then the optimizer failed and we can return
-                        return False, False, path, info
+    #                 if not used_rollout:
+    #                     # Scenario: 
+    #                     # -> the optimizer failed
+    #                     # -> and the previous sample tracked an optimal traj
+    #                     # then the optimizer failed and we can return
+    #                     return False, False, path, info
 
-                    else:
-                        # Scenario: 
-                        # -> the optimizer failed
-                        # -> and the previous sample didn't track an optimal traj
-                        # then we can note we should not have rolled out at that time
-                        # and backtrack to resolve it with the optimizer
-                        used_rollout = False
-                        bad_rollout.append(a-1)
-                        x_hist[a] = None
-                        path = path[:-1]
-                        a -= 1
-                        continue
+    #                 else:
+    #                     # Scenario: 
+    #                     # -> the optimizer failed
+    #                     # -> and the previous sample didn't track an optimal traj
+    #                     # then we can note we should not have rolled out at that time
+    #                     # and backtrack to resolve it with the optimizer
+    #                     used_rollout = False
+    #                     bad_rollout.append(a-1)
+    #                     x_hist[a] = None
+    #                     path = path[:-1]
+    #                     a -= 1
+    #                     continue
 
-                next_path, next_x0 = self.run_action(plan, 
-                                                     a, 
-                                                     x0, 
-                                                     perm_targets, 
-                                                     perm_task, 
-                                                     act_st, 
-                                                     reset=True, 
-                                                     save=True, 
-                                                     record=True, 
-                                                     perm=perm, 
-                                                     prev_hist=cur_x_hist, 
-                                                     hist_info=hist_info,)
-                for sample in next_path:
-                    sample.opt_strength = 1.
-                    sample.source_label = label
+    #             next_path, next_x0 = self.run_action(plan, 
+    #                                                  a, 
+    #                                                  x0, 
+    #                                                  perm_targets, 
+    #                                                  perm_task, 
+    #                                                  act_st, 
+    #                                                  reset=True, 
+    #                                                  save=True, 
+    #                                                  record=True, 
+    #                                                  perm=perm, 
+    #                                                  prev_hist=cur_x_hist, 
+    #                                                  hist_info=hist_info,)
+    #             for sample in next_path:
+    #                 sample.opt_strength = 1.
+    #                 sample.source_label = label
 
-                path.extend(next_path)
+    #             path.extend(next_path)
 
-                if not next_path[-1]._postsuc and not used_rollout:
-                    # Scenario: 
-                    # -> the action didn't reach post conditions
-                    # -> and the previous sample tracked an optimal traj
-                    # then the optimizer failed and we can return
-                    self.n_plans_run += 1
-                    return False, True, path, info
+    #             if not next_path[-1]._postsuc and not used_rollout:
+    #                 # Scenario: 
+    #                 # -> the action didn't reach post conditions
+    #                 # -> and the previous sample tracked an optimal traj
+    #                 # then the optimizer failed and we can return
+    #                 self.n_plans_run += 1
+    #                 return False, True, path, info
 
-                elif not next_path[-1]._postsuc and used_rollout:
-                    # Scenario: 
-                    # -> the action didn't reach post conditions
-                    # -> and the previous sample didn't track an optimal traj
-                    # then we can note we should not have rolled out at that time
-                    # and backtrack to resolve it with the optimizer
-                    bad_rollout.append(a-1)
-                    used_rollout = False
-                    x_hist[a] = None 
-                    path = path[:-1]
-                    a -=1
-                    continue
+    #             elif not next_path[-1]._postsuc and used_rollout:
+    #                 # Scenario: 
+    #                 # -> the action didn't reach post conditions
+    #                 # -> and the previous sample didn't track an optimal traj
+    #                 # then we can note we should not have rolled out at that time
+    #                 # and backtrack to resolve it with the optimizer
+    #                 bad_rollout.append(a-1)
+    #                 used_rollout = False
+    #                 x_hist[a] = None 
+    #                 path = path[:-1]
+    #                 a -=1
+    #                 continue
 
-                used_rollout = False
+    #             used_rollout = False
 
-            a += 1
+    #         a += 1
            
-        rollout_success = len(path) and self.goal_f(0, path[-1].end_state, targets) < 1e-3
-        if success:
-            self.n_plans_run += 1
+    #     rollout_success = len(path) and self.goal_f(0, path[-1].end_state, targets) < 1e-3
+    #     if success:
+    #         self.n_plans_run += 1
 
-        if not len(path):
-            print('NO PATH SAMPLED FOR', plan.actions)
+    #     if not len(path):
+    #         print('NO PATH SAMPLED FOR', plan.actions)
 
-        if rollout_success:
-            self.n_plans_suc_run += 1
-            self.add_task_paths([path])
+    #     if rollout_success:
+    #         self.n_plans_suc_run += 1
+    #         self.add_task_paths([path])
 
-        print('Plans run vs. success:', 
-              self.n_plans_run, 
-              self.n_plans_suc_run, 
-              self.process_id, 
-              time.time()-init_t, 
-              success, 
-              rollout_success,)
+    #     print('Plans run vs. success:', 
+    #           self.n_plans_run, 
+    #           self.n_plans_suc_run, 
+    #           self.process_id, 
+    #           time.time()-init_t, 
+    #           success, 
+    #           rollout_success,)
 
-        return success, True, path, info
+    #     return success, True, path, info
 
 
     def run_action(self, 

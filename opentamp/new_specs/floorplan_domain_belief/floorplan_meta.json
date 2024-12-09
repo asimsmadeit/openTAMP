@@ -35,7 +35,8 @@
             "value": "Vector2d"
         },
         "Target": {
-            "value": "Vector2d"
+            "value": "Vector2d",
+            "belief": "UniformPrior"
         },
         "Obstacle": {
             "value": "Vector2d"

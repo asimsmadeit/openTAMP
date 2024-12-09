@@ -45,8 +45,8 @@ N_OPTIMIZERS = 0
 N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
-OBS_DIM = 2
-ROLLOUT_LEN = 3
+OBS_DIM = 5
+ROLLOUT_LEN = 20
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
@@ -83,15 +83,15 @@ def build_hist_info(path):
     else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1.])]
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
-    # if a_num_idx <= len(conditioned_targ)-1:
-    #     targ_pred = conditioned_targ[a_num_idx]
-    # else:
-    #     targ_pred = plan.params['targ'].value[:,0]
+    if a_num_idx <= len(conditioned_targ)-1:
+        targ_pred = conditioned_targ[a_num_idx] - plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]]
+    else:
+        targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,plan.actions[-1].active_timesteps[0]]
     # if len(conditioned_targ) > 0:
     #     targ_pred = conditioned_targ[0] ## repeat relative pose of target
     # else:
     
-    targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,0] ## relative pose of target from the initial robot pose
+    # targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,0] ## relative pose of target from the initial robot pose
     
     return targ_pred
 

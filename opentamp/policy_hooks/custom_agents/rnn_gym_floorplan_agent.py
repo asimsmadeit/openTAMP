@@ -2,6 +2,7 @@ import opentamp.policy_hooks.utils.policy_solver_utils as utils
 from opentamp.policy_hooks.custom_agents.rnn_gym_agent import RnnGymAgent
 from opentamp.core.util_classes.floorplan_predicates import *
 from opentamp.core.util_classes.matrix import Vector2d
+from opentamp.core.util_classes.beliefs import UniformPrior
 from opentamp.core.internal_repr.parameter import *
 
 import numpy as np
@@ -110,6 +111,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             {
                 'name': 'targ',
                 'value': target[0],
+                'belief': [1000, 0.0, 0.0, 5.0, 5.0],
                 'type': 'Target'
             }
         )
@@ -170,7 +172,6 @@ class RnnGymFloorplanAgent(RnnGymAgent):
                 'type': 'Vantage'
             }
         )
-
 
         # new_obj_dict = {'r1': room1, 'r2': room2, 'r3': room3, 'door1': door1, 'door2': door2, 'l0': l0, 'l1': l1, 'l2': l2, 'l3': l3, 'l4': l4, 'l5': l5, 'l6': l6, 'o1': o1}
 
