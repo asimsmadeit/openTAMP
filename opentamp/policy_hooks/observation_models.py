@@ -328,7 +328,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         # uninitialized parameters
         self.approx_params = {'weights'+str(os.getpid()): None, 'locs'+str(os.getpid()): None, 'scales'+str(os.getpid()): None}
         self.obs_dist = 2.0
-        self.num_obstacles = 1
+        self.num_obstacles = 0
         self.active_planned_observations = {'obs'+str(i+1): torch.empty((2,)).detach() for i in range(self.num_obstacles)}
         self.low_bound = None
         self.high_bound = None
