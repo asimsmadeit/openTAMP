@@ -84,8 +84,14 @@ def build_hist_info(path):
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
     if a_num_idx <= len(conditioned_targ)-1:
-        targ_pred = conditioned_targ[a_num_idx] - plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]]
+        start_ts = plan.actions[a_num_idx].active_timesteps[0]
+        angle = -plan.params['rob'].theta[:,start_ts][0]
+        rot_mat = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+        targ_pred = conditioned_targ[a_num_idx] - plan.params['rob'].pose[:,start_ts]
     else:
+        start_ts = plan.actions[-1].active_timesteps[0]
+        angle = -plan.params['rob'].theta[:,start_ts][0]
+        rot_mat = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
         targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,plan.actions[-1].active_timesteps[0]]
     # if len(conditioned_targ) > 0:
     #     targ_pred = conditioned_targ[0] ## repeat relative pose of target
@@ -144,8 +150,8 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'cont_obs_include': [#utils.LIDAR_ENUM,
                         utils.MJC_SENSOR_ENUM,
-                        utils.PAST_MJCOBS_ENUM,
-                        # utils.PAST_ANG_ENUM,
+                        # utils.PAST_MJCOBS_ENUM,
+                        utils.PAST_TARG_ENUM,
                         # utils.TASK_ENUM,
                         # utils.PAST_RECUR_ENUM,
                         # utils.PAST_TASK_ENUM
@@ -168,7 +174,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
         'prim_obs_include': [
                             #  utils.THETA_VEC_ENUM,
                             utils.MJC_SENSOR_ENUM,
-                            utils.PAST_MJCOBS_ENUM,
+                            utils.PAST_TARG_ENUM,
                             # utils.PAST_RECUR_ENUM,
                             utils.PAST_TASK_ENUM
                             # utils.PAST_TASK_ENUM,
