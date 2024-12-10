@@ -456,28 +456,28 @@ class Server(object):
         #        samples[0].source_label = ''
 
         for ind, sample in enumerate(samples):
-            mu = sample.get_prim_out()
+            mu = sample.get_prim_out()[:1, :]
             tgt_mu = np.concatenate((tgt_mu, mu))
-            tgt_x = np.concatenate((tgt_x, sample.get_X()))
+            tgt_x = np.concatenate((tgt_x, sample.get_X()[:1,:]))
             st, et = 0, sample.T # st, et = sample.step * sample.T, (sample.step + 1) * sample.T
             #aux = np.ones(sample.T)
             #if sample.task_start: aux[0] = 0.
             aux = int(sample.opt_strength) * np.ones(sample.T)
-            tgt_aux = np.concatenate((tgt_aux, aux))
+            tgt_aux = np.concatenate((tgt_aux, aux[:1]))
             wt = np.array([sample.prim_use_ts[t] * self.prim_decay**t for t in range(sample.T)])
             if sample.task_start and ind > 0 and sample.opt_strength > 0.999: wt[0] = self.prim_first_wt
             # if sample.opt_strength < 1-1e-3: wt[:] *= self.explore_wt
             wt[:] *= sample.wt
-            tgt_wt = np.concatenate((tgt_wt, wt))
+            tgt_wt = np.concatenate((tgt_wt, wt[:1]))
             obs = sample.get_prim_obs()
             if np.any(np.isnan(obs)):
                 print("NAN IN OBS PRIM:", obs, sample.task, 'SAMPLE')
-            obs_data = np.concatenate((obs_data, obs))
+            obs_data = np.concatenate((obs_data, obs[:1,:]))
             prc = np.concatenate([self.agent.get_mask(sample, enum) for enum in self.discrete_opts], axis=-1)
             # if not self.config['hl_mask']:
             #     prc[:] = 1.
             # prc = np.ones((sample.T,dP))
-            tgt_prc = np.concatenate((tgt_prc, prc))
+            tgt_prc = np.concatenate((tgt_prc, prc[:1,:]))
 
         if len(tgt_mu):
             print('Sending update to primitive net')

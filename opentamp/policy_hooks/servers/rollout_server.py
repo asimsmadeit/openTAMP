@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 3
+ROLLOUT_HORIZON = 20
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -235,8 +235,9 @@ class RolloutServer(Server):
 
             # print(samp)
             # breakpoint()
-            print([s.get(MJC_SENSOR_ENUM).shape for s in path])
-            print([s.get_cont_out()[-1,:].shape for s in path])
+            # print([s.get(MJC_SENSOR_ENUM) for s in path])
+            print([s.task[0] for s in path])
+            print([s.get_cont_out()[-1,:] for s in path])
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             # print([s.get(MJC_SENSOR_ENUM)[-1,:] for s in path])
             # print([s.get(TARG_ENUM)[-1,:] for s in path])
