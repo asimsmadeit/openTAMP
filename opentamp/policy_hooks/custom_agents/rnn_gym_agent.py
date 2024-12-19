@@ -13,7 +13,7 @@ class RnnGymAgent(GymAgent):
         self.curr_obs = self.gym_env.reset()
         self.curr_state = self.gym_env.curr_state
         self.num_tasks = 0
-        self.curr_targ = np.array([0., 0.])
+        self.curr_targ = np.array([0., 0., 0.])
         self.past_targ = np.array([0.])
         self.past_point = 0
         self.past_val = 0
