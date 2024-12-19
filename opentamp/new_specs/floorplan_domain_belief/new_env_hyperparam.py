@@ -124,9 +124,12 @@ def skolem_populate_fcn(plan, a_num_idx, repln=False):
 
     vantage_points = np.array([np.array([2., 1.]), np.array([3., 1.]), np.array([4., 2.]), np.array([4., 3.]), np.array([3., 4.]), np.array([2., 4.]), np.array([1., 3.]), np.array([1., 2.])])
     vantage_points_theta = np.array([np.array([0]), np.array([np.pi/4]), np.array([np.pi/2]), np.array([3*np.pi/4]), np.array([np.pi]), np.array([5*np.pi/4]), np.array([3*np.pi/2]), np.array([7*np.pi/4])])
+    
+    rob_angle = plan.params['rob'].theta[:,plan.actions[a_num_idx].active_timesteps[0]]
+    theta_offset = rob_angle - (rob_angle % (2 * np.pi))
 
     closest_idx = np.argmin(np.linalg.norm(plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]] - vantage_points, axis=1))
-    plan.params['vantage'].value = np.concatenate([vantage_points[(closest_idx + 1) % len(vantage_points)], vantage_points_theta[(closest_idx + 1) % len(vantage_points_theta)]]).reshape((3,1))
+    plan.params['vantage'].value = np.concatenate([vantage_points[(closest_idx + 1) % len(vantage_points)], vantage_points_theta[(closest_idx + 1) % len(vantage_points_theta)] - theta_offset]).reshape((3,1))
     # breakpoint()
 
     # if not repln:
