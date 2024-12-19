@@ -540,7 +540,7 @@ class MotionServer(Server):
                         if replan_fail_step > -1:
                             for tmp_a_idx in range(node.replan_start, anum):
                                 ## TODO make domain independent -- 
-                                node.conditioned_targ[tmp_a_idx] = plan.params['targ'].value[:,0].copy()
+                                node.conditioned_targ[tmp_a_idx] = plan.params['vantage'].value[:,0].copy()
                         
                         for param in plan.belief_params:
                             ## set new assumed value for planning to sample from belief -- random choice
