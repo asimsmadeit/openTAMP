@@ -168,7 +168,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         new_obj_arr.append(
             {
                 'name': 'vantage',
-                'value': np.array([0., 0.]),
+                'value': np.array([0., 0., 0.]),
                 'type': 'Vantage'
             }
         )

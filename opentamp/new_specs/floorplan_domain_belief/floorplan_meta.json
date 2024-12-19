@@ -1,7 +1,7 @@
 {
     "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage", "Origin"],
     "attribute_imports": {
-        "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d"],
+        "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d", "Vector3d"],
         "opentamp.core.util_classes.beliefs": ["UniformPrior"]
     },
     "predicates_import_path": "opentamp.core.util_classes.floorplan_predicates",
@@ -29,7 +29,7 @@
             "value": "Vector2d"
         },
         "Vantage": {
-            "value": "Vector2d"
+            "value": "Vector3d"
         },
         "Origin": {
             "value": "Vector2d"
@@ -58,10 +58,13 @@
         "RobotAtTarget": ["Robot", "Target"],
         "RobotNearTarget": ["Robot", "Target"],
         "RobotNearVantage": ["Robot", "Vantage"],
+        "RobotAtVantage": ["Robot", "Vantage"],
+        "TargetValueAtMeanBelief": ["Target"],
         "CertainPosition": ["Target"],
         "BAvoidObs": ["Robot", "Obstacle"],
         "IsMP": ["Robot"],
         "PointingAtTargetDotProd": ["Robot", "Target"],
+        "PointingAtVantageDotProd": ["Robot", "Vantage"],
         "IsStationary": ["Robot"],
         "StationaryPoint": ["Robot"],
         "StationaryBase": ["Robot"],

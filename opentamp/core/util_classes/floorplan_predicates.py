@@ -533,6 +533,85 @@ class RobotAtTarget(ExprPredicate):
         )
 
 
+
+class RobotAtVantage(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
+        b = np.zeros((2,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(RobotAtVantage, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class PointingAtVantageDotProd(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("theta", np.array([0], dtype=np.int_))]),
+            (self.vantage, [("value", np.array([2], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.array([[1., -1.]])
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(PointingAtVantageDotProd, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
 class RobotAtOrigin(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -913,12 +992,61 @@ class CertainPosition(ExprPredicate):
     def test(self, time, negated=False, tol=None):
         time_trunc = min(self.target.belief.samples.shape[2]-1, time)
 
-        diff_vec = self.target.belief.samples[:,:,time_trunc].detach().numpy() - self.target.value[:,0]
+        diff_vec = self.target.belief.samples[:,:,time_trunc].detach().numpy() - self.target.belief.samples[:,:,time_trunc].detach().numpy().mean(axis=0)
 
         if negated:
-            return not np.max(np.abs(diff_vec) >= 1.0, axis=0).mean() <= 0.1
+            return not np.max(np.abs(diff_vec) >= 0.2, axis=1).mean() <= 0.2
         
-        return np.max(np.abs(diff_vec) >= 1.0, axis=0).mean() <= 0.1
+        return np.max(np.abs(diff_vec) >= 0.2, axis=1).mean() <= 0.2
+    
+class TargetValueAtMeanBelief(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.target,) = params
+        attr_inds = OrderedDict(
+            [(self.target, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.zeros((1, 2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(TargetValueAtMeanBelief, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=1
+        )
+
+    def test(self, time, negated=False, tol=None):
+        time_trunc = min(self.target.belief.samples.shape[2]-1, time)
+
+        diff_vec = self.target.belief.samples[:,:,time_trunc].detach().numpy().mean(axis=0) - self.target.value[:,0]
+
+        if negated:
+            return not np.linalg.norm(diff_vec) <= 0.1
+        
+        return np.linalg.norm(diff_vec) <= 0.1
 
 
 class PathClear(ExprPredicate):

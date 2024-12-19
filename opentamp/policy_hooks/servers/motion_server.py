@@ -182,7 +182,7 @@ class MotionServer(Server):
                 node.belief_true = self.agent.gym_env.sample_belief_true()
                 print('Node Belief True: ', node.belief_true)
 
-            self.config['skolem_populate_fcn'](plan)
+            self.config['skolem_populate_fcn'](plan, a_num_idx=0)
 
             for param in plan.belief_params:
                 if self._hyperparams['assume_true']:
@@ -201,6 +201,8 @@ class MotionServer(Server):
             plan.observation_model.set_active_planned_observations(planned_obs)
             
             plan.set_mc_lock(self.config['mc_lock'])
+        # debug here for plan status
+        # breakpoint()
         
         print('Full Conditioned Obs At Start: ', node.conditioned_obs)
         print('Full Conditioned Targs At Start: ', node.conditioned_targ)
@@ -441,6 +443,9 @@ class MotionServer(Server):
 
 
     def parse_failed(self, plan, node, prev_t, replan_fail_step):        
+        ## debug here for plan status
+        # breakpoint()
+        
         if replan_fail_step > -1:
             fail_step = replan_fail_step
             fail_pred = None
@@ -496,7 +501,7 @@ class MotionServer(Server):
         n_problem = node.get_problem(fail_step, fail_pred, fail_negated)
         removed_pred = None
         ## TODO make domain independent -- skolem logic for facts (instead of just values), make it so that initial logic is actually evaluated on the *current* state of the problem
-        ## Q: why was this not the case before?
+        ## (also includes some of the code below -- lots of unnecessary hard coding here)
         swap_room = False
         # for pred in [p for p in n_problem.init_state.preds]:
         #     if pred.get_type() == 'TargetInRoom':
@@ -539,7 +544,7 @@ class MotionServer(Server):
                         
                         for param in plan.belief_params:
                             ## set new assumed value for planning to sample from belief -- random choice
-                            self.config['skolem_populate_fcn'](plan, repln=True)
+                            self.config['skolem_populate_fcn'](plan, a_num_idx=anum, repln=True)
                             
                             if self._hyperparams['assume_true']:
                                 new_assumed_goal[param.name] = node.belief_true[param.name]
@@ -548,6 +553,8 @@ class MotionServer(Server):
                             if param.is_symbol():
                                 param.value[:, 0] = new_assumed_goal[param.name]
                                 print('Planned value: ', param.value[:, 0])
+                                # debug here for plan status
+                                # breakpoint()
                             else:
                                 param.pose[:, a.active_timesteps[0]] = new_assumed_goal[param.name].detach().numpy()
 

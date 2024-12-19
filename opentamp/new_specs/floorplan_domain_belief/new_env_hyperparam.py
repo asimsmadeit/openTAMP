@@ -87,12 +87,12 @@ def build_aux_info(plan, conditioned_targ, a_num_idx):
         start_ts = plan.actions[a_num_idx].active_timesteps[0]
         angle = -plan.params['rob'].theta[:,start_ts][0]
         rot_mat = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
-        targ_pred = conditioned_targ[a_num_idx] - plan.params['rob'].pose[:,start_ts]
+        targ_pred = conditioned_targ[a_num_idx]
     else:
         start_ts = plan.actions[-1].active_timesteps[0]
         angle = -plan.params['rob'].theta[:,start_ts][0]
         rot_mat = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
-        targ_pred = plan.params['targ'].value[:,0] - plan.params['rob'].pose[:,plan.actions[-1].active_timesteps[0]]
+        targ_pred = plan.params['vantage'].value[:,0]
     # if len(conditioned_targ) > 0:
     #     targ_pred = conditioned_targ[0] ## repeat relative pose of target
     # else:
@@ -102,11 +102,52 @@ def build_aux_info(plan, conditioned_targ, a_num_idx):
     return targ_pred
 
 ## populate the planning with custom skolem values
-def skolem_populate_fcn(plan, repln=False):
+def skolem_populate_fcn(plan, a_num_idx, repln=False):
+    vantage_points = np.array([np.array([2.5, 1.25]), np.array([2.5, 1.25]), np.array([3.75, 2.5]), np.array([3.75, 2.5]), np.array([2.5, 3.75]), np.array([2.5, 3.75]), np.array([1.25, 2.5]), np.array([1.25, 2.5])])
+    vantage_points_theta = np.array([np.array([-np.pi/4]), np.array([+np.pi/4]), np.array([np.pi/4]), np.array([3*np.pi/4]), np.array([3*np.pi/4]), np.array([5*np.pi/4]), np.array([5*np.pi/4]), np.array([7*np.pi/4])])
+
     if not repln:
-        plan.params['vantage'].value = plan.params['rob'].pose[:,0].copy().reshape((2, 1))
+        # closest vantage point
+        closest_idx = np.argmin(np.linalg.norm(plan.params['rob'].pose[:,0] - vantage_points, axis=1))
+        closest_vantage_point = vantage_points[closest_idx]
+        closest_vantage_point_theta = vantage_points_theta[closest_idx]
+        plan.params['vantage'].value = np.concatenate([closest_vantage_point, closest_vantage_point_theta]).reshape((3,1))
     else:
-        plan.params['vantage'].value = plan.params['targ'].value.copy()
+        # closest vantage point
+
+        ## initial check to see if there are many particles in the ray
+        def is_in_ray(a_pose, target):
+            ray_width = np.pi / 4  ## has 45-degree field of view on either side
+            adjust_a_pose = (a_pose+np.pi/2)%(2*np.pi) -np.pi/2
+            if target[0] > 0:
+                return np.abs(np.arctan(target[1]/target[0]) - (adjust_a_pose)) <= ray_width
+            else:
+                return np.abs(np.arctan(target[1]/target[0]) - (adjust_a_pose - np.pi)) <= ray_width
+
+        num_particles_in_ray = 0
+        for j in range(len(plan.params['targ'].belief.samples[:, :, -1])):
+            if is_in_ray(plan.params['rob'].theta[:,plan.actions[a_num_idx].active_timesteps[0]], plan.params['targ'].belief.samples[j, :, plan.actions[a_num_idx].active_timesteps[0]] - plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]]):
+                num_particles_in_ray += 1
+        if num_particles_in_ray >= 900:
+            return ## do not advance to the next vantage point
+
+        # breakpoint()
+        
+        ## otherwise, advance to the next vantage point
+        for vantage_idx, vantage_point in enumerate(vantage_points):
+            if np.linalg.norm(plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]] - vantage_point) < 0.5 and np.linalg.norm(plan.params['rob'].theta[:,plan.actions[a_num_idx].active_timesteps[0]] - vantage_points_theta[vantage_idx]) < 0.1:
+                print('Advancing to the next vantage point, index: ', vantage_idx)
+                plan.params['vantage'].value = np.concatenate([vantage_points[(vantage_idx + 1) % len(vantage_points)], vantage_points_theta[(vantage_idx + 1) % len(vantage_points_theta)]]).reshape((3,1))
+                return
+        
+        # if not found, 0=1
+        assert False ## should not be reached
+
+     
+    # if not repln:
+    #     plan.params['vantage'].value = plan.params['rob'].pose[:,0].copy().reshape((2, 1))
+    # else:
+    #     plan.params['vantage'].value = plan.params['targ'].value.copy()
 
 def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
@@ -195,7 +236,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'sensor_dims': {
                 # utils.OBJ_POSE_ENUM: 2,
-                utils.DEST_PRED: 2,
+                utils.DEST_PRED: 3,
                 utils.PAST_ANG_ENUM: 1,
                 utils.TARG_ENUM: 2,
                 utils.PAST_TARG_ENUM: 2,

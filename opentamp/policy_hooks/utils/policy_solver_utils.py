@@ -145,7 +145,7 @@ ACC = 4
 JOINT = 5
 
 ## Misc Constants
-EXPAND_LIMIT = 30
+EXPAND_LIMIT = 60
 
 
 def get_state_action_inds(plan, robot_name, attr_map, x_params={}, u_params={}):

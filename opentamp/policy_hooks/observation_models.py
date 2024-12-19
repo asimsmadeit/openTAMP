@@ -363,72 +363,89 @@ class ParticleFilterTargetObservationModel(ObservationModel):
         # rdul_magnitude = 1
 
         init_pose = params['rob'].pose[:,fail_ts]
+        init_theta = params['rob'].theta[:,fail_ts][0]
 
-        room_left_corn = [np.array([0.0, 2.5]), np.array([2.5,2.5]), np.array([2.5, 0.]), np.array([0.,0.])]
+        center_of_beam = init_pose + np.array([np.cos(init_theta), np.sin(init_theta)]) * 1.0
 
-        curr_skolem_idx = 0
-        for i in range(4):
-            if ((room_left_corn[i].reshape(2,1) <= init_pose.reshape(2,1)).all() and (init_pose.reshape(2,1) <= (room_left_corn[i] + np.ones(2,) * 2.5).reshape(2,1)).all()):
-                curr_skolem_idx = i
+        closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params[obs_id].belief.samples[:, :, fail_ts].mean(axis=0), axis=1))
+        # closest_particle = params[obs_id].belief.samples[closest_idx_arr[0], :, fail_ts]
 
-        init_skolem_idx = curr_skolem_idx
+        for idx in closest_idx_arr:
+            closest_to_particle_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - params[obs_id].belief.samples[idx, :, fail_ts], axis=1))
+            for j in range(len(closest_to_particle_idx_arr)):
+                if np.linalg.norm(params[obs_id].belief.samples[closest_to_particle_idx_arr[j], :, fail_ts] - params[obs_id].belief.samples[idx, :, fail_ts]) > 1.0:
+                    break
+            if j >= 100:
+                break
 
-        rad = 0.25
+        log_likelihood[idx] = 1.0
+        return log_likelihood
 
-        while True:
-            low_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 - rad)
-            high_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 + rad)
+        # room_left_corn = [np.array([0.0, 2.5]), np.array([2.5,2.5]), np.array([2.5, 0.]), np.array([0.,0.])]
 
-            closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - (low_bound + np.ones((2,)) * rad), axis=1))
+        # curr_skolem_idx = 0
+        # for i in range(4):
+        #     if ((room_left_corn[i].reshape(2,1) <= init_pose.reshape(2,1)).all() and (init_pose.reshape(2,1) <= (room_left_corn[i] + np.ones(2,) * 2.5).reshape(2,1)).all()):
+        #         curr_skolem_idx = i
+
+        # init_skolem_idx = curr_skolem_idx
+
+        # rad = 0.25
+
+        # while True:
+        #     low_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 - rad)
+        #     high_bound = room_left_corn[curr_skolem_idx] + np.ones(2,) * (1.25 + rad)
+
+        #     closest_idx_arr = np.argsort(np.linalg.norm(params[obs_id].belief.samples[:, :, fail_ts] - (low_bound + np.ones((2,)) * rad), axis=1))
             
-            # for i in range(params['targ'].belief.samples.shape[0]):
-            closest_idx = closest_idx_arr[i]
-            closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
-            # if not in current room
-            if (low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all():
-                log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
-                return log_likelihood
+        #     # for i in range(params['targ'].belief.samples.shape[0]):
+        #     closest_idx = closest_idx_arr[i]
+        #     closest_obs = params[obs_id].belief.samples[closest_idx, :, fail_ts]
+        #     # if not in current room
+        #     if (low_bound.reshape(2,1) <= closest_obs.numpy().reshape(2,1)).all() and (closest_obs.numpy().reshape(2,1) <= high_bound.reshape(2,1)).all():
+        #         log_likelihood[closest_idx] = 1.  ## propose the highest priority towards nearest to waypoint
+        #         return log_likelihood
 
-            # arr_in_low = np.min(low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,fail_ts].numpy(), axis=1)
-            # arr_in_high = np.min(params['targ'].belief.samples[:,:,fail_ts].numpy() <= high_bound.reshape(1, 2), axis=1)
-            # in_room_arr = np.minimum(arr_in_low, arr_in_high)
+        #     # arr_in_low = np.min(low_bound.reshape(1, 2) <= params['targ'].belief.samples[:,:,fail_ts].numpy(), axis=1)
+        #     # arr_in_high = np.min(params['targ'].belief.samples[:,:,fail_ts].numpy() <= high_bound.reshape(1, 2), axis=1)
+        #     # in_room_arr = np.minimum(arr_in_low, arr_in_high)
 
-            # in_room_obs = params[obs_id].belief.samples[in_room_arr, :, fail_ts]
+        #     # in_room_obs = params[obs_id].belief.samples[in_room_arr, :, fail_ts]
             
-            # dists_to_other_obs = np.linalg.norm(in_room_obs - closest_obs, axis=1)
-            # closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
+        #     # dists_to_other_obs = np.linalg.norm(in_room_obs - closest_obs, axis=1)
+        #     # closest_to_obs_idx_arr = np.argsort(dists_to_other_obs)
 
-            # j = dists_to_other_obs.shape[0]
+        #     # j = dists_to_other_obs.shape[0]
 
 
-            # for j in range(len(closest_to_obs_idx_arr)):
-            #     if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
-            #       break
+        #     # for j in range(len(closest_to_obs_idx_arr)):
+        #     #     if dists_to_other_obs[closest_to_obs_idx_arr[j]] > 2.0:
+        #     #       break
 
             
-            # for i in range(self.num_obstacles):
-            #     obs_id = 'targ'
-            #     for idx in range(params[obs_id].belief.samples.shape[0]):
-            #         ## initialize log_likelihood to prior probability
+        #     # for i in range(self.num_obstacles):
+        #     #     obs_id = 'targ'
+        #     #     for idx in range(params[obs_id].belief.samples.shape[0]):
+        #     #         ## initialize log_likelihood to prior probability
 
-            #         log_likelihood[idx] = params[obs_id].belief.dist.log_prob(params[obs_id].belief.samples[idx, :, fail_ts]).sum().item()
+        #     #         log_likelihood[idx] = params[obs_id].belief.dist.log_prob(params[obs_id].belief.samples[idx, :, fail_ts]).sum().item()
 
-            #         ## add in terms for the forward model
-            #         for obs_active_ts in prefix_obs:
-            #             obs_vec = params[obs_id].belief.samples[idx,:,fail_ts]
-            #             mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
-            #             rel_vec = mod_obs_vec - params['rob'].pose[:,obs_active_ts[1]-1]
-            #             if np.linalg.norm(rel_vec) <= self.obs_dist:
-            #                 ## sample around the true belief, with extremely low variation / error
-            #                 log_likelihood[idx] += dist.MultivariateNormal(params[obs_id].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts][obs_id])
-            #             else:
-            #                 ## sample from prior dist -- have no additional knowledge, don't read it
-            #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
+        #     #         ## add in terms for the forward model
+        #     #         for obs_active_ts in prefix_obs:
+        #     #             obs_vec = params[obs_id].belief.samples[idx,:,fail_ts]
+        #     #             mod_obs_vec = torch.sign(obs_vec) * (torch.abs(obs_vec))
+        #     #             rel_vec = mod_obs_vec - params['rob'].pose[:,obs_active_ts[1]-1]
+        #     #             if np.linalg.norm(rel_vec) <= self.obs_dist:
+        #     #                 ## sample around the true belief, with extremely low variation / error
+        #     #                 log_likelihood[idx] += dist.MultivariateNormal(params[obs_id].belief.samples[idx,:,fail_ts], (0.01 * torch.eye(2))).log_prob(prefix_obs[obs_active_ts][obs_id])
+        #     #             else:
+        #     #                 ## sample from prior dist -- have no additional knowledge, don't read it
+        #     #                 log_likelihood[idx] += dist.MultivariateNormal((torch.zeros((2,))).to(DEVICE), 0.01 * torch.eye(2)).log_prob(prefix_obs[obs_active_ts][obs_id])
 
-            curr_skolem_idx = (curr_skolem_idx + 1) % 4
+        #     curr_skolem_idx = (curr_skolem_idx + 1) % 4
 
-            if curr_skolem_idx == init_skolem_idx:
-                rad += 0.25
+        #     if curr_skolem_idx == init_skolem_idx:
+        #         rad += 0.25
 
             # if rdul_idx == 0:
             #     rdul_magnitude += 1
@@ -558,7 +575,7 @@ class ParticleFilterTargetObservationModel(ObservationModel):
                 #         max_obs = obs
 
                 # max_obs_dict[obs_id] = max_obs
-            
+                        
             return max_obs_dict
 
         ## sample through strict prefix of current obs

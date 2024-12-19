@@ -64,7 +64,8 @@ class FloorplanEnv(gym.Env):
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
         if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-            obs_arr.append(rel_pose)
+            rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+            obs_arr.append(rel_pose) ## give target pose in relative frame...
         else:
             obs_arr.append(np.array([-10., -10.]))
 
