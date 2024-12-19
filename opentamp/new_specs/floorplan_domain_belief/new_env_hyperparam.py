@@ -80,7 +80,7 @@ def build_hist_info(path):
         [0.] + [s.task[0] for s in path],
         mjc_obs_array,
         path[-1].get_cont_out()[-1]] if path \
-    else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1.])]
+    else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1., -1])]
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
     if a_num_idx <= len(conditioned_targ)-1:
