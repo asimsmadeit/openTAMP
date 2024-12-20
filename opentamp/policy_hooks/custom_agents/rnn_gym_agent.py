@@ -18,21 +18,21 @@ class RnnGymAgent(GymAgent):
         self.past_point = 0
         self.past_val = 0
         self.past_task = -1.0
-        self.horizon = 20
-        self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * self.horizon)
+        self.horizon = 40
+        self.past_task_arr = np.array([np.inf] * (self.horizon+1))
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * (self.horizon+1))
 
     def reset_to_state(self, x, render=False):
         self.curr_obs = self.gym_env.reset_to_state(x, render=render)
         self.curr_state = self.gym_env.curr_state
-        self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * self.horizon)
+        self.past_task_arr = np.array([np.inf] * (self.horizon+1))
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * (self.horizon+1))
 
     def reset(self, m):
         self.curr_obs = self.gym_env.reset()
         self.curr_state = self.gym_env.curr_state
-        self.past_task_arr = np.array([np.inf] * self.horizon)
-        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * self.horizon)
+        self.past_task_arr = np.array([np.inf] * (self.horizon+1))
+        self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * (self.horizon+1))
 
     ## subclass as needed for different kinds of sample populations (e.g. RNN stuff)
     def fill_sample(self, cond, sample, mp_state, t, task, fill_obs=False, targets=None):
@@ -48,7 +48,7 @@ class RnnGymAgent(GymAgent):
         sample.set(utils.PAST_TASK_ARR_ENUM, self.past_task_arr, t)
         sample.set(utils.PAST_MJCOBS_ARR_ENUM, self.past_obs_arr, t)
         obs_dim = self.gym_env.observation_space.shape[0]
-        sample.set(utils.PAST_MJCOBS_ENUM, self.past_obs_arr[(self.num_tasks)*obs_dim:(self.num_tasks+1)*obs_dim], t)
+        sample.set(utils.PAST_MJCOBS_ENUM, self.past_obs_arr[(self.num_tasks+1)*obs_dim:(self.num_tasks+2)*obs_dim], t)
         sample.set(utils.PAST_TARG_ENUM, self.past_targ, t=t)
         sample.set(utils.PAST_RECUR_ENUM, np.concatenate([self.past_task_arr.reshape((-1,1)), self.past_obs_arr.reshape(-1, obs_dim)], axis=1).flatten(), t)
         # sample.set(utils.PAST_MJCOBS_ARR_CURR_ENUM, sample., t)
@@ -64,10 +64,10 @@ class RnnGymAgent(GymAgent):
         self.past_point = hist_info[2]
         self.past_val = hist_info[3]
         self.past_task = hist_info[4]
-        self.past_task_arr[:self.num_tasks+1] = hist_info[5][:self.num_tasks+1]
+        self.past_task_arr[:self.num_tasks+2] = hist_info[5][:self.num_tasks+2]
         obs_dim = self.gym_env.observation_space.shape[0]
         # try:
-        self.past_obs_arr[:(self.num_tasks+1)*obs_dim] = hist_info[6][:(self.num_tasks+1)*obs_dim]
+        self.past_obs_arr[:(self.num_tasks+2)*obs_dim] = hist_info[6][:(self.num_tasks+2)*obs_dim]
 
         # except:
         #     pass

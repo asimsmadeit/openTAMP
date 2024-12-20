@@ -46,7 +46,7 @@ N_DIRS = 16
 N_GRASPS = 4
 TIME_LIMIT = 14400
 OBS_DIM = 5
-ROLLOUT_LEN = 20
+ROLLOUT_LEN = 40
 
 ## gets the task nums for the plan, repeating the last action if necessary
 def get_task_nums(plan, agent):
@@ -68,19 +68,22 @@ def build_hist_info(path):
         path = path[:ROLLOUT_LEN - 1]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:]]))  for i, s in enumerate(path)])
+    if not path:
+        mjc_obs_array = torch.tensor([[0.]*(2*OBS_DIM)] )
+    else:
+        mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:]]))  for i, s in enumerate(path)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:]]))  for i, s in enumerate(path[-1:])])
     mjc_obs_array = torch.flatten(mjc_obs_array)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
-
+    
     return [len(path),
         np.array([0.]), 
         sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
         sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
         (path[-1].task)[0],
-        [0.] + [s.task[0] for s in path],
+        [-1, -1.] + [s.task[0] for s in path],
         mjc_obs_array,
         path[-1].get_cont_out()[-1,:2]] if path \
-    else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([-1.,-1.])]
+    else [len(path), np.array([0.]), 0, 0, -1.0, [-1., -1.], mjc_obs_array, np.array([-1.,-1.])]
 
 def build_aux_info(plan, conditioned_targ, a_num_idx):
     if a_num_idx <= len(conditioned_targ)-1:
@@ -122,8 +125,8 @@ def skolem_populate_fcn(plan, a_num_idx, repln=False):
     if num_particles_in_ray >= 900:
         return ## do not advance to the next vantage point
 
-    vantage_points = np.array([np.array([2., 1.]), np.array([3., 1.]), np.array([4., 2.]), np.array([4., 3.]), np.array([3., 4.]), np.array([2., 4.]), np.array([1., 3.]), np.array([1., 2.])])
-    vantage_points_theta = np.array([np.array([0]), np.array([np.pi/4]), np.array([np.pi/2]), np.array([3*np.pi/4]), np.array([np.pi]), np.array([5*np.pi/4]), np.array([3*np.pi/2]), np.array([7*np.pi/4])])
+    vantage_points = np.array([np.array([1., 1.]), np.array([2.5, 1.]), np.array([4., 1.]), np.array([4., 2.5]), np.array([4., 4.]), np.array([2.5, 4.]), np.array([1., 4.]), np.array([1., 2.5])])
+    vantage_points_theta = np.array([np.array([0]), np.array([0]), np.array([np.pi/2]), np.array([np.pi/2]), np.array([np.pi]), np.array([np.pi]), np.array([3*np.pi/2]), np.array([3*np.pi/2])])
     
     rob_angle = plan.params['rob'].theta[:,plan.actions[a_num_idx].active_timesteps[0]]
     theta_offset = rob_angle - (rob_angle % (2 * np.pi))
@@ -193,6 +196,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
 
         'obs_include': [#utils.LIDAR_ENUM,
                         utils.MJC_SENSOR_ENUM,
+                        utils.PAST_MJCOBS_ENUM,
                         # utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         # utils.TASK_ENUM,
@@ -270,9 +274,9 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                 utils.PAST_POINT_ENUM: 1,
                 utils.PAST_VAL_ENUM: 1,
                 utils.PAST_TASK_ENUM: 1,
-                utils.PAST_TASK_ARR_ENUM: 20,
-                utils.PAST_MJCOBS_ARR_ENUM: 20 * FloorplanEnvWrapper().observation_space.shape[0],
-                utils.PAST_RECUR_ENUM: 20 + 20 * (FloorplanEnvWrapper().observation_space.shape[0]),
+                utils.PAST_TASK_ARR_ENUM: ROLLOUT_LEN + 1,
+                utils.PAST_MJCOBS_ARR_ENUM: (ROLLOUT_LEN+1) * FloorplanEnvWrapper().observation_space.shape[0],
+                utils.PAST_RECUR_ENUM: (ROLLOUT_LEN+1) + (ROLLOUT_LEN+1) * (FloorplanEnvWrapper().observation_space.shape[0]),
                 # utils.LIDAR_ENUM: N_DIRS,
                 utils.MJC_SENSOR_ENUM: FloorplanEnvWrapper().observation_space.shape[0],
                 utils.IM_ENUM: 256 * 256 * 3,
