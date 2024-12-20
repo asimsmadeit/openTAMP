@@ -132,7 +132,9 @@ def skolem_populate_fcn(plan, a_num_idx, repln=False):
     theta_offset = rob_angle - (rob_angle % (2 * np.pi))
 
     closest_idx = np.argmin(np.linalg.norm(plan.params['rob'].pose[:,plan.actions[a_num_idx].active_timesteps[0]] - vantage_points, axis=1))
-    plan.params['vantage'].value = np.concatenate([vantage_points[(closest_idx + 1) % len(vantage_points)], vantage_points_theta[(closest_idx + 1) % len(vantage_points_theta)] - theta_offset]).reshape((3,1))
+    rand_noise = np.random.rand(2,) * 2. - 1
+
+    plan.params['vantage'].value = np.concatenate([vantage_points[(closest_idx + 1) % len(vantage_points)] + rand_noise, vantage_points_theta[(closest_idx + 1) % len(vantage_points_theta)] - theta_offset]).reshape((3,1))
     # breakpoint()
 
     # if not repln:
