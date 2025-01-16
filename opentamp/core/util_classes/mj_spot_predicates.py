@@ -116,7 +116,7 @@ class GripperAtLocation(ExprPredicate):
         # diff_vec = x[:2] - x[2:]
         # norm = np.sum(diff_vec * diff_vec)
         # return np.array([diff, -diff])
-        return np.linalg.pinv(rot_mat) @ (end_pose.reshape(-1, 1) - x[10:])
+        return np.linalg.inv(rot_mat) @ (end_pose.reshape(-1, 1) - x[10:])
 
     def grad_f(self, x):
         transforms = ET.tx() * ET.ty() * ET.tz(0.75) * ET.Rz() * ET.tx(0.292) * ET.tz(0.188) *ET.Rz() *ET.Ry()* ET.tx(0.3385) *  ET.Ry() * ET.tx(0.1033) * ET.tz(0.075)* ET.Rx() * ET.tx(0.3) * ET.Ry() * ET.tx(0.11745) * ET.Rx() * ET.tx(0.075) 
@@ -182,7 +182,7 @@ class GripperNearLocation(ExprPredicate):
         # diff_vec = x[:2] - x[2:]
         # norm = np.sum(diff_vec * diff_vec)
         # return np.array([diff, -diff])
-        return np.concatenate([np.linalg.pinv(rot_mat) @ (end_pose.reshape(-1, 1) - x[10:])])
+        return np.concatenate([np.linalg.inv(rot_mat) @ (end_pose.reshape(-1, 1) - x[10:])])
 
     def grad_f(self, x):
         transforms = ET.tx() * ET.ty() * ET.tz(0.75) * ET.Rz() * ET.tx(0.292) * ET.tz(0.188) *ET.Rz() *ET.Ry()* ET.tx(0.3385) *  ET.Ry() * ET.tx(0.1033) * ET.tz(0.075)* ET.Rx() * ET.tx(0.3) * ET.Ry() * ET.tx(0.11745) * ET.Rx() * ET.tx(0.075) 
