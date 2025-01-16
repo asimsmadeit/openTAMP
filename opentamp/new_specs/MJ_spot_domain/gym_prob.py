@@ -6,25 +6,6 @@ from opentamp.policy_hooks.utils.load_task_definitions import get_tasks, plan_fr
 
 mapping_file = 'policy_hooks/mjc_spot_mapping'
 
-def get_prim_choices(task_list=None):
-    out = OrderedDict({})
-    # if task_list is None:
-    #     out[utils.TASK_ENUM] = sorted(list(get_tasks(mapping_file).keys()))
-    # else:
-    #     out[utils.TASK_ENUM] = sorted(list(task_list))
-    # out[utils.OBJ_ENUM] = ['can{0}'.format(i) for i in range(NUM_OBJS)]
-    # out[utils.TARG_ENUM] = []
-    # for i in range(n_aux):
-    #     out[utils.TARG_ENUM] += ['aux_target_{0}'.format(i)]
-    # for i in range(len(END_TARGETS)):
-    #     out[utils.TARG_ENUM] += ['end_target_{0}'.format(i)]
-    #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
-    #out[utils.ABS_POSE_ENUM] = 2
-    out[utils.TASK_ENUM] = sorted(list(get_tasks(mapping_file).keys()))
-    # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
-    return out
-
-
 def get_vector(config):
     # construct state_include, action_include, target_include vectors
     concr_gym_env = config['gym_env_type']()

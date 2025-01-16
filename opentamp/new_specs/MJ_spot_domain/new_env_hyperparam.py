@@ -45,7 +45,7 @@ N_GRASPS = 4
 TIME_LIMIT = 14400
 
 OBS_DIM = 13
-
+NUM_ACTIONS = 2
 ## populating samples from plan to 
 def get_task_nums(plan, agent):
     active_anums = []
@@ -54,9 +54,9 @@ def get_task_nums(plan, agent):
     for a_num in range(len(plan.actions)):
         active_anums.append(tasks[a_num])
         i+=1
-        if i > 1:
+        if i > NUM_ACTIONS-1:
             break
-    while i < 1:
+    while i < NUM_ACTIONS-1:
         active_anums.append(active_anums[-1])
         i+=1
     return active_anums
@@ -66,7 +66,11 @@ def build_hist_info(path):
         path = path[:19]
 
     mjc_obs_array = []
-    mjc_obs_array = torch.tensor([[0.]*(OBS_DIM + 2)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:], np.array([0.,0.])]))  for i, s in enumerate(path)])
+    if not path:
+        mjc_obs_array = torch.tensor([[0.]*(2*OBS_DIM)] )
+    else:
+        mjc_obs_array = torch.tensor([[0.]*(OBS_DIM)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[0,:]]))  for i, s in enumerate(path)] + [list(np.concatenate([s.get(MJC_SENSOR_ENUM)[-1,:]]))  for i, s in enumerate(path[-1:])])
+    
     mjc_obs_array = torch.flatten(mjc_obs_array.T)
     mjc_obs_array = [x.item() for x in list(mjc_obs_array)]
 
@@ -75,7 +79,7 @@ def build_hist_info(path):
         sum([1.0 if s.task[0] == 1 else 0.0 for s in path]),
         sum([1.0 if s.task[0] == 0 else 0.0 for s in path]),
         (path[-1].task)[0],
-        [0.] + [s.task[0] for s in path],
+        [-1, -1.] + [s.task[0] for s in path],
         mjc_obs_array,
         np.array([0.,0.])] if path \
     else [len(path), np.array([0.]), 0, 0, -1.0, [0.], mjc_obs_array, np.array([0.,0.])]

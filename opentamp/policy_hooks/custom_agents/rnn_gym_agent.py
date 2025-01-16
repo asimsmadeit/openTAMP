@@ -29,7 +29,7 @@ class RnnGymAgent(GymAgent):
         self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * (self.horizon+1))
 
     def reset(self, m):
-        self.curr_obs = self.gym_env.reset()
+        self.curr_obs = self.gym_env.reset()[0]
         self.curr_state = self.gym_env.curr_state
         self.past_task_arr = np.array([np.inf] * (self.horizon+1))
         self.past_obs_arr = np.array([np.inf] * (self.gym_env.observation_space.shape[0]) * (self.horizon+1))
@@ -67,6 +67,7 @@ class RnnGymAgent(GymAgent):
         self.past_task_arr[:self.num_tasks+2] = hist_info[5][:self.num_tasks+2]
         obs_dim = self.gym_env.observation_space.shape[0]
         # try:
+        #breakpoint()
         self.past_obs_arr[:(self.num_tasks+2)*obs_dim] = hist_info[6][:(self.num_tasks+2)*obs_dim]
 
         # except:

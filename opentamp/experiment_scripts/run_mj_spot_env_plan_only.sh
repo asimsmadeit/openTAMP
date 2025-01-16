@@ -10,25 +10,20 @@
 TRIAL_NAME='floorplan_nav_deterministic_featengineer_rollouttest'
 
 python3 -W ignore policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_env_hyperparam \
-                                                -no 1 -llus 1000  -hlus 1000 \
-                                                -spl -mask -hln 2 -lln 2 -hldim 32 -lldim 32 \
-                                                -retime -vel 0.3 -eta 5 -softev \
+                                                -llus 1000  -hlus 1000 \
+                                                -spl -hln 2 -lln 2 -hldim 32 -lldim 32 \
                                                 -lr_schedule fixed \
                                                 -imwidth 64 -imheight 64 \
-                                                -hist_len 2 -prim_first_wt 20 -lr 0.001 \
+                                                -lr 0.001 \
                                                 -hllr 0.0001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
-                                                --permute_hl 1 \
-                                                -expl_wt 10 -expl_eta 4 \
-                                                -col_coeff 0.0 \
-                                                -motion 12 \
+                                                -motion 1 \
                                                 -n_gpu 1 \
                                                 -rollout 5 \
                                                 -task 1 \
                                                 -rot \
-                                                -post -pre \
                                                 -warm 100 \
                                                 -run_time 3600 \
-                                                -neg_ratio 0. -opt_ratio 1.0 -dagger_ratio 0.0 \
+                                                -opt_ratio 1.0 -dagger_ratio 0.0 \
 						-descr $TRIAL_NAME \
                                                 -render \
                                                 -plan_only

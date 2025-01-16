@@ -51,7 +51,7 @@
             }
         ]
     },
-    "move_to_grasp": {
+    "approach_grasp": {
         "params": [
             ["?robot", "Robot"],
             ["?loc1", "Loc"]
@@ -79,6 +79,79 @@
                 "type": "JointsInRange",
                 "args": ["?robot"],
                 "active_timesteps": [0, 39]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            }
+        ]
+    },
+    "move_to_grasp": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?loc1", "Loc"]
+        ],
+        "horizon": 40,
+        "pre": [
+            
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "GripperNearLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "JointsInRange",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            }
+        ]
+    },
+    "close_gripper": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?loc1", "Loc"]
+        ],
+        "horizon": 40,
+        "pre": [
+            {
+                "type": "GripperAtLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "GripperClosed",
+                "args": ["?robot"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "JointsInRange",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            },
+            {
+                "type": "~GripperNearLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
             },
             {
                 "type": "StationaryBase",
@@ -115,6 +188,11 @@
                 "type": "GripperAtLocation",
                 "args": ["?robot", "?loc1"],
                 "active_timesteps": [0, 39]
+            },
+            {
+                "type": "~GripperNearLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
             },
             {
                 "type": "JointsInRange",
