@@ -7,16 +7,16 @@
 
 # runs the main job
 
-TRIAL_NAME='floorplan_nav_deterministic_featengineer_rollouttest'
+TRIAL_NAME='spot_gripper_gripnav_deterministic'
 
 python3 -W ignore policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_env_hyperparam \
                                                 -llus 100  -hlus 100 \
-                                                -spl -hln 2 -lln 2 -hldim 32 -lldim 32 \
+                                                -spl -hln 4 -lln 4 -hldim 128 -lldim 128 \
                                                 -lr_schedule fixed \
                                                 -imwidth 64 -imheight 64 \
                                                 -lr 0.001 \
                                                 -hllr 0.0001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
-                                                -motion 1 \
+                                                -motion 12 \
                                                 -n_gpu 1 \
                                                 -rollout 5 \
                                                 -task 1 \
