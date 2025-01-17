@@ -7,6 +7,7 @@ import os
 import numpy as np
 import opentamp
 import random
+import copy
 
 from collections import OrderedDict
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
@@ -104,6 +105,14 @@ class SpotEnv(gym.Env):
             y_force = k_p * y_error - k_v * self.data.qvel[1]
             self.data.ctrl[-3] = x_force
             self.data.ctrl[-2] = y_force
+
+            # gripper PID control
+            k_p = 10.0
+            k_v = 0.01
+            errors = self.curr_state[3:10] - self.data.qpos[15:22]
+            forces = k_p * errors - k_v * self.data.qvel[15:22]
+            self.data.ctrl[-10:-3] = forces
+
             mujoco.mj_step(self.model, self.data)
             # mujoco.mj_forward(self.model, self.data)
         # if ball is being grasped, do forward kin to determine the position of the ball
@@ -183,8 +192,12 @@ class SpotEnv(gym.Env):
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        obs = np.concatenate([self.curr_state[:10], spot_to_ball])
+        obs = np.concatenate([self.curr_state[:10], grip_to_ball])
 
+        #print(self.data.qpos[0], "x")
+        #print(self.data.qpos[1], "y")
+        #print(self.data.qpos[15:22], "gripper")
+        #print(self.data.qpos[-7:-4], "ball")
         # return current robot state, plus the relative distance to the gripper of the object
         return obs, 0., False, False, {}
         
@@ -193,15 +206,20 @@ class SpotEnv(gym.Env):
         self.set_mjc_pose()
         with mujoco.Renderer(self.model) as renderer:
             # mujoco.mj_forward(self.model, self.data)
-            renderer.update_scene(self.data, camera="track_spot")
+            renderer.update_scene(self.data, camera="track_spot_above")
 
             img = renderer.render()
             # print(np.linalg.norm(self.curr_state[10:13] - self.data.qpos[:3]))
+        # print(self.data.qpos[0], "x rendered")
+        # print(self.data.qpos[1], "y rendered")
+        # print(self.data.qpos[15:22], "gripper rendered")
+        # print(self.data.qpos[-7:-4], "ball rendered")
+
         return img
 
 class SpotEnvWrapper(SpotEnv):
     def reset_to_state(self, state, render=False):
-        self.curr_state = state ## robot config + ball pose
+        self.curr_state = copy.deepcopy(state) ## robot config + ball pose
         self.set_ungrasped_kin_tree()
         
         # self.set_mjc_pose()
@@ -224,14 +242,19 @@ class SpotEnvWrapper(SpotEnv):
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
         if not render:
-            print('resetting to state')
+            # breakpoint()
             self.refresh_mjc_objects()
             self.data.qpos[0] = self.curr_state[0]
             self.data.qpos[1] = self.curr_state[1]
             self.data.qpos[2] = 0.0
-            self.data.qpos[-7:-4] = self.curr_state[10:13]  ## write MJC position
+            self.data.qpos[15:22] = self.curr_state[3:10]
+            self.data.qpos[-7:-4] = self.curr_state[10:13]
+            #self.data.qvel[:] = 0.0
+            #self.data.qacc[:] = 0.0
+            # self.data.qfrc_applied[:] = 0.0
+        # breakpoint()
 
-        return np.concatenate([self.curr_state[:10], spot_to_ball])
+        return np.concatenate([self.curr_state[:10], grip_to_ball])
 
     def get_vector(self):
         state_vector_include = {
@@ -358,7 +381,7 @@ class SpotEnvWrapper(SpotEnv):
         eff_pose = self.kin_tree.fkine(self.kin_tree.q)
         actuator_pose = np.array([eff_pose.x, eff_pose.y])
 
-        # if brought within 0.5 of origin (in x-y plane)
+        # if brought within 0.5 of origi0. 0. 3.14)
         if self.is_grasping_ball:
             return 0.0
         else:
@@ -389,6 +412,6 @@ class SpotEnvWrapper(SpotEnv):
         #     out[utils.TARG_ENUM] += ['end_target_{0}'.format(i)]
         #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
         #out[utils.ABS_POSE_ENUM] = 2
-        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp', 'move_to_origin', 'move_to_grasp'])
+        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp', 'approach_grasp', 'close_gripper', 'move_to_origin', 'move_to_grasp'])
         # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
         return out
