@@ -185,7 +185,7 @@ class SpotEnv(gym.Env):
         # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
         # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,1.]])
 
         spot_to_grip = spot_rot_mat @ np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75])
         grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
@@ -207,15 +207,16 @@ class SpotEnv(gym.Env):
         with mujoco.Renderer(self.model) as renderer:
             # mujoco.mj_forward(self.model, self.data)
             renderer.update_scene(self.data, camera="track_spot_above")
-
             img = renderer.render()
+            renderer.update_scene(self.data, camera="track_spot")
+            img2 = renderer.render()
             # print(np.linalg.norm(self.curr_state[10:13] - self.data.qpos[:3]))
         # print(self.data.qpos[0], "x rendered")
         # print(self.data.qpos[1], "y rendered")
         # print(self.data.qpos[15:22], "gripper rendered")
         # print(self.data.qpos[-7:-4], "ball rendered")
 
-        return img
+        return np.concatenate([img, img2], axis=1)
 
 class SpotEnvWrapper(SpotEnv):
     def reset_to_state(self, state, render=False):
@@ -234,7 +235,7 @@ class SpotEnvWrapper(SpotEnv):
         # rel_vec = self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z])
         # rot_rel_vec = np.linalg.pinv(rotation_mat) @ rel_vec
 
-        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,0.]])
+        spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,1.]])
 
         spot_to_grip = spot_rot_mat @ (np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
@@ -252,7 +253,6 @@ class SpotEnvWrapper(SpotEnv):
             #self.data.qvel[:] = 0.0
             #self.data.qacc[:] = 0.0
             # self.data.qfrc_applied[:] = 0.0
-        # breakpoint()
 
         return np.concatenate([self.curr_state[:10], grip_to_ball])
 
@@ -412,6 +412,6 @@ class SpotEnvWrapper(SpotEnv):
         #     out[utils.TARG_ENUM] += ['end_target_{0}'.format(i)]
         #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
         #out[utils.ABS_POSE_ENUM] = 2
-        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp', 'approach_grasp', 'close_gripper', 'move_to_origin', 'move_to_grasp'])
+        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp_ball', 'approach_grasp', 'close_gripper', 'move_to_origin', 'move_to_grasp'])
         # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
         return out

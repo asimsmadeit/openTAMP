@@ -160,7 +160,7 @@
             }
         ]
     },
-    "grasp": {
+    "grasp_ball": {
         "params": [
             ["?robot", "Robot"],
             ["?loc1", "Loc"]

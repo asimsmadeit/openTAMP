@@ -168,7 +168,7 @@ class TorchPolicyOpt():
         ext = '' if label is None else '_{0}'.format(label)
         success = True
         if not len(dirname):
-            dirname = self.weight_dir
+            dirname = self.config['weight_dir']
         try:
             if dirname[-1] == '/':
                 dirname = dirname[:-1]
@@ -259,7 +259,7 @@ class TorchPolicyOpt():
 
     def update_weights(self, scope, weight_dir=None):
         if weight_dir is None:
-            weight_dir = self.weight_dir
+            weight_dir = self.config['weight_dir']
         model = self.nets[scope]
         save_path = MODEL_DIR + weight_dir+'/'+scope+'.ckpt'
         model.load_state_dict(torch.load(save_path, map_location=self.device))
@@ -267,7 +267,7 @@ class TorchPolicyOpt():
 
     def store_scope_weights(self, scopes, weight_dir=None, lab=''):
         if weight_dir is None:
-            weight_dir = self.weight_dir
+            weight_dir = self.config['weight_dir']
 
         for scope in scopes:
             model = self.nets[scope]
