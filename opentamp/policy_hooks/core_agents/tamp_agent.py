@@ -35,7 +35,7 @@ MAX_SAMPLELISTS = 1000
 MAX_TASK_PATHS = 1000
 ROLL_TOL = 1e-3
 
-ACTION_SCALE = 1
+ACTION_SCALE = 100
 
 
 class OptimalPolicy:
@@ -624,7 +624,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         sample.task = task
         sample.set(TASK_ENUM, np.tile(np.array([1. if i == task[0] else 0. for i in range(len(self.task_list))]), (hor, 1)))
 
-        # run null step as a test, ensure task prediction works
+        # run null step as a test, ensure task parametrization prediction works
         self.run_policy_step(np.zeros((self.dU,)), cur_state)
         
         self.fill_sample(condition, sample, cur_state.copy(), 0, task, fill_obs=True)
@@ -924,6 +924,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
     def encode_plan(self, plan, permute=False):
         encoded = []
         for a in plan.actions:
+            # breakpoint()
             encoded.append(self.encode_action(a))
         encoded = [tuple(l) for l in encoded]
         return encoded

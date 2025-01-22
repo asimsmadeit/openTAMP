@@ -12,7 +12,7 @@ import copy
 from collections import OrderedDict
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
 
-ACTION_SCALE = 1
+ACTION_SCALE = 100
 OBS_DIM = 13
 
 class SpotEnv(gym.Env):
@@ -148,7 +148,7 @@ class SpotEnv(gym.Env):
 
     # assume incremental actions
     def step(self, action):
-        # action /= ACTION_SCALE ## command velocity
+        action /= ACTION_SCALE ## command velocity
 
         # rotate em back!
         forward_rot_mat = np.array([[np.cos(self.curr_state[2]), -np.sin(self.curr_state[2])],[np.sin(self.curr_state[2]), np.cos(self.curr_state[2])]])
