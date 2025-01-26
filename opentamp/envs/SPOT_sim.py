@@ -96,7 +96,7 @@ class SpotEnv(gym.Env):
         # self.data.qpos[6] = np.sin(spot_angle/2) # quaternion shit
         # self.data.qpos[:] = self.curr_state[3:10] # remainder is a straightforward assignment
 
-        for i in range(25):
+        for i in range(500):
             x_error = self.curr_state[0] - self.data.qpos[0]
             y_error = self.curr_state[1] - self.data.qpos[1]
             k_p = 100.0 # gain
@@ -106,8 +106,8 @@ class SpotEnv(gym.Env):
             self.data.ctrl[-3] = x_force
             self.data.ctrl[-2] = y_force
 
-            # gripper PID control
-            k_p = 10.0
+            # gripper PID control (all joint except gripper high)
+            k_p = np.array([10.,10., 10., 10., 10., 10., 10.])
             k_v = 0.01
             errors = self.curr_state[3:10] - self.data.qpos[15:22]
             forces = k_p * errors - k_v * self.data.qvel[15:22]

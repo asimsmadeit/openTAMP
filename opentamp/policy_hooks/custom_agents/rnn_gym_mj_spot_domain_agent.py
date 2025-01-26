@@ -22,7 +22,8 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
             'type': 'Robot'
         })
 
-        rand_offset = np.random.rand(2,) * 0.4 - np.array([0.2, 0.2])
+        interval = 0.3
+        rand_offset = np.random.rand(2,) * interval - np.array([interval/2, interval/2])
         targ_loc = np.concatenate([rand_offset + np.array([1.0, 0.0]), np.array([.5])])
         # targ_loc = np.array([1.0, 0.0, 0.5])
 
@@ -42,7 +43,7 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
         targ_nav = np.random.rand(2,) * 10 - np.array([5., 5.])
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
-        return [], '(GripperAtLocation rob loc ) ', new_obj_arr, np.concatenate([pose_init, targ_loc])
+        return [], '(GripperNearLocation rob loc ) (GripperClosed rob )', new_obj_arr, np.concatenate([pose_init, targ_loc])
 
 
     def populate_sim_with_facts(self, problem):

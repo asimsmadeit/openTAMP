@@ -1,5 +1,5 @@
 <mujoco model="spot scene">
-  <option timestep="0.002"/>
+  <option timestep="0.0001"/>
   <option gravity="0 0 -9.81"/>
 
   <include file="./spot_arm.xml"/>
@@ -27,7 +27,7 @@
     <body name="ball" pos="5.0 0.0 0.0">
     	<joint type="free"/>
     	<geom type="box" size="0.03 0.03 0.03" rgba="0.5 0.5 0.5 1" mass="1.0" />
-      <inertial pos="0 0 0" mass="1.0" diaginertia="1.0 1.0 1.0"/>
+      <inertial pos="0 0 0" mass="1.0" diaginertia=".01 .01 .01"/>
     </body>
   </worldbody>
 </mujoco>

@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 40
+ROLLOUT_HORIZON = 2
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -214,19 +214,20 @@ class RolloutServer(Server):
         for i in range(20):
             x0 = self.agent.gym_env.get_random_init_state()
             node = self.spawn_problem(x0=x0)
-            self.agent.reset_to_state(x0)
+            print(node.x0, "Initial x0")
+            self.agent.reset_to_state(node.x0)
             self.agent.populate_sim_with_facts(node.concr_prob)
             if 'observation_model' in self.config.keys():
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=20)
+            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=40)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
             paths.append(path)
             if 'observation_model' in self.config.keys():
                 samps.append(samp)
-            x0s.append(x0)
+            x0s.append(node.x0)
             failures.append((val<1 or constraint_viol > 0))
 
             # stats_dict = self.agent.gym_env.compute_stats_dict()
@@ -249,6 +250,9 @@ class RolloutServer(Server):
             # print([s.get(PAST_POINT_ENUM)[-1,:] for s in path])
             # print([s.get(TASK_ENUM)[-1,:] for s in path])
             # breakpoint()
+            self.agent.reset_to_state(node.x0)
+            self.agent.populate_sim_with_facts(node.concr_prob)
+
             self.save_video(path, val > 0, lab='vid_imit_constr_viol_'+str(constraint_viol == 1.0)+'_'+str(i))
 
         # write statisics from these rollouts
@@ -621,6 +625,7 @@ class RolloutServer(Server):
         if state:
             self.agent.reset_to_state(state)
         state = self.agent.curr_state
+        # breakpoint()
         path = []
         val = 0
         nout = len(self.agent._hyperparams['prim_out_include'])
@@ -634,11 +639,7 @@ class RolloutServer(Server):
             self.agent.store_hist_info(self.config['build_hist_info'](path))
             l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
-            # if t == 0:
-            #     l = (2,)
-            # elif t == 1:
-            #     l = (0,)
-            # else:
+                        # else:
             #     l = (6,)
             if l is None: break
             task_name = self.task_list[l[0]]
