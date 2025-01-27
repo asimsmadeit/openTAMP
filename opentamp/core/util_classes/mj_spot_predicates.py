@@ -90,6 +90,7 @@ class GripperAtLocation(ExprPredicate):
         col_expr = Expr(self.f, grad=self.grad_f)
         # val = np.zeros((1, 1))
         val = np.array([[-0.1,0.0,-0.05]]).T # output of fcn should be zero
+    
         # val = np.zeros((1, 1))
         e = EqExpr(col_expr, val)
         super(GripperAtLocation, self).__init__(
@@ -128,6 +129,14 @@ class GripperAtLocation(ExprPredicate):
         # return np.array([grad[0], -grad[0]])
         # breakpoint()
         return np.block([pos_jacobian, np.zeros((3,1)), -np.eye(3)])
+
+class TaskComplete(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([9], dtype=np.int_))])]
+        )
+        super(TaskComplete, self).__init__(name, e, attr_inds, params, expected_param_types, debug=debug, priority=-1)  
 
 class GripperNearLocation(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -220,7 +229,7 @@ class GripperClosed(ExprPredicate):
         A = np.array([[1.]])
         b = np.zeros((1,1))
         dummy_expr = AffExpr(A, b)
-        val = -np.ones((2, 1)) * .62 # output of fcn should be zero
+        val = -np.ones((2, 1)) * .6 # output of fcn should be zero
         # val = np.zeros((1, 1))
         e = EqExpr(dummy_expr, val)
         super(GripperClosed, self).__init__(
@@ -518,3 +527,42 @@ class StationaryBase(ExprPredicate):
        b = np.zeros((3, 1))
        e = EqExpr(AffExpr(A, b), np.zeros((3, 1)))
        super(StationaryBase, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-3)
+
+class TaskComplete(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.zeros((1,10))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(TaskComplete, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
