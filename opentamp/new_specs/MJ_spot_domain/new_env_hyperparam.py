@@ -192,7 +192,7 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
                         utils.TASK_ENUM,
                         # utils.IM_ENUM,
                         # utils.PAST_COUNT_ENUM,
-                        # utils.PAST_TASK_ENUM,
+                        utils.PAST_TASK_ENUM,
                         # utils.ANG_ENUM,
                         # utils.PAST_TASK_ARR_ENUM,
                         # utils.ONEHOT_GOAL_ENUM
