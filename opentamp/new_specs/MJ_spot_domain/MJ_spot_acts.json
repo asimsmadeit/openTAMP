@@ -119,6 +119,52 @@
             }
         ]
     },
+    "move_arm_back": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?loc1", "Loc"]
+        ],
+        "horizon": 40,
+        "pre": [
+           {
+                "type": "GripperClosed",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            },
+            {
+                "type": "GripperNearLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "TaskComplete",
+                "args": ["?robot"],
+                "active_timesteps": [39, 39]
+            },
+            {
+                "type": "JointsInRange",
+                "args": ["?robot"],
+                "active_timesteps": [0, 39]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 38]
+            }
+        ]
+    },
     "close_gripper": {
         "params": [
             ["?robot", "Robot"],

@@ -16,13 +16,18 @@ ACTION_SCALE = 100
 OBS_DIM = 13
 
 class SpotEnv(gym.Env):
-    def __init__(self):
+    def __init__(self, scene_file=None):
+        if scene_file is None:
+            self.scene_file = opentamp.__path__._path[0]+ "/assets/mujoco/scene.xml"
+        else:
+            self.scene_file = opentamp.__path__._path[0]+ "/assets/mujoco/" + scene_file
+
         self.action_space = spaces.Box(low=np.array([-0.25]*10), high=np.array([0.25]*10), shape=(10,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
 
         self.set_ungrasped_kin_tree()
         
-        urdf_path = opentamp.__path__._path[0]+ "/assets/mujoco/scene.xml"
+        urdf_path = self.scene_file
 
         with open(urdf_path) as f:
             data = f.read()
@@ -52,7 +57,7 @@ class SpotEnv(gym.Env):
         self.set_mjc_pose()
         
     def refresh_mjc_objects(self):   
-        urdf_path = opentamp.__path__._path[0]+ "/assets/mujoco/scene.xml"
+        urdf_path = self.scene_file
 
         with open(urdf_path) as f:
             data = f.read()
@@ -412,6 +417,6 @@ class SpotEnvWrapper(SpotEnv):
         #     out[utils.TARG_ENUM] += ['end_target_{0}'.format(i)]
         #out[utils.GRASP_ENUM] = ['grasp{0}'.format(i) for i in range(N_GRASPS)]
         #out[utils.ABS_POSE_ENUM] = 2
-        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp_ball', 'approach_grasp', 'close_gripper', 'move_to_origin', 'move_to_grasp'])
+        out[utils.TASK_ENUM] = sorted(['move_to_face', 'move_to_loc', 'grasp_ball', 'approach_grasp', 'close_gripper', 'move_to_origin', 'move_to_grasp', 'move_arm_back'])
         # out[utils.ANG_ENUM] = 1  ## TODO: HARDCODED FOR NOW, change
         return out

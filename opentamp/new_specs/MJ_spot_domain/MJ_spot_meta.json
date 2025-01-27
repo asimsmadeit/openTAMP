@@ -21,6 +21,7 @@
         "RobotFacingLocation": ["Robot", "Loc"],
         "JointsInRange": ["Robot"],
         "GripperClosed": ["Robot"],
-        "GripperAtOrigin": ["Robot"]
+        "GripperAtOrigin": ["Robot"],
+        "TaskComplete": ["Robot"]
     }
 }
