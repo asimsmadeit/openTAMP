@@ -14,8 +14,9 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
         
 
         # random initial gripper pose
-        # pose_init = np.concatenate([np.array([0., 0., 0.]), np.random.rand(6)*0.2, np.array([-1.0])])
-        pose_init = np.array([0., 0., 0., 0., 0., 0., 0.,0.,0.,-1.0])
+        init_noise = 0.05
+        pose_init = np.concatenate([np.array([0., 0., 0.]), np.random.rand(6)*init_noise, np.array([-1.0])])
+        # pose_init = np.array([0., 0., 0., 0., 0., 0., 0.,0.,0.,-1.0])
         new_obj_arr.append({
             'name': 'rob',
             'pose': pose_init,
