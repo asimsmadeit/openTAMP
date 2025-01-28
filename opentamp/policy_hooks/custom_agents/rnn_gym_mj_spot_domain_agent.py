@@ -23,7 +23,7 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
             'type': 'Robot'
         })
 
-        interval = 0.2
+        interval = 0.4
         rand_offset = np.random.rand(2,) * interval - np.array([interval/2, interval/2])
         targ_loc = np.concatenate([rand_offset + np.array([1.0, 0.0]), np.array([.5])])
         # targ_loc = np.array([1.0, 0.0, 0.5])
