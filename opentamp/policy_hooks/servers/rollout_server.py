@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 2
+ROLLOUT_HORIZON = 4
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -425,7 +425,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # wait 30s before running the first test
-            if self.run_hl_test and time.time() - self.last_hl_test > 30:
+            if self.run_hl_test and time.time() - self.last_hl_test > 2700:
                 self.agent._eval_mode = True
                 # self.agent.replace_cond(0)
                 self.agent.reset(0)
