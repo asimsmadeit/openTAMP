@@ -13,7 +13,7 @@ from collections import OrderedDict
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
 
 ACTION_SCALE = 100
-OBS_DIM = 19
+OBS_DIM = 13
 
 class SpotEnv(gym.Env):
     def __init__(self, scene_file=None):
@@ -193,12 +193,11 @@ class SpotEnv(gym.Env):
         spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,1.]])
 
         spot_to_grip = spot_rot_mat @ np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75])
-        grip_to_ball = np.linalg.inv(rotation_mat) @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
+        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
-        obs = np.concatenate([self.curr_state[:10], spot_to_grip, eff_pose.eulervec(), grip_to_ball])
-        breakpoint()
+        obs = np.concatenate([self.curr_state[:10], grip_to_ball])
         #print(self.data.qpos[0], "x")
         #print(self.data.qpos[1], "y")
         #print(self.data.qpos[15:22], "gripper")
@@ -243,7 +242,7 @@ class SpotEnvWrapper(SpotEnv):
         spot_rot_mat = np.array([[np.cos(self.curr_state[2]), np.sin(self.curr_state[2]), 0],[-np.sin(self.curr_state[2]), np.cos(self.curr_state[2]), 0.], [0.,0.,1.]])
 
         spot_to_grip = spot_rot_mat @ (np.array([eff_pose.x, eff_pose.y, eff_pose.z]) - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
-        grip_to_ball = np.linalg.inv(rotation_mat) @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
+        grip_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([eff_pose.x, eff_pose.y, eff_pose.z]))
         spot_to_ball = spot_rot_mat @ (self.curr_state[10:13] - np.array([self.curr_state[0], self.curr_state[1], 0.75]))
         ball_to_origin = spot_rot_mat @ (np.array([0.,0.,1.]) - self.curr_state[10:13])
 
@@ -259,7 +258,7 @@ class SpotEnvWrapper(SpotEnv):
             #self.data.qacc[:] = 0.0
             # self.data.qfrc_applied[:] = 0.0
 
-        return np.concatenate([self.curr_state[:10], spot_to_grip, eff_pose.eulervec(), grip_to_ball])
+        return np.concatenate([self.curr_state[:10], grip_to_ball])
 
     def get_vector(self):
         state_vector_include = {
