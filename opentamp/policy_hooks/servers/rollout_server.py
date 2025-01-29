@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 2
+ROLLOUT_HORIZON = 4
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -640,7 +640,7 @@ class RolloutServer(Server):
             l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
                         # else:
-            #     l = (6,)
+ 
             if l is None: break
             task_name = self.task_list[l[0]]
             pol = self.agent.policies[task_name]
