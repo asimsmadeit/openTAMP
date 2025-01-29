@@ -20,7 +20,7 @@ class QueuedDataset(TorchDataset):
                  policy=None,
                  x_idx=None,
                  aug_f=None,
-                 min_buffer=10**3,
+                 min_buffer=50000,
                  feed_in_policy=None,
                  feed_prob=0.,
                  feed_inds=(None, None),
