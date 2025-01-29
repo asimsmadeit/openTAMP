@@ -44,7 +44,7 @@ class RnnGymMJSpotDomainAgent(RnnGymAgent):
         targ_nav = np.random.rand(2,) * 10 - np.array([5., 5.])
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
-        return [], '(TaskComplete rob )', new_obj_arr, np.concatenate([pose_init, targ_loc])
+        return [], '(RobotAtLocation rob loc )', new_obj_arr, np.concatenate([pose_init, targ_loc])
 
 
     def populate_sim_with_facts(self, problem):
