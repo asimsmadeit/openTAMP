@@ -89,7 +89,7 @@ class GripperAtLocation(ExprPredicate):
         # INCONTACT_COEFF = 1e1
         col_expr = Expr(self.f, grad=self.grad_f)
         # val = np.zeros((1, 1))
-        val = np.array([[-0.1,0.0,-0.05]]).T # output of fcn should be zero
+        val = np.array([[-0.1,0.0,-0.06]]).T # output of fcn should be zero
     
         # val = np.zeros((1, 1))
         e = EqExpr(col_expr, val)
@@ -163,7 +163,7 @@ class GripperNearLocation(ExprPredicate):
         # INCONTACT_COEFF = 1e1
         col_expr = Expr(self.f, grad=self.grad_f)
         # val = np.zeros((1, 1))
-        val = np.array([[-0.3,0.0,-0.1]]).T # output of fcn should be zero
+        val = np.array([[-0.3,0.0,-0.12]]).T # output of fcn should be zero
         # val = np.zeros((1, 1))
         e = EqExpr(col_expr, val)
         super(GripperNearLocation, self).__init__(
