@@ -661,7 +661,6 @@ class FDSolver(FFSolver):
         if os.path.exists(soln_path):
             with open(output_path+".1", "r") as f:
                 s = f.read()
-
             try:
                 plan = s.split('\n')[:-2]
                 for i in range(len(plan)):

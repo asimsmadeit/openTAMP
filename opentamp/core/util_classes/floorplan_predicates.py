@@ -6,7 +6,7 @@ from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.core.util_classes.torch_funcs import GaussianBump, ThetaDir
 from opentamp.errors_exceptions import PredicateException
 
-from opentamp.sco_py.sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
+from sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
 from opentamp.core.util_classes.prob_expr import LEqEpsExpr
 
 from collections import OrderedDict
@@ -476,7 +476,7 @@ class RobotAtLocation(ExprPredicate):
         # }
 
         # INCONTACT_COEFF = 1e1
-        A = np.eye(2)
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
         b = np.zeros((2,1))
         dummy_expr = AffExpr(A, b)
         val = np.zeros((2, 1)) # output of fcn should be zero
@@ -491,6 +491,8 @@ class RobotAtLocation(ExprPredicate):
             debug=debug,
             priority=-1
         )
+    def test(self, time, negated=False, tol=1e-4):
+        return super(RobotAtLocation, self).test(time, negated, tol)
 
 
 class RobotAtTarget(ExprPredicate):

@@ -24,6 +24,7 @@ from opentamp.policy_hooks.utils.load_task_definitions import *
 from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 
 import multiprocessing as mp
+from opentamp.pma.custom_solvers.toy_solver import ToySolver
 
 def load_agent(config):
     # prob = config['prob']
@@ -39,7 +40,49 @@ def load_agent(config):
     task_list = tuple(sorted(list(config['gym_env_type']().get_prim_choices()[TASK_ENUM])))
     print(task_list)
     cur_n_rollout = 0
+
+    # add synthetic arguments from default config, TODO remove args from base classes
     config['task_list'] = task_list
+    config['robot_name'] = ''
+    config['attr_map'] = {}
+    if 'sensor_dims' not in config:
+        config['sensor_dims'] = {}
+    if 'prim_obs_include' not in config:
+        config['prim_obs_include'] = []
+    if 'obs_include' not in config:
+        config['obs_include'] = []
+
+    # initializes the set of primitive outputs to the tasks as specified in the gym_env_type
+    config['prim_out_include'] = config['gym_env_type']().get_prim_choices().keys()
+    config['state_include'] = [utils.STATE_ENUM]
+    config['permute_hl'] = config.get('permute_hl', 1)
+    if 'mp_solver_type' not in config:
+        config['mp_solver_type'] = ToySolver
+
+    if 'll_solver_type' not in config:
+        config['ll_solver_type'] = ToySolver
+
+    # skolem populate fcn
+    if 'skolem_populate_fcn' not in config:
+        config['skolem_populate_fcn'] = lambda plan: None
+    
+    if 'build_aux_info' not in config:
+        config['build_aux_info'] = lambda plan, conditioned_targ, a_num_idx: None   
+
+    if 'build_hist_info' not in config:
+        config['build_hist_info'] = lambda path: None
+
+    if 'get_task_nums' not in config:
+        def get_task_nums(plan, agent):
+            active_anums = []
+            tasks = agent.encode_plan(plan)
+            for a_num in range(len(plan.actions)):
+                active_anums.append(tasks[a_num])
+            return active_anums
+  
+        config['get_task_nums'] = get_task_nums
+
+    # get the task encodin
     task_encoding = get_task_encoding(task_list)
     plans = {}
     task_breaks = []
@@ -106,9 +149,9 @@ def load_agent(config):
         utils.TASK_DONE_ENUM: 1,
         utils.STATE_ENUM: symbolic_bound,
         utils.ACTION_ENUM: dU,
-        utils.TRAJ_HIST_ENUM: int(dU*config['hist_len']),
-        utils.STATE_DELTA_ENUM: int(symbolic_bound*config['hist_len']),
-        utils.STATE_HIST_ENUM: int((1+symbolic_bound)*config['hist_len']),
+        # utils.TRAJ_HIST_ENUM: int(dU*config['hist_len']),
+        # utils.STATE_DELTA_ENUM: int(symbolic_bound*config['hist_len']),
+        # utils.STATE_HIST_ENUM: int((1+symbolic_bound)*config['hist_len']),
         utils.TASK_ENUM: len(task_list),
         utils.TARGETS_ENUM: target_dim,
         utils.ONEHOT_TASK_ENUM: len(list(plans.keys())),

@@ -1,0 +1,15 @@
+{
+    "init_objs": [
+        {
+            "name": "paragraph",
+            "type": "Paragraph",
+            "value": [0.0],
+            "response": [""]
+        }
+    ],
+    "init_preds": [
+    ],
+    "goals": [
+
+    ]
+}

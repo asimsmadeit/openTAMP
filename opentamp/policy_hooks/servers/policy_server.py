@@ -44,7 +44,7 @@ class PolicyServer(object):
 
         self.start_t = hyperparams['start_t']
         self.config = hyperparams
-        self.permute = hyperparams['permute_hl'] > 0
+        self.permute = hyperparams['permute_hl'] > 0 if 'permute_hl' in hyperparams else True
 
         ratios = hyperparams.get('ratios', {})
         for key in ['optimal', 'dagger', 'rollout', 'human']:
@@ -232,6 +232,9 @@ class PolicyServer(object):
         while not self.stopped:
             self.iters += 1
             init_t = time.time()
+
+            
+
             if self.debug or self.plan_only:
                 if self.dataset.should_wait_for_data():
                     break

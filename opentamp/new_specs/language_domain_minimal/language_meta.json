@@ -1,0 +1,17 @@
+{
+    "types": ["Paragraph"],
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector1d"],
+        "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.language_predicates",
+    "type_attrs": {
+        "Paragraph": {
+            "value": "Vector1d",
+            "response": "PromptResponse"
+        }
+    },
+    "predicates": {
+        "ParagraphIsExample": ["Paragraph"]
+    }
+}

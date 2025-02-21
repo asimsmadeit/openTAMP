@@ -161,6 +161,19 @@ def refresh_config(no=NUM_OBJS, nt=NUM_TARGS):
     # prob.FIX_TARGETS = True
 
     config = {
+        'agent_type': RnnGymMJSpotDomainAgent,
+        'gym_env_type': SpotEnvWrapper,
+        'meta_file': opentamp.__path__._path[0] + '/new_specs/MJ_spot_domain/MJ_spot_meta.json',
+        'acts_file': opentamp.__path__._path[0] + '/new_specs/MJ_spot_domain/MJ_spot_acts.json',
+        'prob_file': opentamp.__path__._path[0] + '/new_specs/MJ_spot_domain/MJ_spot_prob.json',
+        'obs_include': [utils.MJC_SENSOR_ENUM],
+        'prim_obs_include': [utils.MJC_SENSOR_ENUM],
+        'sensor_dims': {
+            utils.MJC_SENSOR_ENUM: SpotEnvWrapper().observation_space.shape[0],
+        },
+    } 
+    
+    config_old = {
         'num_conds': NUM_CONDS,
         'solver_type': 'adam', #'rmsprop',
         'base_weight_dir': 'namo_',

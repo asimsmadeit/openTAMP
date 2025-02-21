@@ -1,0 +1,16 @@
+{
+    "write_example_paragraph": {
+        "params": [
+            ["?paragraph", "Paragraph"]
+        ],
+        "pre": [],
+        "eff": [
+            {
+                "type": "ParagraphIsExample",
+                "args": ["?paragraph"],
+                "active_timesteps": [2,2]
+            }
+        ],
+        "horizon": 3
+    }
+}

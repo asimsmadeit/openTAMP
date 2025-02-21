@@ -86,7 +86,8 @@ class Server(object):
         n_plans = hyperparams['policy_opt']['buffer_sizes']['n_plans']
         self._last_weight_read = 0.
 
-        self.permute_hl = hyperparams['permute_hl'] > 0
+        # default to permute_hl=1, as was in the original config
+        self.permute_hl = hyperparams['permute_hl'] > 0 if 'permute_hl' in hyperparams else True
         # self.neg_ratio = hyperparams['perc_negative']
         # self.use_neg = self.neg_ratio > 0
         self.opt_ratio = hyperparams['perc_optimal']

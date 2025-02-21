@@ -3,10 +3,10 @@ import random
 
 import numpy as np
 
-from opentamp.sco_py.sco_py.expr import AffExpr, BoundExpr, QuadExpr
-from opentamp.sco_py.sco_py.sco_osqp.prob import Prob
-from opentamp.sco_py.sco_py.sco_osqp.solver import Solver
-from opentamp.sco_py.sco_py.sco_osqp.variable import Variable
+from sco_py.expr import AffExpr, BoundExpr, QuadExpr
+from sco_py.sco_osqp.prob import Prob
+from sco_py.sco_osqp.solver import Solver
+from sco_py.sco_osqp.variable import Variable
 
 from opentamp.core.internal_repr.parameter import Object
 from opentamp.core.util_classes.matrix import Vector
@@ -165,7 +165,7 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         init_free_attrs = plan.get_free_attrs()
 
         ## if belief-space plan, rollout beliefs over the next action
-        if len(plan.belief_params) > 0:
+        if len(plan.belief_params) > 0 or len(plan.response_params) > 0:
             plan.rollout_beliefs(active_ts)
 
         # fixes the start of the plan
@@ -267,6 +267,8 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                         new_samp = torch.cat((param.belief.samples, param.belief.samples[:, :, -1:]), dim=2)
                         param.belief.samples = new_samp
 
+            if len(plan.response_params) > 0:
+                plan.provide_responses(active_ts)
 
             ## no other options, so just return here
             return recursive_solve()

@@ -9,7 +9,7 @@ import io
 import cv2
 import matplotlib.pyplot as plt
 import torch
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point, Polygon
 import pygame
 
 from matplotlib.patches import Wedge
@@ -35,10 +35,11 @@ class FloorplanEnv(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
+        self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5]), high=np.array([0.25, 0.25, 1.5]), shape=(3,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
-        self.curr_state = np.concatenate([self.position, np.array([0.0])])
+        self.curr_state = np.concatenate([self.position, np.array([0.0]), self.target_offset])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
@@ -87,7 +88,46 @@ class FloorplanEnv(gym.Env):
             #     obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
 
         return np.concatenate(obs_arr)
-    
+
+    def get_gripper_endpoints(self):
+        grip_len = 0.4
+        grip_base_len = 0.2
+        grip_base = np.array([grip_base_len, 0.])
+        grip_top_close = np.array([grip_base_len, grip_len/2])
+        grip_bot_close = np.array([grip_base_len, -grip_len/2])
+        grip_top_far = np.array([grip_base_len + grip_len, grip_len/2])
+        grip_bot_far = np.array([grip_base_len + grip_len, -grip_len/2])
+
+        rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
+        grip_base = rot_mat @ grip_base
+        grip_top_close = rot_mat @ grip_top_close
+        grip_bot_close = rot_mat @ grip_bot_close
+        grip_top_far = rot_mat @ grip_top_far
+        grip_bot_far = rot_mat @ grip_bot_far
+
+        return [grip_base, grip_top_close, grip_bot_close, grip_top_far, grip_bot_far]
+
+    def collides(self):
+        # define circle objects for collision
+        circle1 = Point(self.position).buffer(7.5 * 5. / 232)
+        circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
+        if circle1.intersects(circle2):
+            print('Circle Intersection')
+            return True
+
+        # define line objects for collision
+        grip_endpoints = self.get_gripper_endpoints()
+        grip_lines = [LineString([self.position, self.position + grip_endpoints[0]]), 
+                      LineString([self.position+grip_endpoints[1], self.position + grip_endpoints[2]]), 
+                      LineString([self.position+grip_endpoints[1], self.position + grip_endpoints[3]]), 
+                      LineString([self.position+grip_endpoints[2], self.position + grip_endpoints[4]])]
+        # check if any line intersects with any circle
+        for line in grip_lines:
+            if line.intersects(circle2):
+                print('Line Intersection')
+                return True
+        return False
+
     def step(self, action):
         ## break movement up into 10, and check if you cross 
         # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -127,8 +167,13 @@ class FloorplanEnv(gym.Env):
                 self.postion = np.minimum(self.position, np.array([5.0,5.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
 
+        # resolve robot + gripper collisions with balls
+        while self.collides():
+            self.target_offset += action[:2] / MOV_INCR
+
         self.curr_state[:2] = self.position
         self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
+        self.curr_state[3:] = self.target_offset + self.target
         self.curr_angle = self.curr_state[2]
 
         reward = 0.0
@@ -215,6 +260,7 @@ class FloorplanEnv(gym.Env):
         
         self.position = rand1
         self.target = np.random.rand(2,) * 5.0 
+        self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
@@ -229,6 +275,7 @@ class FloorplanEnv(gym.Env):
         self.init_angle = 0.0
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle 
+        self.curr_state[3:] = self.target_offset + self.target
         self.constraint_viol = False
 
         self.compute_skolem_seq()
@@ -240,7 +287,6 @@ class FloorplanEnv(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        
         width, height = 256, 256
         screen = pygame.Surface((256, 256))
 
@@ -258,7 +304,7 @@ class FloorplanEnv(gym.Env):
         screen.fill(white)
         circle_radius = 5
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle))
-        pixel_target = tuple(self.get_pixel_position(self.target))
+        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset))
         pixel_position = tuple(self.get_pixel_position(self.position))
         circle_positions = {
             "red": pixel_obstacle,
@@ -270,10 +316,19 @@ class FloorplanEnv(gym.Env):
         pygame.draw.line(screen, black, (244, 12), (244, 244), 2)
         pygame.draw.line(screen, black, (12, 244), (244, 244), 2)
 
+        for wall in self.walls:
+            pygame.draw.line(screen, black, tuple(wall[0] * 232./5 + 12), tuple(wall[1] * 232./5 + 12), 2)
+
         pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
-        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
 
+
+        grip_endpoints = self.get_gripper_endpoints()
+        pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)
+        pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[2] * (232/5), circle_positions["blue"] + grip_endpoints[1] * (232/5), 2)
+        pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[1] * (232/5), circle_positions["blue"] + grip_endpoints[3] * (232/5), 2)
+        pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[2] * (232/5), circle_positions["blue"] + grip_endpoints[4] * (232/5), 2)
         # Draw a translucent, rounded yellow cone from the blue circle
         ang1 = -self.curr_angle  - np.pi/4
         ang2 = -self.curr_angle  + np.pi/4
@@ -326,6 +381,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.curr_state[:2] = self.position
         self.constraint_viol = False
         self.t = 0
+        self.target_offset = state[3:] - self.target
         self.curr_angle = state[2]
         self.max_violation = 0.0
         observation = self.compute_observation()
@@ -333,7 +389,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_vector(self):
         state_vector_include = {
-            'rob': ['pose', 'theta']
+            'rob': ['pose', 'theta'],
+            'targ': ['value']
         }
         
         action_vector_include = {
@@ -419,7 +476,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         return self.render()
 
     def populate_sim_with_facts(self, problem):
-        ## clear all prior info
+       ## clear all prior info
         self.walls = []
         self.locations = []
         self.obstacles = []

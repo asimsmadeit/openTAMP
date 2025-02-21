@@ -5,6 +5,11 @@
             "type": "Robot",
             "pose": [2.0, 1.0],
             "theta": [0.0]
+        },
+        {
+            "name": "targ",
+            "type": "Target",
+            "value": [1.0, 0.0]
         }
     ],
     "init_preds": [

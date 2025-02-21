@@ -30,13 +30,15 @@ class Plan(object):
     """
     IMPOSSIBLE = "Impossible"
 
-    def __init__(self, params, actions, horizon, env, determine_free=True, observation_model=None, sess=None):
+    def __init__(self, params, actions, horizon, env, determine_free=True, observation_model=None, response_hook=None, sess=None):
         self.params = params
         self.belief_params, self.belief_inds = self.build_belief_params()  # fix order for random params
+        self.response_params, self.response_inds = self.build_response_params()
         self.backup = params
         self.actions = actions
         self.horizon = horizon
         self.observation_model = observation_model
+        self.response_hook = response_hook
         # self.joint_belief = [None] * self.horizon  # overall belief vectors, over time, to support global observation models
         self.log_prob_list = []
         self.time = np.zeros((1, horizon))
@@ -64,6 +66,17 @@ class Plan(object):
                 curr_idx += param.belief.size
         return belief_params, belief_inds
     
+    def build_response_params(self):
+        response_params = []
+        response_inds = {}
+        curr_idx = 0
+        for param_key, param in self.params.items():
+            if hasattr(param, 'response'):
+                response_params.append(param)
+                response_inds[param_key] = (curr_idx, curr_idx + 1)
+                curr_idx += 1
+        return response_params, response_inds
+
     @staticmethod
     def create_plan_for_preds(preds, env):
         ## preds is a list of pred, negated
@@ -385,6 +398,9 @@ class Plan(object):
 
     def set_observation_model(self, observation_model):
         self.observation_model = observation_model
+
+    def set_response_hook(self, response_hook):
+        self.response_hook = response_hook
     
     # def set_max_likelihood_obs(self, max_likelihood_obs):
     #     self.max_likelihood_obs = max_likelihood_obs
@@ -575,3 +591,13 @@ class Plan(object):
             for _ in range(active_ts[0], active_ts[1]-1):
                 new_samp = torch.cat((param.belief.samples, param.belief.samples[:, :, -1:]), dim=2)
                 param.belief.samples = new_samp
+
+        for param in self.response_params:
+            for _ in range(active_ts[0], active_ts[1]-1):
+                param.response.responses.append(param.response.responses[-1])
+
+    def provide_responses(self, active_ts):
+        param_responses = self.response_hook(self, active_ts)
+        for param in self.response_params:
+            for _ in range(active_ts[0], active_ts[1]-1):
+                param.response.responses.append(param_responses[param.name])

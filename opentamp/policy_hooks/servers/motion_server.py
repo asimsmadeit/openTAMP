@@ -81,6 +81,9 @@ class MotionServer(Server):
         if 'observation_model' in self._hyperparams.keys():
             plan.set_observation_model(node.observation_model)
 
+        if 'response_hook' in self._hyperparams.keys():
+            plan.response_hook = self._hyperparams['response_hook']
+
         if type(plan) is str: return plan
         if not len(plan.actions): return plan
 
@@ -241,13 +244,33 @@ class MotionServer(Server):
 
         # plan.state_inds = self.agent.state_inds
 
+       # with open("/home/pjkc/code/opentamp/opentamp/experiment_logs/server_spot_gripper_gripnav_deterministic_0.2rangetarg_staticgrip_2hrun_batchsize32_policyguid1e-21h30_0/rollout_logs/moretest_verbose.pkl", 'rb') as f:
+            #init_traj_unfilter = pickle.load(f)[0]
+            #init_traj = np.zeros((1, 13))
+            #for tsk in init_traj_unfilter:
+                #for s in tsk['x']: 
+                    #tmp_ts = []
+                    #for s_i in self.agent.state_inds:
+                        #tmp_ts.extend(s[s_i])
+                    #init_traj = np.concatenate((init_traj, np.array(tmp_ts).reshape(1, -1)), axis=0)
+        
 
-        if len(node.path):
-            init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
-            for s in node.path:
-                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
+        #for param, inds in self.agent.state_inds.items():
+            #param_attr_val = getattr(plan.params[param[0]], param[1])
+            #param_attr_val[:, 0] = init_traj[1, inds]
 
-            plan.state_inds = self.agent.state_inds
+        #plan.state_inds = self.agent.state_inds
+
+        #self.agent.reset_to_state(init_traj[1, :])
+        #node.x0 = init_traj[1, :]
+
+            
+        #if len(node.path):
+            #init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
+            #for s in node.path:
+                #init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
+
+            #plan.state_inds = self.agent.state_inds
 
         ## calls out to the backtracking solver to refine the task plan
         refine_success = self.agent.ll_solver._backtrack_solve(plan,
@@ -258,7 +281,8 @@ class MotionServer(Server):
                                                       conditioned_obs=node.conditioned_obs,
                                                       conditioned_targ=node.conditioned_targ)
 
-        
+        # breakpoint()
+
         ## for belief-space replanning, only replan if indeed belief-space, and plan against sampled obs dict
         replan_fail_step = -1
         if refine_success and len(plan.belief_params) > 0:

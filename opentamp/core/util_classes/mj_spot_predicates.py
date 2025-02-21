@@ -6,7 +6,7 @@ from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.core.util_classes.torch_funcs import GaussianBump, ThetaDir
 from opentamp.errors_exceptions import PredicateException
 
-from opentamp.sco_py.sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
+from sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
 from opentamp.core.util_classes.prob_expr import LEqEpsExpr
 
 from collections import OrderedDict
