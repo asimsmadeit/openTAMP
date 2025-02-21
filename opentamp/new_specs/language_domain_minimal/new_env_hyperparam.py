@@ -1,7 +1,6 @@
 import opentamp
 from opentamp.policy_hooks.custom_agents.language_agent import LanguageAgent
 from opentamp.envs.language_env import LanguageEnvWrapper
-import openai
 
 def refresh_config():
     def response_hook(plan, active_ts):
