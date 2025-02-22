@@ -145,7 +145,6 @@ class FloorplanEnv(gym.Env):
             #         else:
             #             break
             #     else:
-            ireakpoint()
             #         break
             # elif np.abs(self.position[1] // 1 - (self.position[1] + small_incr[1])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
