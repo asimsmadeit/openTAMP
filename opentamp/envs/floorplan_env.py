@@ -173,6 +173,7 @@ class FloorplanEnv(gym.Env):
         self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
         self.curr_state[4:6] = self.target_offset + self.target
         self.curr_state[3] += action[3]
+        self.curr_state[3] = np.clip(self.curr_state[3], 0.12, 0.2)
         self.curr_angle = self.curr_state[2]
 
         reward = 0.0
