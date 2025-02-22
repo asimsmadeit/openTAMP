@@ -71,7 +71,7 @@ class AvoidCollision(ExprPredicate):
             (self.target, [("value", np.array([0, 1], dtype=np.int_))])]
         )
         f = Expr(self.f, grad=self.grad_f)
-        val = -np.ones((1,1)) / np.sqrt(2)
+        val = -np.ones((1,1)) / 4
         e = LEqExpr(f, val)
         super(AvoidCollision, self).__init__(
             name,
@@ -914,7 +914,7 @@ class GripperAtPreGrasp(ExprPredicate):
         (self.r, self.targ) = params
         attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = np.array([[0.6], [0.0]])
+        val = np.array([[0.7], [0.0]])
         e = EqExpr(col_expr, val)
         super(GripperAtPreGrasp, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
 
