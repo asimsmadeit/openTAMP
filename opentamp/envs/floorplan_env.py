@@ -406,7 +406,20 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_prim_choices(self, task_list=None):
         out = OrderedDict({})
-        out[utils.TASK_ENUM] = sorted(['move_near_loc_and_observe', 'view_vantage', 'zzzzz', 'approach_vantage', 'approach_origin', 'approach_targ',  'move_to_loc_same_room', 'move_through_door', ])
+        out[utils.TASK_ENUM] = sorted([
+            'move_near_loc_and_observe',
+            'view_vantage',
+            'zzzzz',
+            'approach_vantage',
+            'approach_origin',
+            'approach_targ',
+            'approach_pregrasp',
+            'approach_grasp_targ',
+            'close_gripper',
+            'move_to_loc_same_room_while_grasp',
+            'move_to_loc_same_room',
+            'move_through_door',
+        ])
         return out
 
     # reset without affecting the simulator
