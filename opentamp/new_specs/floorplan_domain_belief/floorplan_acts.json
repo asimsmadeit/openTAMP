@@ -420,7 +420,7 @@
             }
         ]
     },
-    "move_to_loc_same_room_while_grasp": {
+    "move_in_room_while_grasp": {
         "params": [
             ["?robot", "Robot"],
             ["?room", "Room"],
