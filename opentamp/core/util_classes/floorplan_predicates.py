@@ -20,6 +20,77 @@ import torch
 
 dmove = 0.5
 
+
+class GripperOpen(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("grip", np.array([0], dtype=np.int_))])]
+        )
+        A = np.ones((1,1))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((1,1)) * 0.2
+        e = EqExpr(dummy_expr, val)
+        super(GripperOpen, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class GripperClosed(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("grip", np.array([0], dtype=np.int_))])]
+        )
+        A = np.ones((1,1))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((1,1)) * 0.12
+        e = EqExpr(dummy_expr, val)
+        super(GripperClosed, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class AvoidCollision(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.target) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.target, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        f = Expr(self.f, grad=self.grad_f)
+        val = -np.ones((1,1)) / np.sqrt(2)
+        e = LEqExpr(f, val)
+        super(AvoidCollision, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def f(self, x):
+        return -np.linalg.norm(x[3:] - x[:2]) ** 2
+
+    def grad_f(self, x):
+        grad = 2 * (x[3:] - x[:2])
+        return -np.concatenate([-grad, grad]).T
+
+        
 class DoorConnectsLocs(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -838,6 +909,50 @@ class StationaryPoint(ExprPredicate):
        super(StationaryPoint, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
 
+class GripperAtPreGrasp(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[0.6], [0.0]])
+        e = EqExpr(col_expr, val)
+        super(GripperAtPreGrasp, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
+
+    def f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        return rot_mat.reshape((2,-1)) @ (x[3:]-x[:2])
+
+    def grad_f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
+        grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:]-x[:2]), rot_mat.reshape((2,-1))], axis=1)
+        return grad
+
+
+class TargInGripper(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[0.3], [0.0]])
+        e = EqExpr(col_expr, val)
+        super(TargInGripper, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
+
+    def f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        return rot_mat.reshape((2,-1)) @ (x[3:]-x[:2])
+
+    def grad_f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
+        grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:]-x[:2]), rot_mat.reshape((2,-1))], axis=1)
+        return grad
+
+
  
 class PointingAtTarget(ExprPredicate):
 
@@ -859,7 +974,7 @@ class PointingAtTarget(ExprPredicate):
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = 0.25 * np.ones((4,1))
+        val = np.array([[0.5] ,[0.0]])
 
         # val = np.zeros((1, 1))
         e = LEqExpr(col_expr, val)

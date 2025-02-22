@@ -39,7 +39,7 @@ class FloorplanEnv(gym.Env):
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5]), high=np.array([0.25, 0.25, 1.5]), shape=(3,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
-        self.curr_state = np.concatenate([self.position, np.array([0.0]), self.target_offset])
+        self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.constraint_viol = False
@@ -60,15 +60,15 @@ class FloorplanEnv(gym.Env):
         # for i in range(len(angles)-1):
             # min_dist = 4.0
             # for obs in self.obstacles:
-        rel_pose = self.target - self.position
+        rel_pose = (self.target + self.target_offset) - self.position
 
-        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+        # angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-            rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-            obs_arr.append(rel_pose) ## give target pose in relative frame...
-        else:
-            obs_arr.append(np.array([-10., -10.]))
+        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
+        #else:
+         #   obs_arr.append(np.array([-10., -10.]))
 
         # rel_obs_pose = self.obstacle - self.position
         # angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
@@ -93,10 +93,10 @@ class FloorplanEnv(gym.Env):
         grip_len = 0.4
         grip_base_len = 0.2
         grip_base = np.array([grip_base_len, 0.])
-        grip_top_close = np.array([grip_base_len, grip_len/2])
-        grip_bot_close = np.array([grip_base_len, -grip_len/2])
-        grip_top_far = np.array([grip_base_len + grip_len, grip_len/2])
-        grip_bot_far = np.array([grip_base_len + grip_len, -grip_len/2])
+        grip_top_close = np.array([grip_base_len, self.curr_state[3]])
+        grip_bot_close = np.array([grip_base_len, -self.curr_state[3]])
+        grip_top_far = np.array([2 * grip_base_len, self.curr_state[3]])
+        grip_bot_far = np.array([2 * grip_base_len, -self.curr_state[3]])
 
         rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         grip_base = rot_mat @ grip_base
@@ -112,7 +112,6 @@ class FloorplanEnv(gym.Env):
         circle1 = Point(self.position).buffer(7.5 * 5. / 232)
         circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
         if circle1.intersects(circle2):
-            print('Circle Intersection')
             return True
 
         # define line objects for collision
@@ -124,7 +123,6 @@ class FloorplanEnv(gym.Env):
         # check if any line intersects with any circle
         for line in grip_lines:
             if line.intersects(circle2):
-                print('Line Intersection')
                 return True
         return False
 
@@ -173,7 +171,8 @@ class FloorplanEnv(gym.Env):
 
         self.curr_state[:2] = self.position
         self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
-        self.curr_state[3:] = self.target_offset + self.target
+        self.curr_state[4:6] = self.target_offset + self.target
+        self.curr_state[3] += action[3]
         self.curr_angle = self.curr_state[2]
 
         reward = 0.0
@@ -275,7 +274,9 @@ class FloorplanEnv(gym.Env):
         self.init_angle = 0.0
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle 
-        self.curr_state[3:] = self.target_offset + self.target
+        self.curr_state[3] = 0.2
+        self.curr_state[3] = 0.2
+        self.curr_state[4:6] = self.target_offset + self.target
         self.constraint_viol = False
 
         self.compute_skolem_seq()
@@ -379,9 +380,10 @@ class FloorplanEnvWrapper(FloorplanEnv):
     def reset_to_state(self, state, render=False):
         self.position = state[:2]
         self.curr_state[:2] = self.position
+        self.curr_state[3] = state[3]
         self.constraint_viol = False
         self.t = 0
-        self.target_offset = state[3:] - self.target
+        self.target_offset = state[4:6] - self.target
         self.curr_angle = state[2]
         self.max_violation = 0.0
         observation = self.compute_observation()
@@ -389,12 +391,12 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def get_vector(self):
         state_vector_include = {
-            'rob': ['pose', 'theta'],
+            'rob': ['pose', 'theta', 'grip'],
             'targ': ['value']
         }
         
         action_vector_include = {
-            'rob': ['pose', 'theta']
+            'rob': ['pose', 'theta', 'grip']
         }
 
         target_vector_include = {
@@ -405,7 +407,6 @@ class FloorplanEnvWrapper(FloorplanEnv):
     def get_prim_choices(self, task_list=None):
         out = OrderedDict({})
         out[utils.TASK_ENUM] = sorted(['move_near_loc_and_observe', 'view_vantage', 'zzzzz', 'approach_vantage', 'approach_origin', 'approach_targ',  'move_to_loc_same_room', 'move_through_door', ])
-        out[utils.DEST_PRED] = 3
         return out
 
     # reset without affecting the simulator

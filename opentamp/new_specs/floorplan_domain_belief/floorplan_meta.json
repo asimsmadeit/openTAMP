@@ -18,7 +18,8 @@
         },
         "Robot": {
             "pose": "Vector2d",
-            "theta": "Vector1d"
+            "theta": "Vector1d",
+            "grip": "Vector1d"
         },
         "Room": {
             "value": "Vector2d",
@@ -70,6 +71,11 @@
         "IsCentral": ["Robot"],
         "TaskComplete": ["Robot"],
         "MovedToLoc": ["Robot"],
-        "FacedLoc": ["Robot"]
+        "FacedLoc": ["Robot"],
+        "GripperOpen": ["Robot"],
+        "GripperClosed": ["Robot"],
+        "GripperAtPreGrasp": ["Robot", "Target"],
+        "TargInGripper": ["Robot", "Target"],
+        "AvoidCollision": ["Robot", "Target"]
     }
 }

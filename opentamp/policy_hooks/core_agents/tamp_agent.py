@@ -35,7 +35,7 @@ MAX_SAMPLELISTS = 1000
 MAX_TASK_PATHS = 1000
 ROLL_TOL = 1e-3
 
-ACTION_SCALE = 100
+ACTION_SCALE = 1
 
 
 class OptimalPolicy:
@@ -647,7 +647,9 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
             sample.set(NOISE_ENUM, noise_full, t)
             
             U_full = policy.act(cur_state.copy(), sample.get_obs(t=t).copy(), t, noise_full)
+            
             sample.set(ACTION_ENUM, U_full.copy(), t)
+
 
             U_nogrip = U_full.copy()
             for (pname, aname), inds in self.action_inds.items():
@@ -841,7 +843,7 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         return self.cost_f(sample.get_X(t), task, sample.condition, active_ts=(0, 0), targets=sample.targets, tol=tol, x0=x0, debug=debug)
 
 
-    def get_hl_info(self, state=None, targets=None, cond=0, plan=None, act=0):
+    def get_hl_info(self, state=None, targets=None, problem=None, domain=None, eval_spawn=None, x0=None):
     #     if targets is None: targets = self.target_vecs[cond].copy()
 
     #     initial = []

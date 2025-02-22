@@ -14,7 +14,7 @@ NUM_OBSTACLES = 1
 class RnnGymFloorplanAgent(RnnGymAgent):
     def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0, eval_spawn=False):
         # TODO: randomization logic for initial stuff...
-        init_loc = np.random.rand(2, 1) * np.array([5., 5.]).reshape(2, 1) ## random init location in the grid
+        init_loc = np.random.rand(2, 1) * np.array([5., 2.5]).reshape(2, 1) ## random init location in the grid
         
         new_rand_locs = []
         while len(new_rand_locs) < 1:
@@ -38,19 +38,19 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         
         # parameters for setting up a new floorplan domain
 
-        rooms = [([0.0, 0.0], [5.0, 5.0])] ## room boundaries
-        doors = [] ## locations
+        rooms = [([0.0, 0.0], [5.0, 2.5]), ([0.0, 2.5], [5.0, 5.0])] ## room boundaries
+        doors = [[2.5, 2.5]] ## locations
         self.door_loc = random.random() * 4 + 0.5
         self.gym_env.door_loc = self.door_loc
-        walls = [] # list of endpoints
+        walls = [([0.0, 2.5], [2.0, 2.5]), ([3.0, 2.5], [5.0, 2.5])] # list of endpoints
         # possible_obstacles = [[2.5, 1.5], [2.5, 2.5], [2.5, 3.5], [3.5, 1.5], [3.5, 2.5], [3.5, 3.5]]
         # random_num = random.randrange(10)
         obstacles = [np.random.rand(2,) * 5]*NUM_OBSTACLES # new_rand_locs[1:] # list of positions
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
-        locations = [(init_loc.reshape(-1,), 0)]
-        target = (np.random.rand(2,)*5., 0)
-        connections = []
+        locations = [(init_loc.reshape(-1,), 0), (np.array([2.5, 2.0]), 0), (np.array([2.5, 3.0]), 1)]
+        target = ((np.random.rand(2,)*np.array([5.0, 2.5]) + np.array([0.0, 2.5])).reshape(2,1), 1)
+        connections = [(1, 2)]
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
 
         new_obj_arr = []
@@ -111,7 +111,6 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             {
                 'name': 'targ',
                 'value': target[0],
-                'belief': [1000, 0.0, 0.0, 5.0, 5.0],
                 'type': 'Target'
             }
         )
@@ -126,6 +125,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
 
         for connect_idx, connection in enumerate(connections):
+            print('Connections: ',connect_idx, connection)
             init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[0])+' l'+str(connection[1])+' )')
             init_facts.append('(DoorConnectsLocs d'+ str(connect_idx) +' l'+str(connection[1])+' l'+str(connection[0])+' )')
 
@@ -143,7 +143,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # initially true -- will be overridden depending on observations
         # if init_loc[0] < 2.5:
         init_facts.append('(RobotInRoom rob r0 )')
-        init_facts.append('(TargetInRoom targ r0 )')
+        init_facts.append('(TargetInRoom targ r1 )')
         # else:
         #     init_facts.append('(RobotInRoom rob r1 )')
         #     init_facts.append('(TargetInRoom targ r1 )')
@@ -153,6 +153,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             'name': 'rob',
             'pose': locations[0][0],
             'theta': np.array([0.]),
+            'grip': np.array([0.2]),
             'type': 'Robot'
         })
 
@@ -181,7 +182,8 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # new_obj_arr = [room1, room2, room3, door1, door2, l0, l1, l2, l3, l4, l5, l6, w1, w2, w3, w4, domain_settings, o1]
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
-        return [] + init_facts, '(TaskComplete rob )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
+        print('Generated Target: ', target[0][:,0])
+        return [] + init_facts, '(GripperClosed rob ) (TargInGripper rob targ ) (RobotAtLocation rob l2 )', new_obj_arr, np.concatenate([locations[0][0], np.array([np.pi/4]), np.array([0.2]), target[0][:,0]])
 
 
     def populate_sim_with_facts(self, problem):
