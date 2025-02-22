@@ -84,10 +84,10 @@ class AvoidCollision(ExprPredicate):
         )
 
     def f(self, x):
-        return -np.linalg.norm(x[3:] - x[:2]) ** 2
+        return -np.linalg.norm(x[2:] - x[:2]) ** 2
 
     def grad_f(self, x):
-        grad = 2 * (x[3:] - x[:2])
+        grad = 2 * (x[2:] - x[:2])
         return -np.concatenate([-grad, grad]).T
 
         
