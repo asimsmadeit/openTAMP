@@ -1,5 +1,5 @@
 {
-    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage", "Origin"],
+    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage", "Origin", "GraspOffset"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d", "Vector3d"],
         "opentamp.core.util_classes.beliefs": ["UniformPrior"]
@@ -45,6 +45,9 @@
             "value": "Vector2d",
             "low_bound": "Vector2d",
             "high_bound": "Vector2d"
+        },
+        "GraspOffset": {
+            "value": "Vector2d"
         }
     },
     "predicates": {
@@ -74,8 +77,8 @@
         "FacedLoc": ["Robot"],
         "GripperOpen": ["Robot"],
         "GripperClosed": ["Robot"],
-        "GripperAtPreGrasp": ["Robot", "Target"],
         "TargInGripper": ["Robot", "Target"],
-        "AvoidCollision": ["Robot", "Target"]
+        "AvoidCollision": ["Robot", "Target"],
+        "GripperAtPreGrasp": ["Robot", "Target", "GraspOffset"]
     }
 }

@@ -11,6 +11,11 @@
             "name": "targ",
             "type": "Target",
             "value": [1.0, 0.0]
+        },
+        {
+            "name": "grasp_offset",
+            "type": "GraspOffset",
+            "value": [0.0, 0.0]
         }
     ],
     "init_preds": [

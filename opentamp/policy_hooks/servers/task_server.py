@@ -36,23 +36,26 @@ class TaskServer(Server):
 
 
     def find_task_plan(self):
+        # sample a rollout_queue node with 10% probability TODO make a config variable
         node = self.pop_queue(self.task_queue)
+
         if node is None or node.expansions > EXPAND_LIMIT:
-            # if node is None:
-            #     breakpoint()
-            
-            # if node is not None:
-            #     breakpoint()
-            
-            if len(self.prob_queue):
-                x, targets = self.prob_queue.pop()
-                node = self.spawn_problem(x, targets)
-                node.nodetype = 'queued'
-                node.label = 'queued'
-            elif node is None and self.motion_queue.full():
-                return ## don't overwhelm the motion servers, MCMC updates are slow
-            else:
-                node = self.spawn_problem()
+            r = random.random()
+
+            if r < 0.1:
+                node = self.pop_queue(self.rollout_queue)
+
+            # if not overriden by a policy node, *then* can instantiate a new problem    
+            if node is None:
+                if len(self.prob_queue):
+                    x, targets = self.prob_queue.pop()
+                    node = self.spawn_problem(x, targets)
+                    node.nodetype = 'queued'
+                    node.label = 'queued'
+                elif node is None and self.motion_queue.full():
+                    return ## don't overwhelm the motion servers, MCMC updates are slow
+                else:
+                    node = self.spawn_problem()
 
         # with open('sample_trajectory.pkl','rb') as f:
         #     init_traj = pickle.load(f)
@@ -71,6 +74,8 @@ class TaskServer(Server):
                                                     node.domain, 
                                                     node.prefix, 
                                                     label='{}_{}'.format(self.id, self.exp_id),)
+        if plan_str == Plan.IMPOSSIBLE and self._hyperparams['plan_only']:
+            breakpoint()
         # try:
         #     plan_str = self.agent.hl_solver.run_planner(node.abs_prob, 
         #                                                 node.domain, 

@@ -145,12 +145,13 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # if init_loc[0] < 2.5:
         init_facts.append('(RobotInRoom rob r0 )')
         init_facts.append('(TargetInRoom targ r1 )')
+
         # else:
         #     init_facts.append('(RobotInRoom rob r1 )')
         #     init_facts.append('(TargetInRoom targ r1 )')
         #     locations[0] = (init_loc.reshape(-1,), 1)
 
-        angle = 2 * np.pi * random.random()
+        angle = np.pi * random.random()
 
         new_obj_arr.append({
             'name': 'rob',
@@ -160,6 +161,11 @@ class RnnGymFloorplanAgent(RnnGymAgent):
             'type': 'Robot'
         })
 
+        new_obj_arr.append({
+            'name': 'grasp_offset',
+            'value': np.random.rand(2,1) * 0.15,
+            'type': 'GraspOffset'
+        })
 
         new_obj_arr.append({
             'name': 'domset',

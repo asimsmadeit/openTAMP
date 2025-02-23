@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 4
+ROLLOUT_HORIZON = 6
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -220,7 +220,7 @@ class RolloutServer(Server):
             if 'observation_model' in self.config.keys():
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=40)
+            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=25)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -424,7 +424,7 @@ class RolloutServer(Server):
                 n_plans = self._hyperparams['policy_opt']['buffer_sizes']['n_plans']
                 self._n_plans = n_plans.value
 
-            # wait 30s before running the first test
+            # wait 90m before running the first test
             if self.run_hl_test and time.time() - self.last_hl_test > 2700:
                 self.agent._eval_mode = True
                 # self.agent.replace_cond(0)
@@ -450,7 +450,7 @@ class RolloutServer(Server):
                         if 'observation_model' in self.config.keys():
                             node.belief_true = samps[i]
                             node.observation_model = self._hyperparams['observation_model']()
-                        self.push_queue(node, self.task_queue)
+                        self.push_queue(node, self.rollout_queue)
 
                 # self.last_hl_test = time.time()
                 # if failure:
@@ -636,13 +636,15 @@ class RolloutServer(Server):
         fact_dict = self.agent.gym_env.return_dict_with_facts()
         while t < max_t and self.agent.feasible_state(state, targets) and not has_terminated:
             # self.config['rollout_fill_method'](path, self.agent)
-            self.agent.store_hist_info(self.config['build_hist_info'](path))
-            l = self.get_task(state, targets, l, soft)
+            # self.agent.store_hist_info(self.config['build_hist_info'](path))
+            # l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
-                        # else:
- 
+            # else:
+            ls = [9,8,2,0,5,6]
+            l = (ls[t],)
             if l is None: break
             task_name = self.task_list[l[0]]
+            print(task_name)
             pol = self.agent.policies[task_name]
             s = self.agent.sample_task(pol, 0, state, l, noisy=False, task_f=task_f, skip_opt=True, hor=hor, policies=self.agent.policies)
             # breakpoint()
