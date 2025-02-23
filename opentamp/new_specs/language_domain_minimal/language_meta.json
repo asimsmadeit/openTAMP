@@ -1,5 +1,5 @@
 {
-    "types": ["Paragraph"],
+    "types": ["Paragraph", "Thesis"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d"],
         "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
@@ -9,9 +9,15 @@
         "Paragraph": {
             "value": "Vector1d",
             "response": "PromptResponse"
+        },
+        "Thesis": {
+            "value": "Vector1d",
+            "response": "PromptResponse"
         }
     },
     "predicates": {
-        "ParagraphIsExample": ["Paragraph"]
+        "ParagraphIsExample": ["Paragraph"],
+        "ThesisIsDecided": ["Thesis"],
+        "ParagraphExplainsThesis": ["Paragraph", "Thesis"]
     }
 }

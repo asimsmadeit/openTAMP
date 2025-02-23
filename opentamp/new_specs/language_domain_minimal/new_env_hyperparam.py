@@ -2,17 +2,27 @@ import opentamp
 from opentamp.policy_hooks.custom_agents.language_agent import LanguageAgent
 from opentamp.envs.language_env import LanguageEnvWrapper
 
-def refresh_config():
-    def response_hook(plan, active_ts):
-        ### In the response hook, we will use the language model to generate a paragraph of text.
+def response_hook(plan, active_ts):
+      ### In the response hook, we will use the language model to generate a paragraph of text.
 
-        response = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.' 
+      ### TODO REPLACE LOGIC HERE WITH LLM CALLS IMPLEMENTING ACTIONS
+      response = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.' 
+      ### TODO END
 
-        return {
-           'paragraph': response
-        }
-        
-    
+      for a in plan.actions:
+         if a.active_timesteps[0] == active_ts[0]:
+            break
+      
+      if a.name == 'decide_thesis':
+         return {
+            'thesis': 'Lorem ipsum',
+         }
+      elif a.name == 'write_example_paragraph':
+         return {
+            'paragraph': response
+         }
+
+def refresh_config():    
     config = {
        'meta_file': opentamp.__path__._path[0] + '/new_specs/language_domain_minimal/language_meta.json',
        'acts_file': opentamp.__path__._path[0] + '/new_specs/language_domain_minimal/language_acts.json',

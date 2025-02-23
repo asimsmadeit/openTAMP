@@ -599,5 +599,8 @@ class Plan(object):
     def provide_responses(self, active_ts):
         param_responses = self.response_hook(self, active_ts)
         for param in self.response_params:
-            for _ in range(active_ts[0], active_ts[1]-1):
+            # overwrite what is in the response object with the returned hook
+            if param.name in param_responses:
                 param.response.responses.append(param_responses[param.name])
+            else:
+                param.response.responses.append(param.response.responses[-1])

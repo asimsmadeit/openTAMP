@@ -239,6 +239,10 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
             else:
                 callback_a = None
             self.child_solver = self.__class__()
+
+            if len(plan.response_params) > 0:
+                plan.provide_responses(active_ts)
+
             success = self.child_solver.solve(
                 plan,
                 callback=callback_a,
@@ -267,8 +271,6 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                         new_samp = torch.cat((param.belief.samples, param.belief.samples[:, :, -1:]), dim=2)
                         param.belief.samples = new_samp
 
-            if len(plan.response_params) > 0:
-                plan.provide_responses(active_ts)
 
             ## no other options, so just return here
             return recursive_solve()

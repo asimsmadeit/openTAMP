@@ -5,6 +5,12 @@
             "type": "Paragraph",
             "value": [0.0],
             "response": [""]
+        },
+        {
+            "name": "thesis",
+            "type": "Thesis",
+            "value": [0.0],
+            "response": [""]
         }
     ],
     "init_preds": [

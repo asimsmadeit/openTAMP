@@ -1,13 +1,35 @@
 {
-    "write_example_paragraph": {
+    "decide_thesis": {
         "params": [
-            ["?paragraph", "Paragraph"]
+            ["?thesis", "Thesis"]
         ],
-        "pre": [],
+        "horizon": 3,
+        "pre": [
+        ],
         "eff": [
             {
-                "type": "ParagraphIsExample",
-                "args": ["?paragraph"],
+                "type": "ThesisIsDecided",
+                "args": ["?thesis"],
+                "active_timesteps": [2,2]
+            }
+        ]
+    },
+    "write_example_paragraph": {
+        "params": [
+            ["?paragraph", "Paragraph"],
+            ["?thesis", "Thesis"]
+        ],
+        "pre": [
+            {
+                "type": "ThesisIsDecided",
+                "args": ["?thesis"],
+                "active_timesteps": [0,0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "ParagraphExplainsThesis",
+                "args": ["?paragraph", "?thesis"],
                 "active_timesteps": [2,2]
             }
         ],
