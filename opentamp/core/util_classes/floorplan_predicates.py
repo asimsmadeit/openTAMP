@@ -908,6 +908,22 @@ class StationaryPoint(ExprPredicate):
        e = EqExpr(AffExpr(A, b), np.zeros((2, 1)))
        super(StationaryPoint, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
+class GripperAtPreGraspLoc(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.targ, self.grasp_offset) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))]), (self.grasp_offset, [("value", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([0.49])
+        e = EqExpr(col_expr, val)
+        super(GripperAtPreGraspLoc, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
+
+    def f(self, x):
+        return np.linalg.norm(x[3:5]-(x[:2]+x[5:])) ** 2
+
+    def grad_f(self, x):
+        grad = np.concatenate([-2*(x[3:5]-(x[:2]+x[5:])), np.array([[0]]), 2*(x[3:5]-(x[:2]+x[5:])), -2*(x[3:5]-(x[:2]+x[5:]))], axis=0)
+        return grad.T
+
 
 class GripperAtPreGrasp(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):

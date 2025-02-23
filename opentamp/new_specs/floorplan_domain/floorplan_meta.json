@@ -1,5 +1,5 @@
 {
-    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings"],
+    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "GraspOffset"],
     "attribute_imports": {
         "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d"]
     },
@@ -19,6 +19,9 @@
             "pose": "Vector2d",
             "theta": "Vector1d",
             "grip": "Vector1d"
+        },
+        "GraspOffset": {
+            "value": "Vector2d"
         },
         "Room": {
             "value": "Vector2d",

@@ -263,14 +263,13 @@ class MotionServer(Server):
 
         #self.agent.reset_to_state(init_traj[1, :])
         #node.x0 = init_traj[1, :]
+ 
+        if len(node.path):
+            init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
+            for s in node.path:
+                init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
 
-            
-        #if len(node.path):
-            #init_traj = np.zeros((1, node.path[0].get(STATE_ENUM).shape[1]))
-            #for s in node.path:
-                #init_traj = np.concatenate((init_traj, s.get(STATE_ENUM)[1:, :]), axis=0)
-
-            #plan.state_inds = self.agent.state_inds
+            plan.state_inds = self.agent.state_inds
 
         ## calls out to the backtracking solver to refine the task plan
         refine_success = self.agent.ll_solver._backtrack_solve(plan,

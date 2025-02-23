@@ -79,6 +79,7 @@
         "GripperClosed": ["Robot"],
         "TargInGripper": ["Robot", "Target"],
         "AvoidCollision": ["Robot", "Target"],
-        "GripperAtPreGrasp": ["Robot", "Target", "GraspOffset"]
+        "GripperAtPreGrasp": ["Robot", "Target", "GraspOffset"],
+        "GripperAtPreGraspLoc": ["Robot", "Target", "GraspOffset"]
     }
 }

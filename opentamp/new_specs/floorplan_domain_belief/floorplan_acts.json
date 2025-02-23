@@ -286,7 +286,7 @@
             }
         ]
     },
-    "approach_pregrasp": {
+    "approach_pg_loc": {
         "params": [
             ["?robot", "Robot"],
             ["?targ1", "Target"],
@@ -308,12 +308,73 @@
         ],
         "eff": [
             {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "forall": ["?loc1", "Location"],
+                "pred": {
+                    "type": "~RobotAtLocation",
+                    "args": ["?robot", "?loc1"],
+                    "active_timesteps": [19, 18]
+                }
+            },
+            {
+                "type": "AvoidCollision",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "approach_pregrasp": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?grasp_offset", "GraspOffset"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
                 "type": "GripperAtPreGrasp",
                 "args": ["?robot", "?targ1", "?grasp_offset"],
                 "active_timesteps": [19, 19]
             },
             {
                 "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "StationaryBase",
                 "args": ["?robot"],
                 "active_timesteps": [0, 18]
             },
