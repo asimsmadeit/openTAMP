@@ -419,6 +419,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
             'approach_targ',
             'approach_pregrasp',
             'approach_grasp_targ',
+            'approach_pg_loc',
             'close_gripper',
             'move_in_room_while_grasp',
             'move_to_loc_same_room',
