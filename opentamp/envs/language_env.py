@@ -41,5 +41,5 @@ class LanguageEnvWrapper(AbstractOTWrapper):
 
     def get_prim_choices(self, task_list=None):
         out = OrderedDict({})
-        out[utils.TASK_ENUM] = sorted(['write_example_paragraph'])
+        out[utils.TASK_ENUM] = sorted(['write_example_paragraph', 'decide_thesis'])
         return out

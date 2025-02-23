@@ -60,7 +60,7 @@ class ThesisIsDecided(ExprPredicate):
             params,
             expected_param_types,
             debug=debug,
-            priority=-1
+            priority=3
         )
     
     def test(self, time, negated=False, tol=None):
@@ -90,7 +90,7 @@ class ParagraphExplainsThesis(ExprPredicate):
             params,
             expected_param_types,
             debug=debug,
-            priority=-1
+            priority=3
         )
     
     def test(self, time, negated=False, tol=None):
