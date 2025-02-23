@@ -20,6 +20,7 @@ from collections import OrderedDict
 MOV_INCR = 10
 NUM_OBSTACLES = 1
 OBS_DIM = 5
+ACTION_SCALE = 10
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -130,7 +131,7 @@ class FloorplanEnv(gym.Env):
         ## break movement up into 10, and check if you cross 
         # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         # xy_action = rotation_matrix @ (action[:2])
-        xy_action = action[:2]
+        xy_action = action[:2] / ACTION_SCALE
         
         small_incr = xy_action / MOV_INCR
         for _ in range(10):
@@ -166,11 +167,13 @@ class FloorplanEnv(gym.Env):
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
 
         # resolve robot + gripper collisions with balls
-        while self.collides():
+        i=0
+        while self.collides() and i < 50: # so doesn't loop infintely 
             self.target_offset += action[:2] / MOV_INCR
+            i+=1
 
         self.curr_state[:2] = self.position
-        self.curr_state[2] = (self.curr_angle + action[2]) % (2*np.pi)
+        self.curr_state[2] = (self.curr_angle + action[2] / ACTION_SCALE) % (2*np.pi)
         self.curr_state[4:6] = self.target_offset + self.target
         self.curr_state[3] += action[3]
         self.curr_state[3] = np.clip(self.curr_state[3], 0.12, 0.2)
@@ -271,7 +274,7 @@ class FloorplanEnv(gym.Env):
         # self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
         # self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
 
-        self.curr_angle = random.random() * 2*np.pi
+        self.curr_angle = np.pi/4
         self.init_angle = 0.0
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle 
@@ -519,8 +522,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
                 self.position = param.pose[:,0].reshape(-1)
 
         rel_targ = self.target - self.position
-        self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
-        self.curr_angle = self.init_angle
+        # self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
+        # self.curr_angle = self.init_angle
 
     def return_dict_with_facts(self):
         return {
