@@ -75,21 +75,39 @@ class TmpCallback(BaseCallback):
     # print(rewards)
     # vec_env.render("human") ## TODO fill in with render logic here
 
-# have to add walls and stuff manually here...
+# have to add walls and stuff manually here... (env not created in client code)
 def make_env():
     env = FloorplanEnvWrapper()
-    env.walls = [(np.array([0.,0.]), np.array([0.,5.])), (np.array([0.,0.]), np.array([5.,0.])), (np.array([5.0, 0.0]), np.array([5.,5.])), (np.array([0.,5.]), np.array([5.,5.]))]
+    env.walls = [
+        (np.array([0., 0.]), np.array([0., 5.])),
+        (np.array([0., 0.]), np.array([5., 0.])),
+        (np.array([5.0, 0.0]), np.array([5., 5.])),
+        (np.array([0., 5.]), np.array([5., 5.]))
+    ]
     env.reset()
     return Monitor(env)
 
 
-def main_load(load_string):
+def main_load(load_string, num_envs, num_gifs=1):
     stats_dicts = []
 
-    for i in range(100):
-        num_envs = 128
+    import os
 
-        model = RecurrentPPO.load(load_string)
+    model_path = load_string + '/model.zip'
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"No model found at {model_path}")
+
+    videos_dir = load_string + '/videos'
+    if not os.path.exists(videos_dir):
+        os.makedirs(videos_dir)
+    else:
+        for filename in os.listdir(videos_dir):
+            file_path = os.path.join(videos_dir, filename)
+            if os.path.isfile(file_path):
+                os.remove(file_path)
+
+    for i in range(num_gifs):
+        model = RecurrentPPO.load(load_string + '/model.zip')
 
         vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
 
@@ -127,15 +145,15 @@ def main_load(load_string):
             episode_starts = dones
             dummy_env.step(action[0])
 
-            # gif_images.append(dummy_env.render())        
-            # media.write_image('tmp_image', imgs[0])
+            gif_images.append(dummy_env.render())        
+            media.write_image('tmp_image', gif_images[-1])
             should_stop = dones[0]
 
             curr_stats_dict = dummy_env.compute_stats_dict()
 
         print('Finished episode!')
 
-        # imageio.mimwrite('tmp/obstacle_gifs/baseline_rollout'+str(i)+'.gif', gif_images, duration=1)
+        imageio.mimwrite(load_string + f'/videos/baseline_rollout_{i}.gif', gif_images, duration=1)
     
     # plt.axis('on')
 
@@ -151,18 +169,15 @@ def main_load(load_string):
 
     
     
-def main_train(save_str):
-    tmp_path = "./tmp/server_logs/"+save_str
+def main_train(save_str, num_ts, num_envs):
     # set up logger
-    new_logger = configure(tmp_path, ["stdout", "csv"])
-    num_envs = 2
-    num_ts = 1e7
+    new_logger = configure(save_str, ["stdout", "csv"])
 
     env = SubprocVecEnv([make_env for _ in range(num_envs)])
 
     # env = tmp_env()
 
-    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096, deterministic=True)
+    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096)
     model.set_logger(new_logger)
     model.learn(num_ts, callback=EvalCallback(DummyVecEnv([make_env for _ in range(num_envs)]), eval_freq=1000, n_eval_episodes=20))
 
@@ -170,7 +185,7 @@ def main_train(save_str):
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
     print(mean_reward)
 
-    model.save(save_str)
+    model.save(save_str + '/model.zip')
 
     # num_gif = 20
 
@@ -199,6 +214,26 @@ def main_train(save_str):
 
     #         imageio.mimwrite("./tmp/server_saves/" + save_str + '_' + str(i), gif_images, duration=0.0001)
 
+import argparse
+import os
 if __name__ == '__main__':
-    # main_train('tmp/server_runs/server_saves/ppo_search_singleroomobsspotlight_testrotate')
-    main_load('tmp/server_runs/server_runs/server_saves/ppo_search_singleroomobsspotlight_avoid0.7_50pen_debugobs_skolemrewardprog')
+    parser = argparse.ArgumentParser()
+    parser.add_argument("trial_name", type=str, help="Name of the trial")
+    parser.add_argument("--load", action='store_true', default=False, help="Flag to load the model")
+    parser.add_argument("--num_ts", type=int, default=1e7, help="Number of time steps")
+    parser.add_argument("--num_envs", type=int, default=2, help="Number of environments")
+    parser.add_argument("--num_gifs", type=int, default=1, help="Number of gifs to save")
+    args = parser.parse_args()
+    
+
+    trial_path = "saved_baseline_runs/" + args.trial_name
+    if os.path.isdir(trial_path) and not args.load:
+        raise FileExistsError("Trial already exists")
+    os.makedirs(trial_path, exist_ok=True)
+
+    if args.load:
+        main_load(f'{trial_path}', args.num_envs, args.num_gifs)
+    else:
+        main_train(f'{trial_path}', args.num_ts, args.num_envs)
+
+    print('Finished training!')

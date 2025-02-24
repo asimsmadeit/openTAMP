@@ -39,7 +39,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5, -0.1]), high=np.array([0.25, 0.25, 1.5, 0.1]), shape=(4,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-2.5,-2.5, -15., -10.]), high=np.array([2.5, 2.5, 15., 10.]), shape=(4,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*2*OBS_DIM), high=np.array([10.0]*2*OBS_DIM), shape=(2*OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
@@ -206,8 +206,8 @@ class FloorplanEnv(gym.Env):
                 self.max_violation = constraint_viol
             self.constraint_viol = True
         
-        if np.linalg.norm(self.position - self.obstacle) < 0.7:
-            reward -= 50 # huge penalty for obstacle avoidance, clearance around the obstacle
+        # if np.linalg.norm(self.position - self.obstacle) < 0.7:
+        #     reward -= 50 # huge penalty for obstacle avoidance, clearance around the obstacle
 
         observation = self.compute_observation()
 
@@ -217,12 +217,18 @@ class FloorplanEnv(gym.Env):
 
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-            reward += -np.linalg.norm(self.target - self.position)
-        else:
-            reward += -2.0
+        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+        #     reward += -np.linalg.norm(self.target - self.position)
+        # else:
+        #     reward += -2.0
         
-        reward += self.compute_skolem_cost()
+        # reward += self.compute_skolem_cost()
+
+        rel_pos = self.target + self.target_offset - self.position
+        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = rot_mat @ rel_pos
+
+        reward = -np.linalg.norm((rot_mat @ rel_pos) - np.array([0.7, 0.0]))
 
         # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
