@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 5
+OBS_DIM = 7
 ACTION_SCALE = 10
 class FloorplanEnv(gym.Env):
     def __init__(self):
@@ -67,6 +67,7 @@ class FloorplanEnv(gym.Env):
 
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        obs_arr.append(rel_pose)
         obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
         #else:
          #   obs_arr.append(np.array([-10., -10.]))
