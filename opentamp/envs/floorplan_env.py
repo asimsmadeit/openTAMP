@@ -39,12 +39,13 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5]), high=np.array([0.25, 0.25, 1.5]), shape=(3,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5, -0.1]), high=np.array([0.25, 0.25, 1.5, 0.1]), shape=(4,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*2*OBS_DIM), high=np.array([10.0]*2*OBS_DIM), shape=(2*OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
         self.past_obs = np.ones(OBS_DIM,) * -1.
+        self.vel = 0.0
         self.constraint_viol = False
         self.render_mode = 'rgb_array'
         self.curr_angle = 0.0
@@ -57,7 +58,7 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position, np.array([self.curr_angle, self.curr_state[3]])]
+        obs_arr = [self.position - np.array([2.5,2.5]), np.array([self.curr_angle, self.curr_state[3]])]
         # obs_arr = []
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
@@ -186,7 +187,7 @@ class FloorplanEnv(gym.Env):
             # resolve robot + gripper collisions with balls
             i=0
             while self.collides() and i < 50: # so doesn't loop infintely 
-                self.target_offset += action[:2] / MOV_INCR
+                self.target_offset += action[:2] / (MOV_INCR * ACTION_SCALE)
                 i+=1
 
         self.curr_state[:2] = self.position
@@ -283,6 +284,7 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
         self.past_obs = np.ones(OBS_DIM,) * -1.
+        self.vel = 0.0
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
 
@@ -424,6 +426,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.target_offset = state[4:6] - self.target
         self.curr_angle = state[2]
         self.max_violation = 0.0
+        self.vel = 0.0
         observation = self.compute_observation()
         return np.concatenate([self.past_obs, observation])
 
