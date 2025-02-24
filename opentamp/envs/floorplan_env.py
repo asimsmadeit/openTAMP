@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 7
+OBS_DIM = 8
 ACTION_SCALE = 10
 class FloorplanEnv(gym.Env):
     def __init__(self):
@@ -55,7 +55,7 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position, np.array([self.curr_angle])]
+        obs_arr = [self.position, np.array([self.curr_angle, self.curr_state[3]])]
         # obs_arr = []
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
