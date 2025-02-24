@@ -39,10 +39,11 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-0.25,-0.25, -1.5]), high=np.array([0.25, 0.25, 1.5]), shape=(3,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*OBS_DIM), high=np.array([10.0]*OBS_DIM), shape=(OBS_DIM,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*2*OBS_DIM), high=np.array([10.0]*2*OBS_DIM), shape=(2*OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
+        self.past_obs = np.ones(OBS_DIM,) * -1.
         self.constraint_viol = False
         self.render_mode = 'rgb_array'
         self.curr_angle = 0.0
@@ -132,6 +133,8 @@ class FloorplanEnv(gym.Env):
         ## break movement up into 10, and check if you cross 
         # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         # xy_action = rotation_matrix @ (action[:2])
+        self.past_obs = self.compute_observation()
+        
         xy_action = action[:2] / ACTION_SCALE
         
         small_incr = xy_action / MOV_INCR
@@ -211,7 +214,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return observation, reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([self.past_obs, observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -266,6 +269,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.random.rand(2,) * 5.0 
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
+        self.past_obs = np.ones(OBS_DIM,) * -1.
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
 
@@ -286,7 +290,7 @@ class FloorplanEnv(gym.Env):
 
         self.compute_skolem_seq()
 
-        return self.compute_observation(), {}
+        return np.concatenate([self.past_obs, self.compute_observation()]), {}
     
     def get_pixel_position(self, pos):
         return (int(pos[0] * (256.-24.)/5 + 12.), int(pos[1] * (256.-24.)/5 + 12.))
@@ -384,6 +388,7 @@ class FloorplanEnv(gym.Env):
 class FloorplanEnvWrapper(FloorplanEnv):
     def reset_to_state(self, state, render=False):
         self.position = state[:2]
+        self.past_obs = np.ones(OBS_DIM,) * -1.
         self.curr_state[:2] = self.position
         self.curr_state[3] = state[3]
         self.constraint_viol = False
@@ -392,7 +397,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.curr_angle = state[2]
         self.max_violation = 0.0
         observation = self.compute_observation()
-        return observation
+        return np.concatenate([self.past_obs, observation])
 
     def get_vector(self):
         state_vector_include = {
