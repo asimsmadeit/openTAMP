@@ -20,7 +20,8 @@ from collections import OrderedDict
 MOV_INCR = 10
 NUM_OBSTACLES = 1
 OBS_DIM = 8
-ACTION_SCALE = 10
+ACTION_SCALE = 100
+
 class FloorplanEnv(gym.Env):
     def __init__(self):
         ## assemble the board, and initialize position of to the center of a random square
@@ -129,6 +130,13 @@ class FloorplanEnv(gym.Env):
                 return True
         return False
 
+   # returns whether currently grasping 
+    def is_grasping(self):
+        grip_endpoints = self.get_gripper_endpoints()
+        gripper_area = Polygon([self.position + endpoint for endpoint in grip_endpoints[1:]])
+        inside_gripper = gripper_area.contains(Point(self.target + self.target_offset))
+        return inside_gripper and self.curr_state[3] < 0.15
+
     def step(self, action):
         ## break movement up into 10, and check if you cross 
         # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -166,15 +174,20 @@ class FloorplanEnv(gym.Env):
             if self.wall_collides_after_action(small_incr):
                 break
             else:
+                if self.is_grasping():
+                # simply move the object along with the gripper
+                    self.target_offset += small_incr 
+
                 self.position += small_incr
                 self.postion = np.minimum(self.position, np.array([5.0,5.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
-
-        # resolve robot + gripper collisions with balls
-        i=0
-        while self.collides() and i < 50: # so doesn't loop infintely 
-            self.target_offset += action[:2] / MOV_INCR
-            i+=1
+        
+        if not self.is_grasping():
+            # resolve robot + gripper collisions with balls
+            i=0
+            while self.collides() and i < 50: # so doesn't loop infintely 
+                self.target_offset += action[:2] / MOV_INCR
+                i+=1
 
         self.curr_state[:2] = self.position
         self.curr_state[2] = (self.curr_angle + action[2] / ACTION_SCALE) % (2*np.pi)
@@ -369,12 +382,27 @@ class FloorplanEnv(gym.Env):
         return image_data
 
     def wall_collides_after_action(self, incr):
+        return False # for testing
+        for wall in self.walls:
+            line1 = LineString([self.position, self.position+incr])
+            line2 = LineString(wall)
+            if line1.intersects(line2):
+                return True
+            
+        grip_endpoints = self.get_gripper_endpoints()
+        grip_lines = [
+            LineString([self.position + incr, self.position + grip_endpoints[0]]), 
+            LineString([self.position + incr + grip_endpoints[1], self.position + grip_endpoints[2]]), 
+            LineString([self.position + incr + grip_endpoints[1], self.position + grip_endpoints[3]]), 
+            LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
+        ]
+
+        for wall in self.walls:
+            for grip_line in grip_lines:
+                if grip_line.intersects(wall):
+                    return True
+
         return False
-        # for wall in self.walls:
-        #     line1 = LineString([self.position, self.position+incr])
-        #     line2 = LineString(wall)
-        #     if line1.intersects(line2):
-        #         return True
         # return False ## TODO: implement collisoin logic, for now never collides
         # new_pos = self.position+incr
         # if (new_pos < 0.0).any():
