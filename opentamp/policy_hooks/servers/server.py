@@ -188,7 +188,8 @@ class Server(object):
         ## TODO put some of the initialization logic in get_hl_info for this problem
         problem = self._hyperparams['problem']
         domain = self._hyperparams['domain']
-        initial, goal, new_obj_arr, x0 = self.agent.get_hl_info(state=x0, targets=targets, problem=problem, domain=domain, eval_spawn=self._hyperparams['eval_spawn'])
+        index = self._hyperparams['index']
+        initial, goal, new_obj_arr, x0 = self.agent.get_hl_info(state=x0, targets=targets, problem=problem, domain=domain, eval_spawn=self._hyperparams['eval_spawn'], index=index)
         new_prob_json = json.load(open(self.config['prob_file']))  ## need to *refresh
         for init in initial:
             parse_init = init.replace('(', '').replace(')', '').split()

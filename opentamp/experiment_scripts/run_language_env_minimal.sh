@@ -19,6 +19,7 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.language_domain_mini
                                                 -motion 12 \
                                                 -n_gpu 1 \
                                                 -rollout 2 \
+                                                -ind 2 \
                                                 -task 1 \
                                                 -warm 100 \
                                                 -run_time 3600 \
