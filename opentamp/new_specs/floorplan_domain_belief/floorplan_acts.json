@@ -304,6 +304,11 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGrasp",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
             }
         ],
         "eff": [
@@ -311,6 +316,11 @@
                 "type": "GripperAtPreGraspLoc",
                 "args": ["?robot", "?targ1", "?grasp_offset"],
                 "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
             },
             {
                 "type": "IsMP",
@@ -354,11 +364,6 @@
             {
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
-                "active_timesteps": [0, 0]
-            },
-            {
-                "type": "GripperAtPreGraspLoc",
-                "args": ["?robot", "?targ1", "?grasp_offset"],
                 "active_timesteps": [0, 0]
             }
         ],
@@ -419,6 +424,11 @@
             },
             {
                 "type": "GripperAtPreGrasp",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGraspLoc",
                 "args": ["?robot", "?targ1", "?grasp_offset"],
                 "active_timesteps": [0, 0]
             }

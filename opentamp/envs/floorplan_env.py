@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 5
+OBS_DIM = 7
 ACTION_SCALE = 100
 
 class FloorplanEnv(gym.Env):
@@ -59,7 +59,7 @@ class FloorplanEnv(gym.Env):
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        obs_arr = [rot_mat @ (self.position - np.array([2.5,2.5])), np.array([self.curr_state[3]])]
+        obs_arr = [rot_mat @ (self.position - np.array([2.5,2.0])), rot_mat @ (self.position - np.array([2.5,3.0])), np.array([self.curr_state[3]])]
         # obs_arr = []
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
@@ -206,7 +206,7 @@ class FloorplanEnv(gym.Env):
             self.constraint_viol = True
         
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
-        #     reward -= 50 # huge penalty for obstacle avoidance, clearance around the obstacle
+        #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
         observation = self.compute_observation()
 
@@ -219,7 +219,7 @@ class FloorplanEnv(gym.Env):
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
         #     reward += -np.linalg.norm(self.target - self.position)
         # else:
-        #     reward += -2.0
+        #     reward += -2.@0
         
         # reward += self.compute_skolem_cost()
 
