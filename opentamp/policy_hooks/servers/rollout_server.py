@@ -235,7 +235,6 @@ class RolloutServer(Server):
             # breakpoint()
 
             # print(samp)
-            # breakpoint()
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             print([s.task[0] for s in path])
             print([s.get_cont_out()[-1,:] for s in path])
@@ -425,7 +424,7 @@ class RolloutServer(Server):
                 self._n_plans = n_plans.value
 
             # wait 90m before running the first test
-            if self.run_hl_test and time.time() - self.last_hl_test > 2700:
+            if self.run_hl_test and time.time() - self.last_hl_test > 1800:
                 self.agent._eval_mode = True
                 # self.agent.replace_cond(0)
                 self.agent.reset(0)
@@ -640,7 +639,7 @@ class RolloutServer(Server):
             # l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
             # else:
-            ls = [10,9,2,3,0,6,7]
+            ls = [10,9,3,2,0,6,7]
             l = (ls[t],)
             if l is None: break
             task_name = self.task_list[l[0]]

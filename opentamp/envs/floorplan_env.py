@@ -232,7 +232,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([rot_mat_inv @ (self.position - init_pos), observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([(rot_mat_inv @ (self.position - init_pos)) * ACTION_SCALE, observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -580,11 +580,10 @@ class FloorplanEnvWrapper(FloorplanEnv):
     def assess_goal(self, condition, state, targets=None, cont=None):
 
         # angle = self.curr_state[2]
-        goal_rel_pose = self.target - self.position
         # # if pointing directly at the object
 
-        ## add same room logic here
-        if np.linalg.norm(goal_rel_pose, ord=np.inf) <= 0.7 and not self.constraint_viol:
+        ## add same room logic here TODO alter for targe TODO alter for targett
+        if self.is_grasping() and np.linalg.norm(self.position - np.array([2.5, 3.0])) < 0.25:
             # print(self.target)
             # print(self.position)
             return 0.0

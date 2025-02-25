@@ -40,6 +40,7 @@ class TaskServer(Server):
         node = self.pop_queue(self.task_queue)
 
         if node is None or node.expansions > EXPAND_LIMIT:
+            node = None # if cannot solve, toss out the node
             r = random.random()
 
             if r < 0.1:
