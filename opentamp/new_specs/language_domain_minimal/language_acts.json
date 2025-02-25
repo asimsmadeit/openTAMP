@@ -10,7 +10,7 @@
             {
                 "type": "ThesisIsDecided",
                 "args": ["?thesis"],
-                "active_timesteps": [2,2]
+                "active_timesteps": [2,1]
             }
         ]
     },
@@ -23,7 +23,7 @@
             {
                 "type": "ThesisIsDecided",
                 "args": ["?thesis"],
-                "active_timesteps": [0,0]
+                "active_timesteps": [1,1]
             }
         ],
         "eff": [

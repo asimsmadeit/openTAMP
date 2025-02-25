@@ -226,6 +226,10 @@ class MotionServer(Server):
     
 
         ## reset beliefs and observations to beginning of refine_start
+        if len(plan.response_params) > 0:
+            for param in plan.response_params:
+                param.response.responses = param.response.responses[:plan.actions[plan.start].active_timesteps[0]+1]
+        
         if len(plan.belief_params) > 0:
             for param in plan.belief_params:
                 param.belief.samples = param.belief.samples[:, :, :plan.actions[plan.start].active_timesteps[0]+1]

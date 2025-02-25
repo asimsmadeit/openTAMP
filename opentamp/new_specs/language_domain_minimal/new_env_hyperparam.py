@@ -12,8 +12,14 @@ def response_hook(plan, active_ts):
       for a in plan.actions:
          if a.active_timesteps[0] == active_ts[0]:
             break
-      
-      if a.name == 'decide_thesis':
+
+      breakpoint()
+
+      if a.name == 'decide_thesis' and a.active_timesteps[0] == 0:
+         return {
+            'thesis': 'Lorem ipSOME lmao goteeem',
+         }
+      elif a.name == 'decide_thesis' and a.active_timesteps[0] == 2:
          return {
             'thesis': 'Lorem ipsum',
          }
