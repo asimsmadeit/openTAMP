@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 8
+OBS_DIM = 5
 ACTION_SCALE = 100
 
 class FloorplanEnv(gym.Env):
@@ -40,7 +40,7 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-2.5,-2.5, -15., -10.]), high=np.array([2.5, 2.5, 15., 10.]), shape=(4,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*2*OBS_DIM), high=np.array([10.0]*2*OBS_DIM), shape=(2*OBS_DIM,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM+2)), high=np.array([10.0]*(OBS_DIM+2)), shape=(OBS_DIM+2,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
@@ -58,7 +58,8 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        obs_arr = [self.position - np.array([2.5,2.5]), np.array([self.curr_angle, self.curr_state[3]])]
+        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        obs_arr = [rot_mat @ (self.position - np.array([2.5,2.5])), np.array([self.curr_state[3]])]
         # obs_arr = []
         angles = np.arange(0, (33/16)*np.pi, np.pi/8)
         # for i in range(len(angles)-1):
@@ -69,8 +70,6 @@ class FloorplanEnv(gym.Env):
         # angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        obs_arr.append(rel_pose)
         obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
         #else:
          #   obs_arr.append(np.array([-10., -10.]))
@@ -139,12 +138,12 @@ class FloorplanEnv(gym.Env):
         return inside_gripper and self.curr_state[3] < 0.15
 
     def step(self, action):
-        ## break movement up into 10, and check if you cross 
-        # rotation_matrix = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        # xy_action = rotation_matrix @ (action[:2])
+        rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         self.past_obs = self.compute_observation()
         
-        xy_action = action[:2] / ACTION_SCALE
+        init_pos = self.position.copy()
+
+        xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         
         small_incr = xy_action / MOV_INCR
         for _ in range(10):
@@ -187,7 +186,7 @@ class FloorplanEnv(gym.Env):
             # resolve robot + gripper collisions with balls
             i=0
             while self.collides() and i < 50: # so doesn't loop infintely 
-                self.target_offset += action[:2] / (MOV_INCR * ACTION_SCALE)
+                self.target_offset += small_incr
                 i+=1
 
         self.curr_state[:2] = self.position
@@ -225,16 +224,15 @@ class FloorplanEnv(gym.Env):
         # reward += self.compute_skolem_cost()
 
         rel_pos = self.target + self.target_offset - self.position
-        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        rel_pos = rot_mat @ rel_pos
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
 
-        reward = -np.linalg.norm((rot_mat @ rel_pos) - np.array([0.7, 0.0]))
+        reward = -np.linalg.norm((rot_mat_inv @ rel_pos) - np.array([0.7, 0.0]))
 
         # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([self.past_obs, observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([rot_mat_inv @ (self.position - init_pos), observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals

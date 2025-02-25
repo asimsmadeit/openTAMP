@@ -84,25 +84,21 @@ class OptimalRotPolicy:
         ang_idx = min(t, len(self.opt_traj)-1)
 
         curr_ang = self.opt_traj[ang_idx, 2]
-        
         u = np.zeros(self.dU)
         for param, attr in self.action_inds:
             if attr == 'pose':
                 if t < len(self.opt_traj) - 1:
                     u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
-                    rotation_mat = np.array([[np.cos(curr_ang), np.sin(curr_ang)], [-np.sin(curr_ang), np.cos(curr_ang)]])
-                    u[:2] = rotation_mat @ u[:2]
+                    curr_ang = self.opt_traj[ang_idx, self.action_inds[param, 'theta']].item()
+                    rotation_mat = np.array([[np.cos(-curr_ang), -np.sin(-curr_ang)], [np.sin(-curr_ang), np.cos(-curr_ang)]])
+                    u[self.action_inds[param, attr]] = (rotation_mat.squeeze() @ u[self.action_inds[param, attr]].reshape((2,1))).squeeze()
                 else:
-                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
-                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+                    u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
             else:
                 if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]]) * ACTION_SCALE
-                    rotation_mat = np.array([[np.cos(curr_ang), np.sin(curr_ang)], [-np.sin(curr_ang), np.cos(curr_ang)]])
-                    u[:2] = rotation_mat @ u[:2]
+                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
                 else:
-                    zero_dim = sum([arr.shape[0] for arr in self.action_inds.values()])
-                    u[self.action_inds[param, attr]] = (np.zeros(zero_dim,)) * ACTION_SCALE
+                    u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
         return u
 
 
@@ -347,14 +343,15 @@ class TAMPAgent(Agent, metaclass=ABCMeta):
         self.cur_state = self.x0[0]
         self.discrete_prim = self.config.get('discrete_prim', True)
         self.swap = self.config['master_config'].get('swap', False)
-        if self.config['master_config'].get('absolute_policy', False):
-            self.optimal_pol_cls = OptimalAbsolutePolicy
-        elif self.config['master_config'].get('trig_policy', False):
-            self.optimal_pol_cls = OptimalTrigPolicyRetime
-        elif self.config['master_config'].get('rot_policy', False):
-            self.optimal_pol_cls = OptimalRotPolicy
-        else:
-            self.optimal_pol_cls = OptimalPolicy
+        # if self.config['master_config'].get('absolute_policy', False):
+            # self.optimal_pol_cls = OptimalAbsolutePolicy
+        # elif self.config['master_config'].get('trig_policy', False):
+            # self.optimal_pol_cls = OptimalTrigPolicyRetime
+        # elif self.config['master_config'].get('rot_policy', False):
+            # self.optimal_pol_cls = OptimalRotPolicy
+        # else:
+            # self.optimal_pol_cls = OptimalPolicy
+        self.optimal_pol_cls = OptimalRotPolicy
         self.hist_len = self.config['hist_len']
         self.task_hist_len = self.config['master_config'].get('task_hist_len', 0)
         self._prev_U = np.zeros((self.hist_len, self.dU))
