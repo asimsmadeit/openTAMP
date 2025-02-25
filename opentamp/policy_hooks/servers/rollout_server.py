@@ -231,9 +231,7 @@ class RolloutServer(Server):
             failures.append((val<1 or constraint_viol > 0))
 
             # stats_dict = self.agent.gym_env.compute_stats_dict()
-            # stats_dicts.append(stats_dict)
-            # breakpoint()
-
+            # stats_dicts.append(stats_d@ict)
             # print(samp)
             # print([s.get(MJC_SENSOR_ENUM) for s in path])
             print([s.task[0] for s in path])
@@ -639,7 +637,7 @@ class RolloutServer(Server):
             # l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
             # else:
-            ls = [10,9,3,2,0,6,7]
+            ls = [10,9,2,3,0,6,7]
             l = (ls[t],)
             if l is None: break
             task_name = self.task_list[l[0]]
