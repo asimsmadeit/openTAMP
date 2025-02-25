@@ -39,7 +39,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-2.5,-2.5, -15., -10.]), high=np.array([2.5, 2.5, 15., 10.]), shape=(4,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-25.0,-25.0, -15., -10.]), high=np.array([25.0, 25.0, 15., 10.]), shape=(4,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM+2)), high=np.array([10.0]*(OBS_DIM+2)), shape=(OBS_DIM+2,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])

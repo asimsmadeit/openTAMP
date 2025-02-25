@@ -48,8 +48,8 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         obstacles = [np.random.rand(2,) * 5]*NUM_OBSTACLES # new_rand_locs[1:] # list of positions
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
-        offset = np.random.rand(2,) * .25
-        locations = [(init_loc.reshape(-1,), 0), (np.array([2.5, 2.25]) + offset, 0), (np.array([2.5, 2.75]) + offset, 1)]
+        offset = np.zeros((2,))
+        locations = [(init_loc.reshape(-1,), 0), (np.array([2.5, 2.0]) + offset, 0), (np.array([2.5, 3.0]) + offset, 1)]
         target = ((np.random.rand(2,)*np.array([5.0, 2.5]) + np.array([0.0, 2.5])).reshape(2,1), 1)
         connections = [(1, 2)]
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))

@@ -547,12 +547,12 @@ class RobotAtLocation(ExprPredicate):
         # }
 
         # INCONTACT_COEFF = 1e1
-        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
-        b = np.zeros((2,1))
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.], [-1., 0., 1., 0.], [0., -1., 0., 1.]])
+        b = np.zeros((4,1))
         dummy_expr = AffExpr(A, b)
-        val = np.zeros((2, 1)) # output of fcn should be zero
+        val = np.ones((4, 1)) * 0.1 # output of fcn should be zero
         # val = np.zeros((1, 1))
-        e = EqExpr(dummy_expr, val)
+        e = LEqExpr(dummy_expr, val)
         super(RobotAtLocation, self).__init__(
             name,
             e,
@@ -562,8 +562,6 @@ class RobotAtLocation(ExprPredicate):
             debug=debug,
             priority=-1
         )
-    def test(self, time, negated=False, tol=1e-4):
-        return super(RobotAtLocation, self).test(time, negated, tol)
 
 
 class RobotAtTarget(ExprPredicate):
@@ -915,7 +913,7 @@ class GripperAtPreGraspLoc(ExprPredicate):
         col_expr = Expr(self.f, grad=self.grad_f)
         val = np.array([[0.49]])
         e = LEqExpr(col_expr, val)
-        super(GripperAtPreGraspLoc, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-3)
+        super(GripperAtPreGraspLoc, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
 
     def f(self, x):
         return np.linalg.norm(x[3:5]-(x[:2]+x[5:])) ** 2
@@ -930,9 +928,9 @@ class GripperAtPreGrasp(ExprPredicate):
         (self.r, self.targ, self.grasp_offset) = params
         attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))]), (self.grasp_offset, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = np.array([[0.7], [0.05], [0.0], [0.05]])
+        val = np.array([[0.7], [0.1], [0.0], [0.1]])
         e = LEqExpr(col_expr, val)
-        super(GripperAtPreGrasp, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0, tol=1e-3)
+        super(GripperAtPreGrasp, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0, tol=1e-2)
 
     def f(self, x):
         theta = x[2]
@@ -953,21 +951,22 @@ class TargInGripper(ExprPredicate):
         (self.r, self.targ) = params
         attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = np.array([[0.3], [0.0]])
-        e = EqExpr(col_expr, val)
+        val = np.ones((4,1)) * 0.07
+        e = LEqExpr(col_expr, val)
         super(TargInGripper, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
 
     def f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
-        return rot_mat.reshape((2,-1)) @ (x[3:]-x[:2])
+        return np.vstack((rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.3], [0.0]]), 
+                         -(rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.3], [0.0]]))))
 
     def grad_f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
         grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
         grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:]-x[:2]), rot_mat.reshape((2,-1))], axis=1)
-        return grad
+        return np.concatenate([grad, -grad], axis=0)  # Duplicate the gradient with negative sign
 
 
  
