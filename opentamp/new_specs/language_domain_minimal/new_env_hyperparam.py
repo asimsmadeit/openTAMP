@@ -13,8 +13,6 @@ def response_hook(plan, active_ts):
          if a.active_timesteps[0] == active_ts[0]:
             break
 
-      breakpoint()
-
       if a.name == 'decide_thesis' and a.active_timesteps[0] == 0:
          return {
             'thesis': 'Lorem ipSOME lmao goteeem',
