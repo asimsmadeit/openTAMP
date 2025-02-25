@@ -304,11 +304,6 @@
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
                 "active_timesteps": [0, 0]
-            },
-            {
-                "type": "GripperAtPreGrasp",
-                "args": ["?robot", "?targ1", "?grasp_offset"],
-                "active_timesteps": [0, 0]
             }
         ],
         "eff": [
@@ -364,6 +359,11 @@
             {
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
                 "active_timesteps": [0, 0]
             }
         ],
