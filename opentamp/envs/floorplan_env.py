@@ -440,7 +440,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.vel = 0.0
         observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        return np.concatenate([(rot_mat @ (self.position-state[:2])) * ACTION_SCALE, observation])
+        return np.concatenate([(rot_mat @ (self.position-state[:2])) * ACTION_SCALE, np.array([0.0]), observation])
 
     def get_vector(self):
         state_vector_include = {
