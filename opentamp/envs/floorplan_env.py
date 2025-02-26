@@ -239,7 +239,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([(rot_mat_inv @ (self.position-init_pos)) * ACTION_SCALE, self.curr_state[2]-init_angle, observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([(rot_mat_inv @ (self.position-init_pos)) * ACTION_SCALE, np.array([self.curr_state[2]-init_angle]), observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals
