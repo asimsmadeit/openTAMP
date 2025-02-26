@@ -952,15 +952,15 @@ class TargInGripper(ExprPredicate):
         (self.r, self.targ) = params
         attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = np.ones((4,1)) * 0.07
+        val = np.ones((4,1)) * 0.1
         e = LEqExpr(col_expr, val)
         super(TargInGripper, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
 
     def f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
-        return np.vstack((rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.3], [0.0]]), 
-                         -(rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.3], [0.0]]))))
+        return np.vstack((rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.4], [0.0]]), 
+                         -(rot_mat.reshape((2,-1)) @ (x[3:]-x[:2]) - np.array([[0.4], [0.0]]))))
 
     def grad_f(self, x):
         theta = x[2]
