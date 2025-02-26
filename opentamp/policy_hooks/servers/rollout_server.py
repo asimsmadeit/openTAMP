@@ -38,7 +38,7 @@ from bosdyn.client.robot_state import RobotStateClient
 import bosdyn.client.util
 
 ROLL_PRIORITY = 5
-ROLLOUT_HORIZON = 7
+ROLLOUT_HORIZON = 5
 
 class RolloutServer(Server):
     def __init__(self, hyperparams):
@@ -220,7 +220,7 @@ class RolloutServer(Server):
             if 'observation_model' in self.config.keys():
                 samp = self.agent.gym_env.sample_belief_true()  ## resample at the start of each rollout
                 self.agent.gym_env.set_belief_true(samp)
-            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=25)
+            val, path = self.test_run(None, [], self.config.get('horizon', ROLLOUT_HORIZON), hl=True, eta=eta, lab=-5, hor=20)
             constraint_viol = self.agent.gym_env.assess_constraint_viol()
             vals.append(val)
             constraint_viols.append(constraint_viol)
@@ -637,7 +637,7 @@ class RolloutServer(Server):
             # l = self.get_task(state, targets, l, soft)
             # for now, hardcode a task sequence
             # else:
-            ls = [10,9,2,3,0,6,7]
+            ls = [2, 3, 0, 6, 7]
             l = (ls[t],)
             if l is None: break
             task_name = self.task_list[l[0]]

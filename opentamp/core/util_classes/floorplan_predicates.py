@@ -928,7 +928,7 @@ class GripperAtPreGrasp(ExprPredicate):
         (self.r, self.targ, self.grasp_offset) = params
         attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))]), (self.grasp_offset, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
-        val = np.array([[0.1], [0.0], [0.1]])
+        val = np.array([[0.05], [0.0], [0.05]])
         e = LEqExpr(col_expr, val)
         super(GripperAtPreGrasp, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0, tol=1e-2)
 

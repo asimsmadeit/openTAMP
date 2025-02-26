@@ -14,7 +14,8 @@ NUM_OBSTACLES = 1
 class RnnGymFloorplanAgent(RnnGymAgent):
     def get_hl_info(self, state=None, targets=None, problem=None, domain=None, goal=None, cond=0, plan=None, act=0, eval_spawn=False, index=None):
         # TODO: randomization logic for initial stuff...
-        init_loc = np.random.rand(2, 1) * np.array([5., 2.5]).reshape(2, 1) ## random init location in the grid
+        init_loc = np.array([2.5, 3.0])
+        # np.random.rand(2, 1) * np.array([5., 2.5]).reshape(2, 1) ## random init location in the grid
         
         new_rand_locs = []
         while len(new_rand_locs) < 1:
@@ -49,7 +50,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         # if random_num < len(possible_obstacles):
         #     obstacles.append(possible_obstacles[random_num])
         offset = np.zeros((2,))
-        locations = [(init_loc.reshape(-1,), 0), (np.array([2.5, 2.0]) + offset, 0), (np.array([2.5, 3.0]) + offset, 1)]
+        locations = [(init_loc.reshape(-1,), 1), (np.array([2.5, 2.0]) + offset, 0), (np.array([2.5, 3.0]) + offset, 1)]
         target = ((np.random.rand(2,)*np.array([5.0, 2.5]) + np.array([0.0, 2.5])).reshape(2,1), 1)
         connections = [(1, 2)]
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
@@ -143,7 +144,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         # initially true -- will be overridden depending on observations
         # if init_loc[0] < 2.5:
-        init_facts.append('(RobotInRoom rob r0 )')
+        init_facts.append('(RobotInRoom rob r1 )')
         init_facts.append('(TargetInRoom targ r1 )')
 
         # else:
