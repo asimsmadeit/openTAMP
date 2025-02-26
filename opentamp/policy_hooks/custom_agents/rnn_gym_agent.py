@@ -37,6 +37,7 @@ class RnnGymAgent(GymAgent):
     ## subclass as needed for different kinds of sample populations (e.g. RNN stuff)
     def fill_sample(self, cond, sample, mp_state, t, task, fill_obs=False, targets=None):
         sample.set(utils.MJC_SENSOR_ENUM, self.curr_obs, t)
+        sample.set(utils.START_MJC_SENSOR_ENUM, sample.get(utils.MJC_SENSOR_ENUM, t=0), t) ## add initial obs of this action as observation
         sample.set(utils.STATE_ENUM, self.curr_state, t)
         sample.set(utils.PAST_COUNT_ENUM, np.array([self.num_tasks]), t)
         if fill_obs:
