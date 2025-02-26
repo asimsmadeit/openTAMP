@@ -12,7 +12,7 @@ def refresh_config():
         'prob_file': opentamp.__path__._path[0] + '/new_specs/floorplan_domain_belief/floorplan_prob.json',
         'obs_include': [#utils.LIDAR_ENUM,
                         utils.MJC_SENSOR_ENUM,
-                        utils.START_MJC_SENSOR_ENUM,
+                        # utils.START_MJC_SENSOR_ENUM,
                         # utils.MJC_SENSOR_ENUM,
                         # utils.PAST_ANG_ENUM,
                         # utils.PAST_COUNT_ENUM,

@@ -40,7 +40,7 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-25.0,-25.0, -15., -10.]), high=np.array([25.0, 25.0, 15., 10.]), shape=(4,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM+3)), high=np.array([10.0]*(OBS_DIM+3)), shape=(OBS_DIM+3,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
@@ -101,8 +101,8 @@ class FloorplanEnv(gym.Env):
         grip_base = np.array([grip_base_len, 0.])
         grip_top_close = np.array([grip_base_len, self.curr_state[3]])
         grip_bot_close = np.array([grip_base_len, -self.curr_state[3]])
-        grip_top_far = np.array([2 * grip_base_len, self.curr_state[3]])
-        grip_bot_far = np.array([2 * grip_base_len, -self.curr_state[3]])
+        grip_top_far = np.array([grip_base_len + grip_len, self.curr_state[3]])
+        grip_bot_far = np.array([grip_base_len + grip_len, -self.curr_state[3]])
 
         rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         grip_base = rot_mat @ grip_base
@@ -135,20 +135,24 @@ class FloorplanEnv(gym.Env):
    # returns whether currently grasping 
     def is_grasping(self):
         grip_endpoints = self.get_gripper_endpoints()
-        gripper_area = Polygon([self.position + endpoint for endpoint in grip_endpoints[1:]])
+        gripper_area = Polygon([self.position + grip_endpoints[i] for i in [1, 2, 4, 3]])
         inside_gripper = gripper_area.contains(Point(self.target + self.target_offset))
-        return inside_gripper and self.curr_state[3] < 0.15
+        return inside_gripper and self.curr_state[3] < 0.13
 
     def step(self, action):
         rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         self.past_obs = self.compute_observation()
         
         init_pos = self.position.copy()
+        init_angle = self.curr_angle.copy()
 
         xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         
         small_incr = xy_action / MOV_INCR
-        for _ in range(10):
+        is_grasp_this_step = False
+        rel_targ_pos = self.target + self.target_offset - self.position
+        for _ in range(10):                
+                # simply move the object along with the gripper
             # if np.abs(self.position[0] // 1 - (self.position[0] + small_incr[0])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
             #     square_idx_new = int(((self.position[0] + small_incr[0]) // 1) * self.num_columns + ((self.position[1] + small_incr[1]) // 1))
@@ -176,15 +180,16 @@ class FloorplanEnv(gym.Env):
             if self.wall_collides_after_action(small_incr):
                 break
             else:
-                if self.is_grasping():
-                # simply move the object along with the gripper
-                    self.target_offset += small_incr 
-
                 self.position += small_incr
                 self.postion = np.minimum(self.position, np.array([5.0,5.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
-        
-        if not self.is_grasping():
+                if self.is_grasping():
+                    # simply move the object along with the gripper
+                    is_grasp_this_step = True
+                    self.target_offset = rel_targ_pos + self.position - self.target
+
+
+        if (not self.is_grasping()) and (not is_grasp_this_step):
             # resolve robot + gripper collisions with balls
             i=0
             while self.collides() and i < 50: # so doesn't loop infintely 
@@ -234,7 +239,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([(rot_mat_inv @ (self.position-init_pos)) * ACTION_SCALE, self.curr_state[2]-init_angle, observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -434,7 +439,8 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.max_violation = 0.0
         self.vel = 0.0
         observation = self.compute_observation()
-        return np.concatenate([observation])
+        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        return np.concatenate([(rot_mat @ (self.position-state[:2])) * ACTION_SCALE, observation])
 
     def get_vector(self):
         state_vector_include = {
