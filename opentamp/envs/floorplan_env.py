@@ -83,7 +83,6 @@ class FloorplanEnv(gym.Env):
         if not in_viewcone:
             obs_arr.append(np.array([-10., -10., -10., -10.]))
 
-        print(obs_arr)
 
         # rel_obs_pose = self.obstacle - self.position
         # angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
