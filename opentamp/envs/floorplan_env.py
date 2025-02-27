@@ -39,7 +39,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-25.0,-25.0, -15., -10.]), high=np.array([25.0, 25.0, 15., 10.]), shape=(4,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-15.0,-15.0, -np.pi*5, -0.08/3 * 100]), high=np.array([15.0, 15.0, np.pi*5, 0.08/3 * 100]), shape=(4,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
@@ -67,14 +67,21 @@ class FloorplanEnv(gym.Env):
             # for obs in self.obstacles:
         rel_pose = (self.target + self.target_offset) - self.position
 
-        # angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
 
-        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-        obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
-        rel_pose_grip = (rot_mat @ rel_pose) - np.array([0.4,0.0])
-        obs_arr.append(rel_pose_grip)
-        #else:
-         #   obs_arr.append(np.array([-10., -10.]))
+        in_viewcone = True
+        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+            for wall in self.walls:
+                if LineString([self.position, self.position + rel_pose]).intersects(LineString(wall)):
+                    in_viewcone = False
+                    break
+            
+            obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
+            rel_pose_grip = (rot_mat @ rel_pose) - np.array([0.4,0.0])
+            obs_arr.append(rel_pose_grip)
+        
+        if not in_viewcone:
+            obs_arr.append(np.array([-10., -10., -10., -10.]))
 
         # rel_obs_pose = self.obstacle - self.position
         # angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
@@ -95,14 +102,32 @@ class FloorplanEnv(gym.Env):
 
         return np.concatenate(obs_arr)
 
-    def get_gripper_endpoints(self):
+    def in_same_room(self, pos1, pos2):
+        return (pos1[1] <= 2.5 and pos2[1] <= 2.5) or (pos1[1] >= 2.5 and pos2[1] >= 2.5)
+
+    def compute_reward_1(self):
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = self.target + self.target_offset - self.position
+
+        if self.in_same_room(self.position, self.target + self.target_offset):
+            dist_to_gripper = -np.linalg.norm((rot_mat_inv @ rel_pos) - np.array([0.7, 0.0]))
+        else:
+            dist_to_gripper = -np.linalg.norm(self.position - np.array([2.5, 2.5])) - np.linalg.norm(self.target + self.target_offset - np.array([2.5, 2.5]))
+            
+        targ_dist_to_center = -np.linalg.norm(self.target - np.array([2.5, 2.5]))
+        grip_bonus = 0.0
+        if self.is_grasping() and not self.has_grasped:
+            grip_bonus = 10.
+        return dist_to_gripper + targ_dist_to_center
+
+    def get_gripper_endpoints(self, grip_incr=0.0):
         grip_len = 0.4
         grip_base_len = 0.2
         grip_base = np.array([grip_base_len, 0.])
-        grip_top_close = np.array([grip_base_len, self.curr_state[3]])
-        grip_bot_close = np.array([grip_base_len, -self.curr_state[3]])
-        grip_top_far = np.array([grip_base_len + grip_len, self.curr_state[3]])
-        grip_bot_far = np.array([grip_base_len + grip_len, -self.curr_state[3]])
+        grip_top_close = np.array([grip_base_len, self.curr_state[3]+grip_incr])
+        grip_bot_close = np.array([grip_base_len, -self.curr_state[3]+grip_incr])
+        grip_top_far = np.array([grip_base_len + grip_len, self.curr_state[3]+grip_incr])
+        grip_bot_far = np.array([grip_base_len + grip_len, -self.curr_state[3]+grip_incr])
 
         rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         grip_base = rot_mat @ grip_base
@@ -147,8 +172,7 @@ class FloorplanEnv(gym.Env):
         self.past_obs = self.compute_observation()
         
         init_pos = self.position.copy()
-        init_angle = self.curr_angle.copy()
-
+        init_angle = self.curr_angle
         xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         
         small_incr = xy_action / MOV_INCR
@@ -180,10 +204,12 @@ class FloorplanEnv(gym.Env):
             #             break
             #     else:
             #         break
-            if self.wall_collides_after_action(small_incr):
+            if self.wall_collides_after_action(small_incr, action[2] / (ACTION_SCALE * 10), action[3] / (ACTION_SCALE * 10)):
                 break
             else:
                 self.position += small_incr
+                self.curr_angle += action[2] / (ACTION_SCALE * 10)
+                self.curr_state[3] += action[3] / (ACTION_SCALE * 10)
                 self.postion = np.minimum(self.position, np.array([5.0,5.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 0.0]))
                 if self.is_grasping():
@@ -196,7 +222,7 @@ class FloorplanEnv(gym.Env):
             i=0
             while (self.collides_with_rob() or self.collides_with_gripper()) and i < 10: # so doesn't loop infintely 
                 rel_targ_pos = self.target + self.target_offset - self.position
-                ang_incr = action[3] / ACTION_SCALE
+                ang_incr = self.curr_angle - init_angle
                 rot_mat = np.array([[np.cos(ang_incr), -np.sin(ang_incr)], [np.sin(ang_incr), np.cos(ang_incr)]])
                 rot_rel_targ_pos = rot_mat @ rel_targ_pos
                 self.target_offset += (rot_rel_targ_pos - rel_targ_pos) / 10.
@@ -204,9 +230,8 @@ class FloorplanEnv(gym.Env):
                 i += 1
 
         self.curr_state[:2] = self.position
-        self.curr_state[2] = (self.curr_angle + action[2] / ACTION_SCALE) % (2*np.pi)
+        self.curr_state[2] = self.curr_angle
         self.curr_state[4:6] = self.target_offset + self.target
-        self.curr_state[3] += action[3] / ACTION_SCALE
         self.curr_state[3] = np.clip(self.curr_state[3], 0.12, 0.2)
         self.curr_angle = self.curr_state[2]
 
@@ -240,9 +265,8 @@ class FloorplanEnv(gym.Env):
         rel_pos = self.target + self.target_offset - self.position
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
 
-        reward = -np.linalg.norm((rot_mat_inv @ rel_pos) - np.array([0.7, 0.0]))
-
-        # reward how far up you point the pointer
+        reward = self.compute_reward_1()
+            # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
@@ -301,6 +325,7 @@ class FloorplanEnv(gym.Env):
         self.target = np.random.rand(2,) * 5.0 
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
+        self.has_grasped = False
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.vel = 0.0
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
@@ -401,27 +426,29 @@ class FloorplanEnv(gym.Env):
 
         return image_data
 
-    def wall_collides_after_action(self, incr):
-        return False # for testing
+    def wall_collides_after_action(self, incr, ang_incr, grip_incr):
         for wall in self.walls:
             line1 = LineString([self.position, self.position+incr])
             line2 = LineString(wall)
             if line1.intersects(line2):
                 return True
             
-        grip_endpoints = self.get_gripper_endpoints()
+        
+        self.curr_angle += ang_incr
+        grip_endpoints = self.get_gripper_endpoints(grip_incr)
         grip_lines = [
-            LineString([self.position + incr, self.position + grip_endpoints[0]]), 
-            LineString([self.position + incr + grip_endpoints[1], self.position + grip_endpoints[2]]), 
-            LineString([self.position + incr + grip_endpoints[1], self.position + grip_endpoints[3]]), 
+            LineString([self.position + incr, self.position + incr + grip_endpoints[0]]), 
+            LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[2]]), 
+            LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[3]]), 
             LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
         ]
 
         for wall in self.walls:
             for grip_line in grip_lines:
-                if grip_line.intersects(wall):
+                if grip_line.intersects(LineString(wall)):
+                    self.curr_angle -= ang_incr
                     return True
-
+        self.curr_angle -= ang_incr
         return False
         # return False ## TODO: implement collisoin logic, for now never collides
         # new_pos = self.position+incr

@@ -41,21 +41,38 @@ class tmp_env(gym.Env):
         self.t += 1
         if self.t == 2:
             done = True
-            reward = 1.0 if np.linalg.norm(self.num - action) < 0.1 else 0.0
+            reward = -np.linalg.norm(self.num - action)
+            info = {'constant_stat': 1.0}
         else:
             done = False
             reward = 0.0
+            info = {'constant_stat': 0.0}
 
-        return np.array([0.0]), reward, done, False, {}
+        return np.array([0.0]), reward, done, False, info
 
     def render(self):
-        pass
+        return np.zeros((100, 100, 3), dtype=np.uint8)
 
 class TmpCallback(BaseCallback):
-    def _on_step(self):
-        print(self.locals['rewards'])
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.episode_stats = []
 
-        return True
+    def _on_step(self):
+        infos = self.locals.get('infos', [])
+        # In vectorized environments, iterate over each environment instance
+        for info in infos:
+            # Check if the episode is finished (Monitor wrapper adds an 'episode' key)
+            if 'episode' in info:                # When an episode ends, check for a custom statistic in the info dict
+                print('Info!')
+                for key in ['constant_stat']:
+                    self.logger.record('eval/' + key, info[key])
+            else:
+                print('Writing Blank!')
+                for key in ['constant_stat']:
+                    self.logger.record('eval/' + key, None)
+        
+        return True  # Continue training
 
 
 # del model # remove to demonstrate saving and loading
@@ -75,6 +92,11 @@ class TmpCallback(BaseCallback):
     # print(rewards)
     # vec_env.render("human") ## TODO fill in with render logic here
 
+
+def make_env_dummy():
+    env = tmp_env()
+    return Monitor(env)
+
 # have to add walls and stuff manually here... (env not created in client code)
 def make_env():
     env = FloorplanEnvWrapper()
@@ -82,7 +104,9 @@ def make_env():
         (np.array([0., 0.]), np.array([0., 5.])),
         (np.array([0., 0.]), np.array([5., 0.])),
         (np.array([5.0, 0.0]), np.array([5., 5.])),
-        (np.array([0., 5.]), np.array([5., 5.]))
+        (np.array([0., 5.]), np.array([5., 5.])),
+        (np.array([0., 2.5]), np.array([2.0, 2.5])),
+        (np.array([3.0, 2.5]), np.array([5.0, 2.5]))
     ]
     env.reset()
     return Monitor(env)
@@ -106,16 +130,15 @@ def main_load(load_string, num_envs, num_gifs=1):
             if os.path.isfile(file_path):
                 os.remove(file_path)
 
+    model = RecurrentPPO.load(load_string + '/model.zip')
+    vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
+
+    vec_env.render_mode = 'rgb_array'
+
     for i in range(num_gifs):
-        model = RecurrentPPO.load(load_string + '/model.zip')
-
-        vec_env = DummyVecEnv([make_env for _ in range(num_envs)])
-
-        vec_env.render_mode = 'rgb_array'
-
         obs = vec_env.reset()
-        while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
-            obs = vec_env.reset()
+        # while np.linalg.norm(vec_env.envs[0].position - vec_env.envs[0].target) < 3.0:
+        #     obs = vec_env.reset()
 
         # cell and hidden state of the LSTM
         lstm_states = None
@@ -136,7 +159,7 @@ def main_load(load_string, num_envs, num_gifs=1):
         curr_stats_dict = None
 
         while not should_stop:
-            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts)
+            action, lstm_states = model.predict(obs, state=lstm_states, episode_start=episode_starts, deterministic=True)
             obs, rewards, dones, info = vec_env.step(action)
 
             if dones[0]:
@@ -149,23 +172,32 @@ def main_load(load_string, num_envs, num_gifs=1):
             media.write_image('tmp_image', gif_images[-1])
             should_stop = dones[0]
 
-            curr_stats_dict = dummy_env.compute_stats_dict()
+            # curr_stats_dict = dummy_env.compute_stats_dict()
 
         print('Finished episode!')
 
         imageio.mimwrite(load_string + f'/videos/baseline_rollout_{i}.gif', gif_images, duration=1)
     
-    # plt.axis('on')
+    import seaborn as sns
+    sns.set_theme(style="darkgrid")
+    import pandas as pd
+    df = pd.read_csv(load_string + '/progress.csv')
+    breakpoint()
+    timesteps = df['time/total_timesteps'].to_numpy()
+    mean_rewards = df['eval/mean_reward'].to_numpy()
+    plt.plot(timesteps, pd.Series(mean_rewards).interpolate(method='linear'))
+    plt.xlabel('Timesteps')
+    plt.ylabel('Mean Reward')
+    plt.savefig(load_string + '/plot_mean_reward.pdf')
+    plt.clf()
 
-    # # plt.hist(dists)
-    # plt.xlabel('Distance from Target')
-    # plt.ylabel('Frequency')
-
-    # plt.savefig('tmp/distance_hist.pdf')
-
-    with open('pickle_samp_baselines_redo.pkl', 'wb') as f:    
-        pickle.dump(stats_dicts, f)
-
+    # plt.plot(timesteps, pd.Series(mean_stats).interpolate(method='linear'))
+    # plt.xlabel('Timesteps')
+    # plt.ylabel('Mean Stat')
+    # plt.savefig(load_string + '/plot_info_'+ 'constant_stat' +'.pdf')
+    # plt.clf()
+    # with open(load_string + '/stats_dicts.pkl', 'wb') as f:    
+    #     pickle.dump(stats_dicts, f)
 
     
     
@@ -177,9 +209,9 @@ def main_train(save_str, num_ts, num_envs):
 
     # env = tmp_env()
 
-    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.05, batch_size=4096)
+    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.001, batch_size=4096)
     model.set_logger(new_logger)
-    model.learn(num_ts, callback=EvalCallback(DummyVecEnv([make_env for _ in range(num_envs)]), eval_freq=1000, n_eval_episodes=20))
+    model.learn(num_ts, callback=EvalCallback(SubprocVecEnv([make_env for _ in range(num_envs)]), eval_freq=1000, n_eval_episodes=20))
 
     vec_env = model.get_env()
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
@@ -237,3 +269,15 @@ if __name__ == '__main__':
         main_train(f'{trial_path}', args.num_ts, args.num_envs)
 
     print('Finished training!')
+
+# if __name__ == '__main__':
+    # env = make_env()
+    # env.reset()
+    # done = False
+    # imgs = []
+    # while not done:
+        # action = env.action_space.sample()
+        # obs, reward, done, _, info = env.step(action)
+        # imgs.append(env.render())
+    # imageio.mimwrite('test_env.gif', imgs, duration=0.0001)
+    
