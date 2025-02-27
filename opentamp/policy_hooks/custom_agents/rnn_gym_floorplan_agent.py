@@ -51,6 +51,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         #     obstacles.append(possible_obstacles[random_num])
         offset = np.zeros((2,))
         locations = [(init_loc.reshape(-1,), 1), (np.array([2.5, 2.0]) + offset, 0), (np.array([2.5, 3.0]) + offset, 1)]
+        # target = (np.array([4.0, 4.0]).reshape(2,1), 1)
         target = ((np.random.rand(2,)*np.array([2.5, 2.5]) + np.array([1.25, 2.5])).reshape(2,1), 1)
         connections = [(1, 2)]
         bounds = (np.array([0.0,0.0]), np.array([5.0, 5.0]))
@@ -164,7 +165,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         new_obj_arr.append({
             'name': 'grasp_offset',
-            'value': np.random.rand(2,1) * 0.01,
+            'value': np.random.rand(2,1) * 0.1,
             'type': 'GraspOffset'
         })
 
@@ -179,7 +180,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         new_obj_arr.append(
             {
                 'name': 'vantage',
-                'value': np.array([0., 0., 0.]),
+                'value': np.array([2.5, 3.0, np.pi/2]),
                 'type': 'Vantage'
             }
         )

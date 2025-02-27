@@ -113,13 +113,16 @@ class FloorplanEnv(gym.Env):
 
         return [grip_base, grip_top_close, grip_bot_close, grip_top_far, grip_bot_far]
 
-    def collides(self):
+    def collides_with_rob(self):
         # define circle objects for collision
         circle1 = Point(self.position).buffer(7.5 * 5. / 232)
         circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
         if circle1.intersects(circle2):
             return True
-
+        
+    def collides_with_gripper(self):
+        circle1 = Point(self.position).buffer(7.5 * 5. / 232)
+        circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
         # define line objects for collision
         grip_endpoints = self.get_gripper_endpoints()
         grip_lines = [LineString([self.position, self.position + grip_endpoints[0]]), 
@@ -137,7 +140,7 @@ class FloorplanEnv(gym.Env):
         grip_endpoints = self.get_gripper_endpoints()
         gripper_area = Polygon([self.position + grip_endpoints[i] for i in [1, 2, 4, 3]])
         inside_gripper = gripper_area.contains(Point(self.target + self.target_offset))
-        return inside_gripper and self.curr_state[3] < 0.13
+        return inside_gripper and self.curr_state[3] < 0.15
 
     def step(self, action):
         rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
@@ -188,13 +191,16 @@ class FloorplanEnv(gym.Env):
                     is_grasp_this_step = True
                     self.target_offset = rel_targ_pos + self.position - self.target
 
-
-        if (not self.is_grasping()) and (not is_grasp_this_step):
+        if (not self.is_grasping()):
             # resolve robot + gripper collisions with balls
-            i=0
-            while self.collides() and i < 50: # so doesn't loop infintely 
-                self.target_offset += small_incr
-                i+=1
+            if (self.collides_with_rob() or self.collides_with_gripper()): # so doesn't loop infintely 
+                rel_targ_pos = self.target + self.target_offset - self.position
+                ang_incr = action[3] / ACTION_SCALE
+                rot_mat = np.array([[np.cos(ang_incr), -np.sin(ang_incr)], [np.sin(ang_incr), np.cos(ang_incr)]])
+                rot_rel_targ_pos = rot_mat @ rel_targ_pos
+                self.target_offset += rot_rel_targ_pos - rel_targ_pos
+                self.target_offset += self.position - init_pos
+
 
         self.curr_state[:2] = self.position
         self.curr_state[2] = (self.curr_angle + action[2] / ACTION_SCALE) % (2*np.pi)
@@ -519,7 +525,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         return base_im
 
     def sample_belief_true(self):
-        self.target = np.random.rand(2,) * 5.0 
+        self.target = np.array([4.0, 4.0])
         self.obstacles = []
 
         for i in range(NUM_OBSTACLES):
@@ -538,7 +544,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
     def set_belief_true(self, belief_dict):
         self.belief_true = belief_dict
-        self.target = belief_dict['targ']
+        self.target = belief_dict['targ'].numpy()
 
     def get_im(self):
         return self.render()
