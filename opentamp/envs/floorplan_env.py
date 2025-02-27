@@ -118,8 +118,8 @@ class FloorplanEnv(gym.Env):
         targ_dist_to_center = -np.linalg.norm(self.target - np.array([2.5, 2.5]))
         grip_bonus = 0.0
         if self.is_grasping() and not self.has_grasped:
-            grip_bonus = 10.
-        return dist_to_gripper + targ_dist_to_center
+            grip_bonus = 50.
+        return dist_to_gripper + targ_dist_to_center + grip_bonus
 
     def get_gripper_endpoints(self, grip_incr=0.0):
         grip_len = 0.4
