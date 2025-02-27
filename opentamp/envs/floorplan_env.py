@@ -348,7 +348,7 @@ class FloorplanEnv(gym.Env):
 
         self.compute_skolem_seq()
 
-        return np.concatenate([self.past_obs, self.compute_observation()]), {}
+        return np.concatenate([self.compute_observation()]), {}
     
     def get_pixel_position(self, pos):
         return (int(pos[0] * (256.-24.)/5 + 12.), int(pos[1] * (256.-24.)/5 + 12.))
