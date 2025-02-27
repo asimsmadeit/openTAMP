@@ -68,9 +68,10 @@ class FloorplanEnv(gym.Env):
         rel_pose = (self.target + self.target_offset) - self.position
 
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
-
-        in_viewcone = True
+        
+        in_viewcone = False
         if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+            in_viewcone = True
             for wall in self.walls:
                 if LineString([self.position, self.position + rel_pose]).intersects(LineString(wall)):
                     in_viewcone = False
@@ -100,7 +101,6 @@ class FloorplanEnv(gym.Env):
             #     obs_arr.append(np.array([min_dist]))
             # else:
             #     obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
-
         return np.concatenate(obs_arr)
 
     def in_same_room(self, pos1, pos2):
