@@ -64,12 +64,10 @@ class TmpCallback(BaseCallback):
         for info in infos:
             # Check if the episode is finished (Monitor wrapper adds an 'episode' key)
             if 'episode' in info:                # When an episode ends, check for a custom statistic in the info dict
-                print('Info!')
-                for key in ['constant_stat']:
+                for key in ['did_grip']:
                     self.logger.record('eval/' + key, info[key])
             else:
-                print('Writing Blank!')
-                for key in ['constant_stat']:
+                for key in ['did_grip']:
                     self.logger.record('eval/' + key, None)
         
         return True  # Continue training
@@ -211,7 +209,7 @@ def main_train(save_str, num_ts, num_envs):
 
     model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.001, batch_size=4096)
     model.set_logger(new_logger)
-    model.learn(num_ts, callback=EvalCallback(SubprocVecEnv([make_env for _ in range(num_envs)]), eval_freq=1000, n_eval_episodes=20))
+    model.learn(num_ts, callback=EvalCallback(SubprocVecEnv([make_env for _ in range(num_envs)]), callback_after_eval=TmpCallback(), eval_freq=1000, n_eval_episodes=20))
 
     vec_env = model.get_env()
     mean_reward, std_reward = evaluate_policy(model, vec_env, n_eval_episodes=20, warn=False)
