@@ -959,8 +959,8 @@ class TargInGripper(ExprPredicate):
     def f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
-        return np.vstack((rot_mat.reshape((2,-1)) @ (x[3:5]-x[:2]) - np.array([[0.4], [0.0]]) - x[5:], 
-                         -(rot_mat.reshape((2,-1)) @ (x[3:5]-x[:2]) - np.array([[0.4], [0.0]]) - x[5:])))
+        return np.vstack((rot_mat.reshape((2,-1)) @ (x[3:5]-x[:2]) - np.array([[0.3], [0.0]]) - x[5:], 
+                         -(rot_mat.reshape((2,-1)) @ (x[3:5]-x[:2]) - np.array([[0.3], [0.0]]) - x[5:])))
 
     def grad_f(self, x):
         theta = x[2]

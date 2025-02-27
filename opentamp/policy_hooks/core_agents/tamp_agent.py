@@ -129,7 +129,7 @@ class OptimalRotPolicy:
                     u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
             else:
                 if t < len(self.opt_traj) - 1:
-                    fixed_vel = np.pi/20 if attr == 'theta' else 0.08/20
+                    fixed_vel = np.pi/20 if attr == 'theta' else 0.08 / 3
                     prog = 0.
 
                     t_prog = 0

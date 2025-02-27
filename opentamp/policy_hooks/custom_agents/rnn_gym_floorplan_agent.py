@@ -171,7 +171,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         new_obj_arr.append({
             'name': 'grip_offset',
-            'value': np.random.rand(2,1) * np.array([0.18, 0.08]),
+            'value': np.random.rand(2,1) * np.array([0.01, 0.01]),
             'type': 'GripOffset'
         })
 
