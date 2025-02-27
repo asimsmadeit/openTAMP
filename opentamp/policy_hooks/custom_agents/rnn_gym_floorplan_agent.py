@@ -170,6 +170,12 @@ class RnnGymFloorplanAgent(RnnGymAgent):
         })
 
         new_obj_arr.append({
+            'name': 'grip_offset',
+            'value': np.random.rand(2,1) * np.array([0.18, 0.08]),
+            'type': 'GripOffset'
+        })
+
+        new_obj_arr.append({
             'name': 'domset',
             'value': [0.,0.],
             'low_bound': bounds[0],
@@ -194,7 +200,7 @@ class RnnGymFloorplanAgent(RnnGymAgent):
 
         # return ['(RobotInRoom rob r0 )', '(RobotAtLocation rob l0 )'] + init_facts, '(RobotAtLocation rob targ )', new_obj_arr, np.concatenate([locations[0][0], np.array([0.0])])
         print('Generated Target: ', target[0][:,0])
-        return [] + init_facts, '(GripperClosed rob ) (TargInGripper rob targ ) (RobotAtLocation rob l2 )', new_obj_arr, np.concatenate([locations[0][0], np.array([angle]), np.array([0.2]), target[0][:,0]])
+        return [] + init_facts, '(GripperClosed rob ) (TargInGripper rob targ grip_offset ) (RobotAtLocation rob l2 )', new_obj_arr, np.concatenate([locations[0][0], np.array([angle]), np.array([0.2]), target[0][:,0]])
 
 
     def populate_sim_with_facts(self, problem):

@@ -103,11 +103,6 @@
                 "type": "~PointingAtVantageDotProd",
                 "args": ["?robot", "?vantage1"],
                 "active_timesteps": [19, 18]
-            },
-            {
-                "type": "CertainPosition",
-                "args": ["?targ1"],
-                "active_timesteps": [19, 18]
             }
         ],
         "non_deterministic": true
@@ -408,7 +403,8 @@
             ["?robot", "Robot"],
             ["?targ1", "Target"],
             ["?room1", "Room"],
-            ["?grasp_offset", "GraspOffset"]
+            ["?grasp_offset", "GraspOffset"],
+            ["?grip_offset", "GripOffset"]
         ],
         "horizon": 20,
         "pre": [
@@ -436,7 +432,7 @@
         "eff": [
             {
                 "type": "TargInGripper",
-                "args": ["?robot", "?targ1"],
+                "args": ["?robot", "?targ1", "?grip_offset"],
                 "active_timesteps": [19, 19]
             },
             {
@@ -460,7 +456,9 @@
         "params": [
             ["?robot", "Robot"],
             ["?targ1", "Target"],
-            ["?room1", "Room"]
+            ["?room1", "Room"], 
+            ["?grasp_offset", "GraspOffset"],
+            ["?grip_offset", "GripOffset"]
         ],
         "horizon": 20,
         "pre": [
@@ -476,7 +474,7 @@
             },
             {
                 "type": "TargInGripper",
-                "args": ["?robot", "?targ1"],
+                "args": ["?robot", "?targ1", "?grip_offset"],
                 "active_timesteps": [0, 0]
             }
         ],
@@ -503,7 +501,8 @@
             ["?robot", "Robot"],
             ["?room", "Room"],
             ["?loc2", "Location"],
-            ["?targ1", "Target"]
+            ["?targ1", "Target"],
+            ["?grip_offset", "GripOffset"]
         ],
         "horizon": 20,
         "pre": [
@@ -519,7 +518,7 @@
             },
             {
                 "type": "TargInGripper",
-                "args": ["?robot", "?targ1"],
+                "args": ["?robot", "?targ1", "?grip_offset"],
                 "active_timesteps": [0, 0]
             },
             {
@@ -552,7 +551,8 @@
             ["?room", "Room"],
             ["?loc2", "Location"],
             ["?targ1", "Target"],
-            ["?grasp_offset", "GraspOffset"]
+            ["?grasp_offset", "GraspOffset"],
+            ["?grip_offset", "GripOffset"]
         ],
         "horizon": 20,
         "pre": [
@@ -590,7 +590,7 @@
             }, 
             {
                 "type": "~TargInGripper",
-                "args": ["?robot", "?targ1"],
+                "args": ["?robot", "?targ1", "?grip_offset"],
                 "active_timesteps": [19, 18]
             }
         ]

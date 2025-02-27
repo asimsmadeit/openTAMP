@@ -193,14 +193,15 @@ class FloorplanEnv(gym.Env):
 
         if (not self.is_grasping()):
             # resolve robot + gripper collisions with balls
-            if (self.collides_with_rob() or self.collides_with_gripper()): # so doesn't loop infintely 
+            i=0
+            while (self.collides_with_rob() or self.collides_with_gripper()) and i < 10: # so doesn't loop infintely 
                 rel_targ_pos = self.target + self.target_offset - self.position
                 ang_incr = action[3] / ACTION_SCALE
                 rot_mat = np.array([[np.cos(ang_incr), -np.sin(ang_incr)], [np.sin(ang_incr), np.cos(ang_incr)]])
                 rot_rel_targ_pos = rot_mat @ rel_targ_pos
-                self.target_offset += rot_rel_targ_pos - rel_targ_pos
-                self.target_offset += self.position - init_pos
-
+                self.target_offset += (rot_rel_targ_pos - rel_targ_pos) / 10.
+                self.target_offset += (self.position - init_pos) / 10.
+                i += 1
 
         self.curr_state[:2] = self.position
         self.curr_state[2] = (self.curr_angle + action[2] / ACTION_SCALE) % (2*np.pi)
