@@ -82,21 +82,88 @@ class OptimalRotPolicy:
         curr_ang = 0.
 
         ang_idx = min(t, len(self.opt_traj)-1)
-
         curr_ang = self.opt_traj[ang_idx, 2]
         u = np.zeros(self.dU)
         for param, attr in self.action_inds:
             if attr == 'pose':
                 if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
-                    curr_ang = self.opt_traj[ang_idx, self.action_inds[param, 'theta']].item()
-                    rotation_mat = np.array([[np.cos(-curr_ang), -np.sin(-curr_ang)], [np.sin(-curr_ang), np.cos(-curr_ang)]])
-                    u[self.action_inds[param, attr]] = (rotation_mat.squeeze() @ u[self.action_inds[param, attr]].reshape((2,1))).squeeze()
+                    fixed_vel = 0.15
+                    prog = 0.
+
+                    t_prog = 0
+                    
+                    while t_prog < len(self.opt_traj) - 1:
+                        new_act = self.opt_traj[t_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_prog, self.action_inds[param, attr]]
+                        # if the next action goes beyond the fixed vel buffer
+                        if prog + np.linalg.norm(new_act) > t * fixed_vel:
+                            break # we've reached starting action
+
+                        prog += np.linalg.norm(new_act)
+                        t_prog += 1
+
+                    if t_prog == len(self.opt_traj) - 1:
+                        # gone to final timestep, return zero action
+                        u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
+                    else:
+                        new_act = self.opt_traj[t_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_prog, self.action_inds[param, attr]]
+                        coef = 1 - (t * fixed_vel - prog) / np.linalg.norm(new_act)
+                        curr_act = new_act * coef
+                        t_new_prog = t_prog + 1
+                        curr_act_prog = np.linalg.norm(curr_act)
+                        if curr_act_prog > fixed_vel:
+                            curr_act = new_act * (fixed_vel / np.linalg.norm(new_act))
+                        while t_new_prog < len(self.opt_traj) - 1:
+                            new_act_2 = self.opt_traj[t_new_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_new_prog, self.action_inds[param, attr]]
+                            if curr_act_prog + np.linalg.norm(new_act_2) > fixed_vel:
+                                curr_act += (fixed_vel - curr_act_prog) * (new_act_2 / np.linalg.norm(new_act_2))
+                                break
+                            curr_act_prog += np.linalg.norm(new_act_2)
+                            curr_act += new_act_2
+                            t_new_prog += 1
+                         
+                        u[self.action_inds[param, attr]] = (curr_act) * ACTION_SCALE
+                        curr_ang = self.opt_traj[ang_idx, self.action_inds[param, 'theta']].item()
+                        rotation_mat = np.array([[np.cos(-curr_ang), -np.sin(-curr_ang)], [np.sin(-curr_ang), np.cos(-curr_ang)]])
+                        u[self.action_inds[param, attr]] = (rotation_mat.squeeze() @ u[self.action_inds[param, attr]].reshape((2,1))).squeeze()
                 else:
                     u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
             else:
                 if t < len(self.opt_traj) - 1:
-                    u[self.action_inds[param, attr]] = (self.opt_traj[t + 1, self.action_inds[param, attr]] - self.opt_traj[t, self.action_inds[param, attr]]) * ACTION_SCALE
+                    fixed_vel = np.pi/20 if attr == 'theta' else 0.08/20
+                    prog = 0.
+
+                    t_prog = 0
+
+                    while t_prog < len(self.opt_traj) - 1:
+                        new_act = self.opt_traj[t_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_prog, self.action_inds[param, attr]]
+                        # if the next action goes beyond the fixed vel buffer
+                        if prog + np.linalg.norm(new_act) > t * fixed_vel:
+                            break # we've reached starting action
+
+                        prog += np.linalg.norm(new_act)
+                        t_prog += 1
+
+                    if t_prog == len(self.opt_traj) - 1:
+                        # gone to final timestep, return zero action
+                        u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
+                    else:
+                        new_act = self.opt_traj[t_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_prog, self.action_inds[param, attr]]
+                        coef = 1 - (t * fixed_vel - prog) / np.linalg.norm(new_act)
+                        curr_act = new_act * coef
+                        t_new_prog = t_prog + 1
+                        curr_act_prog = np.linalg.norm(curr_act)
+                        if curr_act_prog > fixed_vel:
+                            curr_act = new_act * (fixed_vel / np.linalg.norm(new_act))
+                        while t_new_prog < len(self.opt_traj) - 1:
+                            new_act_2 = self.opt_traj[t_new_prog + 1, self.action_inds[param, attr]] - self.opt_traj[t_new_prog, self.action_inds[param, attr]]
+                            if curr_act_prog + np.linalg.norm(new_act_2) > fixed_vel:
+                                curr_act += (fixed_vel - curr_act_prog) * (new_act_2 / np.linalg.norm(new_act_2))
+                                break
+                            curr_act += new_act_2
+                            curr_act_prog += np.linalg.norm(new_act_2)
+                            t_new_prog += 1
+                         
+                        u[self.action_inds[param, attr]] = (curr_act) * ACTION_SCALE
                 else:
                     u[self.action_inds[param, attr]] = (np.zeros(len(self.action_inds[param, attr]),)) * ACTION_SCALE
         return u
