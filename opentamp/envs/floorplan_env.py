@@ -40,7 +40,7 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-25.0,-25.0, -15., -10.]), high=np.array([25.0, 25.0, 15., 10.]), shape=(4,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM+3)), high=np.array([10.0]*(OBS_DIM+3)), shape=(OBS_DIM+3,), dtype='float32')
+        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([5.0, 5.0])
@@ -239,7 +239,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([(rot_mat_inv @ (self.position-init_pos)) * ACTION_SCALE, np.array([self.curr_state[2]-init_angle]), observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
+        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -440,7 +440,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         self.vel = 0.0
         observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        return np.concatenate([(rot_mat @ (self.position-state[:2])) * ACTION_SCALE, np.array([0.0]), observation])
+        return np.concatenate([observation])
 
     def get_vector(self):
         state_vector_include = {
