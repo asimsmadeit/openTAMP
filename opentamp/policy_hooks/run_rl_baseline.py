@@ -184,17 +184,18 @@ def main_load(load_string, num_envs, num_gifs=1):
     breakpoint()
     timesteps = df['time/total_timesteps'].to_numpy()
     mean_rewards = df['eval/mean_reward'].to_numpy()
+    mean_stats = df['eval/grip_closest_distance'].to_numpy()
     plt.plot(timesteps, pd.Series(mean_rewards).interpolate(method='linear'))
     plt.xlabel('Timesteps')
     plt.ylabel('Mean Reward')
     plt.savefig(load_string + '/plot_mean_reward.pdf')
     plt.clf()
 
-    # plt.plot(timesteps, pd.Series(mean_stats).interpolate(method='linear'))
-    # plt.xlabel('Timesteps')
-    # plt.ylabel('Mean Stat')
-    # plt.savefig(load_string + '/plot_info_'+ 'constant_stat' +'.pdf')
-    # plt.clf()
+    plt.plot(timesteps, pd.Series(mean_stats).interpolate(method='linear'))
+    plt.xlabel('Timesteps')
+    plt.ylabel('Mean Grip Closest Distance')
+    plt.savefig(load_string + '/plot_grip_closest_distance.pdf')
+    plt.clf()
     # with open(load_string + '/stats_dicts.pkl', 'wb') as f:    
     #     pickle.dump(stats_dicts, f)
 
@@ -208,7 +209,7 @@ def main_train(save_str, num_ts, num_envs):
 
     # env = tmp_env()
 
-    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.001, batch_size=4096)
+    model = RecurrentPPO("MlpLstmPolicy", env, verbose=2, clip_range=0.05, ent_coef=0.01, batch_size=4096)
     model.set_logger(new_logger)
     model.learn(num_ts, callback=EvalCallback(SubprocVecEnv([make_env for _ in range(num_envs)]), callback_after_eval=TmpCallback(), eval_freq=1000, n_eval_episodes=20))
 

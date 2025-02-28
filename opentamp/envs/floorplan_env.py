@@ -121,6 +121,14 @@ class FloorplanEnv(gym.Env):
             grip_bonus = 50.
             self.has_grasped = True
         return dist_to_gripper + targ_dist_to_center + grip_bonus
+    
+    def compute_reward_2(self):
+        reward_1 = self.compute_reward_1()
+        obs = self.compute_observation()
+        if obs[-1] > -10.0:
+            return reward_1 + 10.0
+        else:
+            return reward_1
 
     def get_gripper_endpoints(self, grip_incr=0.0):
         grip_len = 0.4
@@ -272,7 +280,7 @@ class FloorplanEnv(gym.Env):
 
         rel_pos = self.target + self.target_offset - self.position
 
-        reward = self.compute_reward_1()
+        reward = self.compute_reward_2()
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
@@ -563,7 +571,6 @@ class FloorplanEnvWrapper(FloorplanEnv):
         return base_im
 
     def sample_belief_true(self):
-        self.target = np.array([4.0, 4.0])
         self.obstacles = []
 
         for i in range(NUM_OBSTACLES):
@@ -575,7 +582,6 @@ class FloorplanEnvWrapper(FloorplanEnv):
 
         # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
         #     self.obstacle = np.random.rand(2,) * 5.0
-
         belief_true = {'targ': torch.tensor(self.target)}
         belief_true.update({'o0': torch.tensor(self.obstacle)})
         return belief_true
