@@ -121,12 +121,11 @@ class FloorplanEnv(gym.Env):
         else:
             dist_to_gripper = -np.linalg.norm(self.position - np.array([2.5, 2.5])) - np.linalg.norm(self.target + self.target_offset - np.array([2.5, 2.5]))
             
-        targ_dist_to_center = -np.linalg.norm(self.target + self.target_offset - np.array([2.5, 2.5]))
         grip_bonus = 0.0
         if self.is_grasping() and not self.has_grasped:
             grip_bonus = 50.
             self.has_grasped = True
-        return dist_to_gripper + targ_dist_to_center + grip_bonus
+        return dist_to_gripper + grip_bonus
     
     def compute_reward_2(self):
         reward_1 = self.compute_reward_1()
@@ -647,7 +646,7 @@ class FloorplanEnvWrapper(FloorplanEnv):
         # # if pointing directly at the object
 
         ## add same room logic here TODO alter for targe TODO alter for targett
-        if self.is_grasping() and np.linalg.norm(self.position - np.array([2.5, 3.0])) < 0.25:
+        if self.is_grasping():
             # print(self.target)
             # print(self.position)
             return 0.0
