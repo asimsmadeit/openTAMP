@@ -61,15 +61,16 @@ class TmpCallback(BaseCallback):
     def _on_step(self):
         infos = self.locals.get('infos', [])
         # In vectorized environments, iterate over each environment instance
+        num_envs = 0
+        grip_closest_distances = []
         for info in infos:
             # Check if the episode is finished (Monitor wrapper adds an 'episode' key)
             if 'episode' in info:                # When an episode ends, check for a custom statistic in the info dict
                 for key in ['grip_closest_distance']:
-                    self.logger.record('eval/' + key, info[key])
-            else:
-                for key in ['grip_closest_distance']:
-                    self.logger.record('eval/' + key, None)
+                    num_envs += 1   
+                    grip_closest_distances.append(info[key])
         
+        self.logger.record('eval/grip_closest_distance', np.mean(grip_closest_distances) if num_envs > 0 else None)
         return True  # Continue training
 
 
