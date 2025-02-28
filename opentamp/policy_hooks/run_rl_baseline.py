@@ -64,10 +64,10 @@ class TmpCallback(BaseCallback):
         for info in infos:
             # Check if the episode is finished (Monitor wrapper adds an 'episode' key)
             if 'episode' in info:                # When an episode ends, check for a custom statistic in the info dict
-                for key in ['did_grip']:
+                for key in ['grip_closest_distance']:
                     self.logger.record('eval/' + key, info[key])
             else:
-                for key in ['did_grip']:
+                for key in ['grip_closest_distance']:
                     self.logger.record('eval/' + key, None)
         
         return True  # Continue training

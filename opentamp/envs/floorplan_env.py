@@ -111,14 +111,15 @@ class FloorplanEnv(gym.Env):
         rel_pos = self.target + self.target_offset - self.position
 
         if self.in_same_room(self.position, self.target + self.target_offset):
-            dist_to_gripper = -np.linalg.norm((rot_mat_inv @ rel_pos) - np.array([0.7, 0.0]))
+            dist_to_gripper = -np.linalg.norm((rot_mat_inv @ rel_pos) - np.array([0.5, 0.0]))
         else:
             dist_to_gripper = -np.linalg.norm(self.position - np.array([2.5, 2.5])) - np.linalg.norm(self.target + self.target_offset - np.array([2.5, 2.5]))
             
-        targ_dist_to_center = -np.linalg.norm(self.target - np.array([2.5, 2.5]))
+        targ_dist_to_center = -np.linalg.norm(self.target + self.target_offset - np.array([2.5, 2.5]))
         grip_bonus = 0.0
         if self.is_grasping() and not self.has_grasped:
             grip_bonus = 50.
+            self.has_grasped = True
         return dist_to_gripper + targ_dist_to_center + grip_bonus
 
     def get_gripper_endpoints(self, grip_incr=0.0):
@@ -244,6 +245,12 @@ class FloorplanEnv(gym.Env):
             if constraint_viol > self.max_violation:
                 self.max_violation = constraint_viol
             self.constraint_viol = True
+
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = self.target + self.target_offset - self.position
+
+        if np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0])) < self.grip_closest_distance:
+            self.grip_closest_distance = np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0]))
         
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
@@ -264,14 +271,13 @@ class FloorplanEnv(gym.Env):
         # reward += self.compute_skolem_cost()
 
         rel_pos = self.target + self.target_offset - self.position
-        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
 
         reward = self.compute_reward_1()
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0, 'did_grip': 1. if self.has_grasped else 0.}
+        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0, 'grip_closest_distance': self.grip_closest_distance}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -327,6 +333,9 @@ class FloorplanEnv(gym.Env):
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
         self.has_grasped = False
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = self.target + self.target_offset - self.position
+        self.grip_closest_distance = np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0]))
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.vel = 0.0
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
