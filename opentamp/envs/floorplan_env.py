@@ -19,7 +19,7 @@ from collections import OrderedDict
 
 MOV_INCR = 10
 NUM_OBSTACLES = 1
-OBS_DIM = 9
+OBS_DIM = 17
 ACTION_SCALE = 100
 
 class FloorplanEnv(gym.Env):
@@ -65,6 +65,12 @@ class FloorplanEnv(gym.Env):
         # for i in range(len(angles)-1):
             # min_dist = 4.0
             # for obs in self.obstacles:
+
+        corners = [np.array([0.0, 0.0]), np.array([0.0, 5.0]), np.array([5.0, 0.0]), np.array([5.0, 5.0])]
+        for corner in corners:
+            rel_pose = corner - self.position
+            obs_arr.append(rot_mat @ rel_pose)
+
         rel_pose = (self.target + self.target_offset) - self.position
 
         angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
@@ -280,7 +286,7 @@ class FloorplanEnv(gym.Env):
 
         rel_pos = self.target + self.target_offset - self.position
 
-        reward = self.compute_reward_2()
+        reward = self.compute_reward_1()
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
