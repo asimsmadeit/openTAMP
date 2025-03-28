@@ -234,14 +234,14 @@
                       <inertial pos="0.0478787 -0.000206768 -0.0162879" quat="0 1 0 1" mass="0.2"
                         diaginertia="0.000391278 0.000300713 0.000143996"/>
                       <joint name="arm_f1x" axis="0 1 0" range="-1.57 0"/>
-                      <geom mesh="arm_link_fngr_0" material="wrap" class="visual"/>
-                      <geom mesh="arm_link_fngr_1" material="BlackAbs" class="visual"/>
-                      <geom class="collision" mesh="left_hinge_coll"/>
-                      <geom class="collision" mesh="left_finger_coll"/>
-                      <geom class="collision" mesh="left_tooth_coll"/>
-                      <geom class="collision" mesh="right_hinge_coll"/>
-                      <geom class="collision" mesh="right_finger_coll"/>
-                      <geom class="collision" mesh="right_tooth_coll"/>
+                      <geom mesh="arm_link_fngr_0" condim="4" material="wrap" class="visual"/>
+                      <geom mesh="arm_link_fngr_1" condim="4" material="BlackAbs" class="visual"/>
+                      <geom class="collision" condim="4" mesh="left_hinge_coll"/>
+                      <geom class="collision" condim="4" mesh="left_finger_coll"/>
+                      <geom class="collision" condim="4" mesh="left_tooth_coll"/>
+                      <geom class="collision" condim="4" mesh="right_hinge_coll"/>
+                      <geom class="collision" condim="4" mesh="right_finger_coll"/>
+                      <geom class="collision" condim="4" mesh="right_tooth_coll"/>
 
                     </body>
                   </body>
@@ -250,7 +250,9 @@
             </body> 
           </body>
         </body>
-  	<camera name="track_spot" mode="fixed" target="body" pos=".5 -2.0 0." euler="-1.57 3.14 3.14"/>
+  	    <camera name="track_spot" mode="fixed" target="body" pos=".5 -1. 0." euler="-1.57 3.14 3.14"/>
+        <camera name="track_spot_above" mode="fixed" target="body" pos=".5 0. 2." euler="0. 0. 3.14"/>
+
       </body>
 
     </body>

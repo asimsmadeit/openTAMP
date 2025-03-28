@@ -1,4 +1,3 @@
-import opentamp.software_constants as const
 import numpy as np
 
 """

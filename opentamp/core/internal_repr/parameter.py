@@ -1,6 +1,6 @@
 from opentamp.errors_exceptions import DomainConfigException
 from opentamp.core.util_classes.matrix import Vector
-from opentamp.core.util_classes.openrave_body import OpenRAVEBody
+# from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 
 import numpy as np
 
@@ -16,7 +16,6 @@ class Parameter(object):
     "value" instance attribute.
     """
     def __init__(self, attrs=None, attr_types=None, class_types=[]):
-        self.openrave_body = None
         self._free_attrs = {}
         self._saved_free_attrs = {}
         self.attrs = []
@@ -40,6 +39,7 @@ class Parameter(object):
                         setattr(self, attr_name, attr_types[attr_name](arg))
                     except KeyError:
                         name = attrs["name"][0]
+                        breakpoint()
                         raise DomainConfigException("Attribute '{}' for {} '{}' not defined in domain file.".format(attr_name, type(self).__name__, name))
             self.class_types = class_types if len(class_types) else [self._type]
             self.class_types = list(set(self.class_types))
@@ -48,9 +48,7 @@ class Parameter(object):
     #     raise NotImplementedError("get_attr_type not implemented for Parameter.")
 
     def get_attr_type(self, attr_name):
-        if attr_name == 'openrave_body':
-            return OpenRAVEBody
-        elif attr_name == '_free_attrs':
+        if attr_name == '_free_attrs':
             return dict
         elif attr_name == '_saved_free_attrs':
             return dict

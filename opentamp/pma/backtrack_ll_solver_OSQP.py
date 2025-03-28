@@ -10,7 +10,6 @@ from sco_py.sco_osqp.variable import Variable
 
 from opentamp.core.internal_repr.parameter import Object
 from opentamp.core.util_classes.matrix import Vector
-from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.core.util_classes.viewer import OpenRAVEViewer
 import torch
 
@@ -22,7 +21,7 @@ BASE_MOVE_COEFF = 1.0
 TRAJOPT_COEFF = 1e2
 TRANSFER_COEFF = 1e-1
 FIXED_COEFF = 1e2
-INIT_TRAJ_COEFF = 1e0 # 1e-2
+INIT_TRAJ_COEFF = 0 # 1e-2
 RS_COEFF = 1e2  # 1e2
 COL_COEFF = 0
 SAMPLE_SIZE = 5

@@ -45,7 +45,7 @@ N_GRASPS = 4
 TIME_LIMIT = 14400
 
 OBS_DIM = 13
-NUM_ACTIONS = 4
+NUM_ACTIONS = 20
 ## populating samples from plan to 
 def get_task_nums(plan, agent):
     active_anums = []

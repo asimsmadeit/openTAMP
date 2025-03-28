@@ -445,7 +445,7 @@ class FFSolver(HLSolver):
             var_names, expected_types = list(zip(*a_schema.params))
             bindings = dict(list(zip(var_names, list(zip(a_args, expected_types)))))
             preds = []
-            init_preds = [pred.get_rep() for pred in concr_prob.init_state.preds]
+            init_preds = [pred.get_rep() for pred in concr_prob.init_state.preds if curr_h == 0]
             invariant_preds = [pred.get_rep() for pred in concr_prob.init_state.invariants]
 
             # Initial contains predicates only enforced at the first ts of the plan

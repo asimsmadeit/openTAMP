@@ -11,7 +11,7 @@ except:
 from opentamp.core.internal_repr.plan import Plan
 from opentamp.core.internal_repr.predicate import Predicate
 from opentamp.core.util_classes.common_predicates import ExprPredicate
-from opentamp.core.util_classes.openrave_body import OpenRAVEBody
+# from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.errors_exceptions import PredicateException
 from sco_py.expr import Expr, AffExpr, EqExpr, LEqExpr
 import numpy as np

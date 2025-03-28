@@ -342,7 +342,7 @@ class FloorplanEnv(gym.Env):
             rand2 = np.random.rand(2,) * 5.0
         
         self.position = rand1
-        self.target = np.random.rand(2,) * 5.0 
+        self.target = np.random.rand(2,) * 4. + np.array([1.0, 1.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
         self.has_grasped = False

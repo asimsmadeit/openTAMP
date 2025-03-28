@@ -11,12 +11,12 @@ TRIAL_NAME='floorplan_nav_belief_singleroom'
 
 python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain_belief.new_env_hyperparam \
                                                 -llus 10  -hlus 10 \
-                                                -spl -hln 2 -lln 4 -hldim 32 -lldim 128 \
+                                                -hln 2 -lln 4 -hldim 32 -lldim 128 \
                                                 -lr_schedule fixed \
                                                 -imwidth 64 -imheight 64 -imchannels 3 \
                                                 -lr 0.0001 -hllr 0.001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
                                                 -motion 1 \
-                                                -hl_recur \
+                                                #-hl_recur \
                                                 -n_gpu 1 \
                                                 -num_test 1 \
                                                 -rollout 1 \
@@ -25,9 +25,7 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain_bel
                                                 -warm 100 \
                                                 -run_time 3600 \
                                                 -opt_ratio 1.0 -dagger_ratio 0.0 \
-						-descr $TRIAL_NAME \
-                                                -plan_only \
-                                                -render
+						-descr $TRIAL_NAME
 
 # adds renders after job is done -- majority of options here ignored
 

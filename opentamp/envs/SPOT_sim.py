@@ -11,12 +11,12 @@ import copy
 
 from collections import OrderedDict
 import opentamp.policy_hooks.utils.policy_solver_utils as utils
-
+from opentamp.envs.abstract_ot_wrapper import AbstractOTWrapper
 ACTION_SCALE = 100
 OBS_DIM = 13
 
-class SpotEnv(gym.Env):
-    def __init__(self, scene_file=None):
+class SpotEnv(AbstractOTWrapper):
+    def __init__(self, scene_file="scene_table.xml"):
         if scene_file is None:
             self.scene_file = opentamp.__path__._path[0]+ "/assets/mujoco/scene.xml"
         else:
@@ -316,8 +316,6 @@ class SpotEnvWrapper(SpotEnv):
 
         return np.concatenate([np.array([0., 0.]), np.random.rand(7,) * 0.05, np.array([-np.pi/4]), np.array([targ_nav[0],targ_nav[1],0.6])])
 
-    def postproc_im(self, base_im, s, t, path, cam_id):
-        return base_im
 
     # def sample_belief_true(self):
     #     belief_true = {'targ': torch.rand((2,))*5}
@@ -327,11 +325,7 @@ class SpotEnvWrapper(SpotEnv):
     #     self.belief_true = belief_dict
     #     self.target = belief_dict['targ']
 
-    def get_im(self):
-        return self.render()
 
-    def populate_sim_with_facts(self, problem):
-        pass
     #     ## clear all prior info
     #     self.walls = []
     #     self.locations = []
@@ -361,8 +355,8 @@ class SpotEnvWrapper(SpotEnv):
     #     self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
     #     self.curr_angle = self.init_angle
 
-    def return_dict_with_facts(self):
-        pass
+    # def return_dict_with_facts(self):
+      #   pass
         # return {
         #     'walls': [[list(w) for w in wall] for wall in self.walls],
         #     'locations': [list(w) for w in self.locations],

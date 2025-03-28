@@ -6,7 +6,7 @@ import numpy as np
 from opentamp.core.internal_repr.predicate import Predicate
 from opentamp.core.util_classes.common_constants import *
 from opentamp.core.util_classes.matrix import Vector2d
-from opentamp.core.util_classes.openrave_body import OpenRAVEBody
+# from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.errors_exceptions import PredicateException
 from sco_py.expr import AffExpr, EqExpr, Expr, LEqExpr
 
@@ -107,7 +107,8 @@ class ExprPredicate(Predicate):
         if param.openrave_body is not None:
             assert geom == param.openrave_body._geom
         else:
-            param.openrave_body = OpenRAVEBody(self._env, name, geom)
+            # param.openrave_body = OpenRAVEBody(self._env, name, geom)
+            pass
         return param.openrave_body
 
     def get_expr(self, negated):

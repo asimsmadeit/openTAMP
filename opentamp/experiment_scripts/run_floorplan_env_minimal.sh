@@ -18,6 +18,7 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.floorplan_domain_min
                                                 -hllr 0.0001 -contlr 0.0001 -lldec 0.0001 -hldec 0.0001 \
                                                 -motion 12 \
                                                 -n_gpu 1 \
+                                                -rot \
                                                 -rollout 2 \
                                                 -task 1 \
                                                 -warm 100 \

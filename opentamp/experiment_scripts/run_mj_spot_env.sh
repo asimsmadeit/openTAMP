@@ -20,7 +20,6 @@ python3 -W ignore policy_hooks/run_training.py -c new_specs.MJ_spot_domain.new_e
                                                 -n_gpu 1 \
                                                 -rollout 5 \
                                                 -task 1 \
-                                                -hl_recur \
                                                 -warm 100 \
                                                 -run_time 3600 \
                                                 -opt_ratio 1.0 -dagger_ratio 0.0 \

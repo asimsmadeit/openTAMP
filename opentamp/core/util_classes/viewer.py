@@ -1,7 +1,7 @@
-from opentamp.software_constants import *
-from .openrave_body import OpenRAVEBody
-if USE_ROS:
-    from openravepy import Environment
+#from opentamp.software_constants import *
+#from .openrave_body import OpenRAVEBody
+#if USE_ROS:
+#    from openravepy import Environment
 from opentamp.core.internal_repr.parameter import Object
 from opentamp.core.util_classes.robots import Robot, PR2, Baxter, Washer, HSR
 from opentamp.core.util_classes.items import Can, Table, Box
