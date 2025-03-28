@@ -1,0 +1,53 @@
+{
+    "navigate": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "ParagraphExplainsThesis",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            }
+        ]
+    },
+    "prep_navigate": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [],
+        "eff": [
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "~IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            }
+        ]
+    }
+}

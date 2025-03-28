@@ -1,0 +1,24 @@
+{
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector2d"],
+        "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
+    "types": ["Robot", "Target"],
+    "type_attrs": {
+        "Robot": {
+            "pose": "Vector2d", 
+            "response": "PromptResponse"
+        },
+        "Target": {
+            "value": "Vector2d"
+        }
+    },
+    "predicates": {
+        "IsMP": ["Robot"],
+        "RobotAtTarget": ["Robot", "Target"],
+        "IsStationary": ["Robot"],
+        "ParagraphExplainsThesis": ["Robot"]
+    }
+}
+
