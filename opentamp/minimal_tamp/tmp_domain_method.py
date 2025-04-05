@@ -1,10 +1,12 @@
 from opentamp.pma.custom_solvers.toy_solver import ToySolver
 import random
+from opentamp.minimal_tamp.env import PlanningEnv
+
 def response_hooks(plan, a_num):
     response_hook_dict = {}
     if plan.actions[a_num].name == 'prep_navigate':
         r = random.random()
-        if r < 0.5:
+        if r < 0.8:
             response_hook_dict = {'rob': 'Hi!'}
         else:
             response_hook_dict = {'rob': 'Hello!'}
@@ -50,3 +52,11 @@ def refine_op(plan, a_num):
 
 
     return success, fail_info
+
+def env_step(env, plan, a_num):
+    # get state, roll out, then create new plan object and reset_to_state(x0)
+    x0 = env.state
+    x0 += 1 # generic mod of core state here
+    new_env = PlanningEnv()
+    new_env.reset_to_state(x0)
+    return new_env

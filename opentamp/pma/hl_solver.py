@@ -261,12 +261,12 @@ class FFSolver(HLSolver):
 
             pred_str += self.parse_dict_pred(dict_pred["pred"])
         
-        else:  
-            if dict_pred["type"][0] == "~":
+        else:
+            if dict_pred["negated"]:
                 # parse special character ~ for negation
                 pred_str += "not "
                 no_negation_dict = dict_pred.copy()
-                no_negation_dict["type"] = dict_pred["type"][1:]
+                no_negation_dict["negated"] = False
                 pred_str += self.parse_dict_pred(no_negation_dict)
             else:
                 pred_str += dict_pred["type"] + " "

@@ -1,4 +1,4 @@
-from opentamp.minimal_tamp.tmp_domain_method import refine_op
+from opentamp.minimal_tamp.tmp_domain_method import refine_op, env_step
 from opentamp.core.parsing.parse_domain_config import ParseDomainConfig
 from opentamp.core.parsing.parse_problem_config import ParseProblemConfig
 from opentamp.pma.hl_solver import FDSolver
@@ -6,22 +6,34 @@ from opentamp.pma.custom_solvers.toy_solver import ToySolver
 from opentamp.pma.hl_solver import HLState
 from opentamp.core.internal_repr.problem import Problem
 from opentamp.core.internal_repr.state import State
+from opentamp.minimal_tamp.env import PlanningEnv
+from opentamp.core.internal_repr.plan import Plan
 import json
 import heapq
 import argparse
 
 class Node:
-    def __init__(self, plan, abstract_state, heuristic = 0,start_act=0):
+    def __init__(self, plan, abstract_state, env, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
         self.plan = plan
-        self.gen = refine_plan(plan, start_act)
+        self.gen = refine_plan(plan, env, start_act)
         self.abstract_state = abstract_state
-        self.heuristic = 0
+        self.env = env
+        self.alpha = alpha
+        self.beta = beta
+        self.epsilon = epsilon
+        self.heuristic_update() # beta distribution on successes / failures as heuristic
         self.start_act = start_act
+    
+    def heuristic_update(self):
+        self.heuristic = self.beta - self.alpha * self.epsilon
+
     def next_outcome(self):
         return next(self.gen, None)
     
     def record_failure(self, fail_step, fail_info):
-        self.gen = refine_plan(self.plan, 0) # TODO do a num_solve_attempts thing before you pop, for now tries infinite resolves
+        # Record failure info, update alpha to the current progress in plan, and increase failures by 1
+        self.beta += 1
+        self.heuristic_update()
 
     def update_state_with_failure(self, fail_info):
         fail_info.sort(key=lambda x: x['active_timesteps'][0])
@@ -41,6 +53,10 @@ class Node:
 class FDPlanner:
     def plan(self, ot_objs, prefix=None):
         plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label='temp_plan')
+        
+        if plan_str == Plan.IMPOSSIBLE:
+            return None
+
         plan = ot_objs.hl_solver.get_plan(plan_str, ot_objs.domain, ot_objs.problem)
 
         return plan
@@ -53,8 +69,21 @@ class OTObjs:
         self.problem = problem
         self.hl_solver = hl_solver
 
+def same_abstract_state(state1, state2):
+    for pred in state1:
+        if pred.get_rep() not in [p.get_rep() for p in state2]:
+            return False
+    for pred in state2:
+        if pred.get_rep() not in [p.get_rep() for p in state1]:
+            return False
+    return True
 
-def refine_plan(plan, start_act=0):
+def refine_plan(plan, env, start_act=0):
+    # note the yield calls, for termination
+    while True:
+        yield from refine_plan_helper(plan, env, start_act)
+
+def refine_plan_helper(plan, env, start_act=0):
     """
     Recursively refines an abstract plan.
     
@@ -70,20 +99,19 @@ def refine_plan(plan, start_act=0):
     Domain-specific functions gen_candidate_params and refine_op are used.
     """
     if start_act >= len(plan.actions):
-        yield plan, 0, "successful refinement found"
+        yield plan, 0, "successful refinement found", env 
         return
 
     # Generate candidate parameters using domain-specific code.
     cur_refinement, cur_failure_info = refine_op(plan, start_act)
     if cur_refinement:
         # Recursively refine the rest of the plan.
-        for plan, fail_step, failure_info in refine_plan(plan, start_act + 1):
-            yield plan, fail_step + 1, failure_info
+        env = env_step(env, plan, start_act)
+        for plan, fail_step, failure_info, env in refine_plan_helper(plan, env, start_act + 1):
+            yield plan, fail_step + 1, failure_info, env
     else:
         # Yield each failure outcome immediately.
-        yield plan, 0, cur_failure_info
-
-
+        yield plan, 0, cur_failure_info, env
 
 
 def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):
@@ -93,11 +121,23 @@ def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):
 
     return new_problem
 
-def run_planner(ot_objs, start_act=0):
+def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
+    # check action prefix + abstract state in current point
+    if node.start_act != fail_step:
+        return False
+    for i in range(fail_step):
+        if node.plan.actions[i].name != revised_plan.actions[i].name:
+            return False
+    return same_abstract_state(node.abstract_state, new_abstract_state)
+
+def run_planner(ot_objs, env, start_act=0):
     # TODO: replace string with list of predicate dicts, use HLState to parse abstract state
     planner = FDPlanner()
     plan = planner.plan(ot_objs)
-    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], start_act=start_act)
+    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], env, epsilon=0.01, start_act=start_act)
+    if plan is None:
+        print('Plan unsolvable from initial state!')
+        return None
     queue = []  # Priority queue
     heapq.heappush(queue, (root_node.heuristic, root_node))
     while queue:
@@ -105,7 +145,7 @@ def run_planner(ot_objs, start_act=0):
         outcome = node.next_outcome()
         if outcome is None:
             continue
-        plan, num_solved_acts, failure_info = outcome
+        plan, num_solved_acts, failure_info, new_env = outcome
         fail_step = num_solved_acts + node.start_act
         if fail_step == len(plan.actions):
             print('Plan solved!')
@@ -113,20 +153,35 @@ def run_planner(ot_objs, start_act=0):
             return plan
         else:
             node.record_failure(fail_step, failure_info)
-            heapq.heappush(queue, (0, node))
+            heapq.heappush(queue, (node.heuristic, node))
             new_abstract_state = node.update_state_with_failure(failure_info)
             new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, fail_step)
             new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
             ot_objs.prob_str = new_prob_str
             ot_objs.problem = new_prob
             revised_plan = planner.plan(ot_objs, prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1])) # how to do partial plan? use plan prefix method...
-            if revised_plan is not None:
-                child_node = Node(revised_plan, new_abstract_state, start_act=fail_step)
-                heapq.heappush(queue, (1, child_node))
+            if revised_plan is None:
+                print('Task plan unsolvable from downstream state!')
+            else: # replan from failure point TODO add plan check for whether prefix + current abstract state is used
+                plan_present = False
+                for _, q_node in queue:
+                    if plan_present_in_queue(q_node, revised_plan, new_abstract_state, fail_step):
+                        plan_present = True
+                        break
+                if not plan_present:
+                    child_node = Node(revised_plan, new_abstract_state, new_env, alpha=fail_step + 1, beta=node.beta, start_act=fail_step)
+                    heapq.heappush(queue, (child_node.heuristic, child_node))
     
     print('No plan found')
 
-def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path):
+# TODO eventually make this the only way to specify a problem file
+def mod_problem_with_env(problem_file, env_plan_attrs):
+    for obj in problem_file['init_objs']:
+        if obj['name'] in env_plan_attrs:
+            for key, value in env_plan_attrs[obj['name']].items():
+                obj[key] = value
+
+def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
     with open(meta_file_path, 'r') as f:
         meta_file = json.load(f)
     
@@ -135,6 +190,8 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path):
 
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
+    
+    mod_problem_with_env(problem_file, env.plan_attrs)
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
     problem = ParseProblemConfig.parse(problem_file, domain)
@@ -148,20 +205,10 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path):
 
     return ot_objs
 
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description='Run the planner with specified domain and problem files')
-    parser.add_argument('--meta_file_path', default='minimal_tamp/sample_domain/sample_meta.json',
-                        help='Path to the meta file')
-    parser.add_argument('--acts_file_path', default='minimal_tamp/sample_domain/sample_acts.json',
-                        help='Path to the acts file')
-    parser.add_argument('--prob_file_path', default='minimal_tamp/sample_domain/sample_prob.json',
-                        help='Path to the problem file')
-    
-    args = parser.parse_args()
-    
-    meta_file_path = args.meta_file_path
-    acts_file_path = args.acts_file_path
-    problem_file_path = args.prob_file_path
-    ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path)
-    run_planner(ot_objs)
+# TODO: pass in inital environment
+def run_planner_from_files(meta_file_path, acts_file_path, problem_file_path):
+    # TODO: add initialization logic using the abstract env file! 
+    env = PlanningEnv()
+    ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
+    plan = run_planner(ot_objs, env)
+    return plan

@@ -1,0 +1,87 @@
+{
+    "types": ["Robot", "Room", "Wall", "Door", "Location", "Obstacle", "DomainSettings", "Target", "Vantage", "Origin", "GraspOffset"],
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector1d", "Vector2d", "Vector3d"],
+        "opentamp.core.util_classes.beliefs": ["UniformPrior"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.floorplan_predicates",
+    "type_attrs": {
+        "Wall": {
+            "endpoint1": "Vector2d",
+            "endpoint2": "Vector2d",
+            "value": "Vector2d"
+        },
+        "Door": {
+            "endpoint1": "Vector2d",
+            "endpoint2": "Vector2d",
+            "value": "Vector2d"
+        },
+        "Robot": {
+            "pose": "Vector2d",
+            "theta": "Vector1d",
+            "grip": "Vector1d"
+        },
+        "Room": {
+            "value": "Vector2d",
+            "low_bound": "Vector2d",
+            "high_bound": "Vector2d" 
+        },
+        "Location": {
+            "value": "Vector2d"
+        },
+        "Vantage": {
+            "value": "Vector3d"
+        },
+        "Origin": {
+            "value": "Vector2d"
+        },
+        "Target": {
+            "value": "Vector2d",
+            "belief": "UniformPrior"
+        },
+        "Obstacle": {
+            "value": "Vector2d"
+        },
+        "DomainSettings": {
+            "value": "Vector2d",
+            "low_bound": "Vector2d",
+            "high_bound": "Vector2d"
+        },
+        "GraspOffset": {
+            "value": "Vector2d"
+        }
+    },
+    "predicates": {
+        "DoorConnectsLocs": ["Door", "Location", "Location"],
+        "RobotInRoom": ["Robot", "Room"],
+        "LocationInRoom": ["Location", "Room"],
+        "TargetInRoom": ["Target", "Room"],
+        "RobotAtLocation": ["Robot", "Location"],
+        "RobotAtOrigin": ["Robot", "Origin"],
+        "RobotLookingDistance": ["Robot", "Target"],
+        "RobotAtTarget": ["Robot", "Target"],
+        "RobotNearTarget": ["Robot", "Target"],
+        "RobotNearVantage": ["Robot", "Vantage"],
+        "RobotAtVantage": ["Robot", "Vantage"],
+        "TargetValueAtMeanBelief": ["Target"],
+        "CertainPosition": ["Target"],
+        "BAvoidObs": ["Robot", "Obstacle"],
+        "IsMP": ["Robot"],
+        "PointingAtTargetDotProd": ["Robot", "Target"],
+        "PointingAtVantageDotProd": ["Robot", "Vantage"],
+        "IsStationary": ["Robot"],
+        "StationaryPoint": ["Robot"],
+        "StationaryBase": ["Robot"],
+        "IsCentral": ["Robot"],
+        "TaskComplete": ["Robot"],
+        "MovedToLoc": ["Robot"],
+        "FacedLoc": ["Robot"],
+        "GripperOpen": ["Robot"],
+        "GripperClosed": ["Robot"],
+        "TargInGripper": ["Robot", "Target"],
+        "AvoidCollision": ["Robot", "Target"],
+        "GripperAtPreGrasp": ["Robot", "Target", "GraspOffset"],
+        "GripperAtPreGraspLoc": ["Robot", "Target", "GraspOffset"],
+        "RobotAtVantagePoint": ["Robot", "Vantage"]
+    }
+}

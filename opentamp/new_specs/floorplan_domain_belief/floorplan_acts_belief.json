@@ -1,0 +1,702 @@
+{
+    "move_near_loc_and_observe": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?vantage1", "Vantage"],
+            ["?room1", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "PointingAtVantageDotProd",
+                "args": ["?robot", "?vantage1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "FacedLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            }
+
+        ]
+    },
+    "view_vantage": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?vantage1", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~RobotAtVantage",
+                "args": ["?robot", "?vantage1"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "~RobotAtVantagePoint",
+                "args": ["?robot", "?vantage1"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "CertainPosition",
+                "args": ["?targ1"],
+                "active_timesteps": [19, 18]
+            }
+        ],
+        "non_deterministic": true
+    },
+    "zzzzz": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "TaskComplete",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsStationary",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "approach_origin": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?origin1", "Origin"],
+            ["?room1", "Room"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtOrigin",
+                "args": ["?robot", "?origin1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "approach_targ": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainPosition",
+                "args": ["?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~MovedToLoc",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "TargetValueAtMeanBelief",
+                "args": ["?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ]
+    },
+    "move_to_vantage": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?v1", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtVantagePoint",
+                "args": ["?robot", "?v1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "move_to_vantage_angle": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?v1", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtVantagePoint",
+                "args": ["?robot", "?v1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?v1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "approach_pg_loc": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?grasp_offset", "GraspOffset"],
+            ["?v1", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainPosition",
+                "args": ["?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "forall": ["?loc1", "Location"],
+                "pred": {
+                    "type": "~RobotAtLocation",
+                    "args": ["?robot", "?loc1"],
+                    "active_timesteps": [19, 18]
+                }
+            }
+        ]
+    },
+    "approach_pregrasp": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?grasp_offset", "GraspOffset"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "GripperAtPreGrasp",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "StationaryBase",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "forall": ["?loc1", "Location"],
+                "pred": {
+                    "type": "~RobotAtLocation",
+                    "args": ["?robot", "?loc1"],
+                    "active_timesteps": [19, 18]
+                }
+            }
+        ]
+    },
+    "approach_grasp_targ": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"],
+            ["?grasp_offset", "GraspOffset"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGrasp",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperAtPreGraspLoc",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "TargInGripper",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "StationaryPoint",
+                "args": ["?robot"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "close_gripper": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?targ1", "Target"],
+            ["?room1", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "TargetInRoom",
+                "args": ["?targ1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargInGripper",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "GripperClosed",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    },
+    "move_in_room_while_grasp": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?loc2", "Location"],
+            ["?targ1", "Target"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "LocationInRoom",
+                "args": ["?loc2", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargInGripper",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "GripperClosed",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtLocation",
+                "args": ["?robot", "?loc2"],
+                "active_timesteps": [19, 19]
+            }
+        ]
+    },
+    "move_to_loc_same_room": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?loc2", "Location"],
+            ["?targ1", "Target"],
+            ["?grasp_offset", "GraspOffset"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "LocationInRoom",
+                "args": ["?loc2", "?room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtLocation",
+                "args": ["?robot", "?loc2"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "~GripperAtPreGrasp",
+                "args": ["?robot", "?targ1", "?grasp_offset"],
+                "active_timesteps": [19, 18]
+            }, 
+            {
+                "type": "~TargInGripper",
+                "args": ["?robot", "?targ1"],
+                "active_timesteps": [19, 18]
+            }
+        ]
+    },
+    "move_through_door": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?door", "Door"],
+            ["?room1", "Room"],
+            ["?room2", "Room"],
+            ["?loc1", "Location"],
+            ["?loc2", "Location"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "DoorConnectsLocs",
+                "args": ["?door", "?loc1", "?loc2"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "LocationInRoom",
+                "args": ["?loc1", "?room1"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "LocationInRoom",
+                "args": ["?loc2", "?room2"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?room1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room2"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "~RobotAtLocation",
+                "args": ["?robot", "?loc1"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "RobotAtLocation",
+                "args": ["?robot", "?loc2"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 19]
+            }
+        ]
+    }
+}
