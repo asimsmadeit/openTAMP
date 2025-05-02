@@ -272,8 +272,8 @@ class ThreadSafeTrajectoryDataset:
                 return None
             
             if idx is None:
-                # Return the most recent trajectory by default
-                return self.trajectories[-1]
+                # Return a random trajectory by default
+                return random.choice(self.trajectories)
             
             if idx >= len(self.trajectories):
                 return None
@@ -299,8 +299,8 @@ class PlanServer():
             # Check if there's a trajectory to use
             trajectory = None
             r = random.random()
-            if self.trajectory_dataset is not None and r < 0.75:
-                trajectory = self.trajectory_dataset.get_trajectory()
+            # if self.trajectory_dataset is not None and r < 0.1:
+            #     trajectory = self.trajectory_dataset.get_trajectory()
             
             env = self.config['sim_cls']()
 
