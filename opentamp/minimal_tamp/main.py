@@ -17,6 +17,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     custom_rollout_logic = config['custom_rollout_logic_cls']()
     env = config['sim_cls']()
     observation, _ = env.reset()
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     
     # Initialize variables for rollout
     frames = [env.render()]
@@ -32,12 +34,13 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     for pol_name in acts + ['hl', 'hl_param']:
         loaded_models[pol_name] = config['model_dict'][pol_name]
         loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt")))
+        loaded_models[pol_name].to(device)
         loaded_models[pol_name].eval()  # Set to evaluation mode
     
     # Rollout using the learned model
     for _ in range(num_acts):
         # Convert observation to tensor for model input
-        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0)
+        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
         init_states.append(observation.copy())
         
         # Get action from model # TODO make hierarchical
@@ -45,12 +48,12 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             # Stack all initial states into a single tensor for hierarchical decision making
             if len(init_states) > 1 and recur_hl:
                 stacked_states = np.vstack(init_states[-5:])
-                hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0)
+                hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
-                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0)
+                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
 
-            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().numpy()
-            hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().numpy()
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
+            hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
@@ -58,10 +61,10 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
 
         for _ in range(act_hor):
             ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param)
-            ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0)
+            ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
             
             with torch.no_grad():
-                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().numpy()
+                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
         
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
@@ -387,7 +390,7 @@ class RolloutServer():
                 # Save GIF if needed
                 if save_gif and frames:
                     gif_path = os.path.join(self.gifs_dir, f"server{self.server_idx}_rollout{self.rollout_count}.gif")
-                    save_gif_frames(frames, gif_path)
+                    # save_gif_frames(frames, gif_path)
                     print(f"Saved GIF for rollout #{self.rollout_count} to {gif_path}")
                 
                 # Dump stats every 10 rollouts
@@ -490,6 +493,10 @@ class TrainServer():
         self.project_name = project_name
         self.use_wandb = False
         
+        # Move model to GPU if available
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.model.to(self.device)
+
         # Create directory for saving losses if it doesn't exist
         os.makedirs(self.model_save_path, exist_ok=True)
         
@@ -513,6 +520,10 @@ class TrainServer():
                 if states is not None and actions is not None:
                     # Train incrementally on new batch
                     # Train the model on this batch
+
+                    states = states.to(self.device)
+                    actions = actions.to(self.device)
+
                     optimizer = torch.optim.Adam(self.model.parameters(), lr=0.0001, weight_decay=0.0001)
                     
                     # Use different loss functions based on policy type
@@ -786,6 +797,14 @@ def run_tamp(config_path=None, plan_only=False):
     for i in range(num_plan_servers):
         plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, idx=i))
     
+    # Move models to GPU if available
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Using device: {device}")
+
+    for policy, model in config['model_dict'].items():
+        print(f"Moving model for policy {policy} to device {device}")
+        model.to(device)
+
     # Create model training server
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
