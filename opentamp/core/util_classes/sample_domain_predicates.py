@@ -120,7 +120,111 @@ class ParagraphExplainsThesis(ExprPredicate):
     def test(self, time, negated=False, tol=None):
         ## TODO INSERT PARAGRAPH EXPLAINS THESIS LOGIC HERE
         response = 'Hello!'
-        hello_agree = self.robot.response.responses[time] == response
+        curr_response = self.env.state[self.robot.name][-1]
+        hello_agree = curr_response == response
         if negated:
             return not hello_agree
         return hello_agree
+    
+class RobotAtVantage(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
+        b = np.zeros((2,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(RobotAtVantage, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class CertainTargPosition(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargPosition, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Compute the mean of the robot belief
+        rob_belief = self.env.belief_dict[self.robot.name]
+        mean_position = np.mean(rob_belief, axis=0)
+        
+        # Calculate the absolute deviation from the mean for each particle
+        deviations = np.abs(rob_belief - mean_position)
+        
+        # Count particles that deviate by more than 0.1 in either coordinate
+        exceeds_threshold = np.logical_or(
+            deviations[:, 0] > 0.15,
+            deviations[:, 1] > 0.15
+        )
+        
+        # Calculate the portion of particles that exceed the threshold
+        portion_deviating = np.sum(exceeds_threshold) / len(rob_belief)
+        
+        # Return True if the belief is certain enough (low deviation)
+        return not negated if portion_deviating < 0.05 else negated
+
+
+class RobotNearTarget(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.target) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.target, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.array([[1, 0, -1, 0], [0, 1, 0, -1], [-1 , 0, 1, 0], [0, -1, 0, 1]])
+        b = np.array([0.0, 0.0, 0.0, 0.0]).reshape(4,1)
+        aff_expr = AffExpr(A, b)
+        val = np.ones((4, 1)) * 0.05 # output of fcn should be zero
+        e = LEqExpr(aff_expr, val)
+        super(RobotNearTarget, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )

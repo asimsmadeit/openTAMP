@@ -1,14 +1,171 @@
+import numpy as np
+from scipy.stats import multivariate_normal
+from collections import OrderedDict
+
 class PlanningEnv():
-    def __init__(self):
-        self.state = self.get_init_state()
+    def __init__(self, x0=None):
+        self.state = x0
         self.plan_attrs = self.get_plan_attrs()
 
+    def get_plan_attrs(self):
+        return {}
+    
+    def get_state_inds(self):
+        return {}
+
+class LangEnv(PlanningEnv):
+    def __init__(self, lang_vars):
+        self.lang_vars = lang_vars
+        super(LangEnv, self).__init__()
+
     def get_init_state(self):
-        return 0
+        return {lang_var: [''] for lang_var in self.lang_vars}
+
+class SampleLangEnv(LangEnv):
+    def __init__(self):
+        super(SampleLangEnv, self).__init__(['rob'])
+
+class ParticleFilterEnv(PlanningEnv):
+    def __init__(self, x0, belief_dict=None, batched=False):
+        self.belief_dict = belief_dict # NOTE: must be OrderedDict of str -> np.ndarray (num_samples x state_dim)
+        self.batched = batched
+        super(ParticleFilterEnv, self).__init__(x0)
+
+    def compute_per_particle_likelihood(self, abstract_particle, obs):
+        raise NotImplementedError("Must be implemented in subclass")
+    
+    def compute_likelihood(self, abstract_particles, obs):
+        raise NotImplementedError("Must be implemented in subclass")
+
+    def assemble_abstract_particles(self):
+        """
+        Assembles all particle values from the belief dictionary into a single numpy array.
+        
+        Returns:
+            numpy.ndarray: Concatenated array of all particles along the x-axis
+        """
+        if not self.belief_dict:
+            return np.array([])
+        
+        # Get all values from the belief dictionary
+        particle_arrays = list(self.belief_dict.values())
+        
+        # Check if there are any values to concatenate
+        if not particle_arrays:
+            return np.array([])
+        
+        # Concatenate all arrays along the x-axis (axis=1)
+        return np.hstack(particle_arrays)
+
+    def filter_belief_dict_from_obs(self, plan, plan_ts, obs):
+        abstract_particles = self.assemble_abstract_particles()
+        # Add i.i.d. Gaussian noise with variance 0.02
+        if self.batched:
+            weights = self.compute_likelihood(abstract_particles, plan, obs)
+        else:
+            weights = np.array([self.compute_per_particle_likelihood(abstract_particle, plan, plan_ts, obs) for abstract_particle in abstract_particles])
+
+        # normalize the likelihoods into probabilities
+        if weights.sum() > 0:
+            weights /= weights.sum()
+
+        # Sample indices based on weights
+        try:
+            indices = np.random.choice(len(abstract_particles), size=len(abstract_particles), p=weights)
+        except:
+            breakpoint()
+        # Reconstruct particles array using sampled indices
+        particles = abstract_particles[indices]
+        noise = np.random.normal(0, np.sqrt(0.001), particles.shape)
+        particles = particles + noise
+ 
+        curr_idx = 0
+        new_dict = {}
+        for belief_var in self.belief_dict:
+            new_dict[belief_var] = particles[curr_idx:curr_idx + self.belief_dict[belief_var].shape[0]]
+            curr_idx += self.belief_dict[belief_var].shape[0]
+
+        return new_dict
+    
+class SampleBeliefEnv(ParticleFilterEnv):
+    def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
+        # if seen, return likelihood under Gaussian at observed location, otherwise, 
+        curr_loc = plan.params['rob'].pose[:, plan_ts]
+        if np.linalg.norm(np.array([-10., -10.]) - obs) < 0.1:
+            # unseen
+            if np.linalg.norm(abstract_particle - curr_loc) < 2.0:
+                return 0.0 # unseen and close
+            else:
+                return 1.0 # unseen and far
+        else:
+            # seen
+            v = 0.001  # variance
+            # Using numpy's multivariate_normal.pdf function to compute likelihood
+            cov_matrix = np.eye(2) * v  # 2x2 covariance matrix with v on diagonal
+            likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
+            return likelihood
+    
+
+class NavEnv(ParticleFilterEnv):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None):
+        self.trajectory = trajectory
+        super(NavEnv, self).__init__(x0, belief_dict=belief_dict, batched=False)
 
     def get_plan_attrs(self):
-        return {} # TODO: expect a dict of parameter name -> dict of parameter attrs. Use current state
+        return {
+            ('rob', 'pose'): self.state[:2],
+            ('start', 'value'): self.state[2:4],
+            ('ml_targ', 'value'): self.state[4:6]
+        }
 
-    def reset_to_state(self, x0):
-        self.state = x0
+    def get_state_inds(self):
+        return {
+            ('rob', 'pose'): np.arange(2),
+            ('start', 'value'): np.arange(2,4),
+            ('ml_targ', 'value'): np.arange(4,6)
+        }
+    
+    def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
+        curr_loc = plan.params['rob'].pose[:, plan_ts]
+        if np.linalg.norm(np.array([-10., -10.]) - obs) < 0.1:
+            # unseen
+            if np.linalg.norm(abstract_particle - curr_loc) < 1.0:
+                return 0.0 # unseen and close
+            else:
+                return 1.0 # unseen and far
+        else:
+            # seen
+            v = 0.001  # variance
+            # Using numpy's multivariate_normal.pdf function to compute likelihood
+            cov_matrix = np.eye(2) * v  # 2x2 covariance matrix with v on diagonal
+            likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
+            return likelihood
+
+class MockPlan():
+    pass
+
+class MockParam():
+    pass
+
+# if __name__ == "__main__":
+    # # Sample 5000 samples from 2D uniform distribution on [-5, 5]
+    # samples = np.random.uniform(-5, 5, size=(10000, 2))
+    # env = SampleBeliefEnv(OrderedDict([('rob', samples)]))
+    # plan = MockPlan()
+    # param = MockParam()
+    # param.pose = np.array([[0., 0.]])
+    # plan.params = {'rob_pos': param}
+    # obs = np.array([-10., -10.])
+    # new_belief = env.filter_belief_dict_from_obs(plan, 0, obs)
+    # import matplotlib.pyplot as plt
+    
+    # # Create a scatter plot of the particles in new_belief['rob']
+    # plt.figure(figsize=(8, 6))
+    # plt.scatter(new_belief['rob'][:, 0], new_belief['rob'][:, 1], alpha=0.5)
+    # plt.title('Particle Distribution after Filtering')
+    # plt.xlabel('X Position')
+    # plt.ylabel('Y Position')
+    # plt.grid(True)
+    # plt.axis('equal')
+    # plt.savefig("particles.pdf")
     

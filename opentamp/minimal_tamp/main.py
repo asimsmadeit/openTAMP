@@ -1,214 +1,905 @@
-from opentamp.minimal_tamp.tmp_domain_method import refine_op, env_step
-from opentamp.core.parsing.parse_domain_config import ParseDomainConfig
-from opentamp.core.parsing.parse_problem_config import ParseProblemConfig
-from opentamp.pma.hl_solver import FDSolver
-from opentamp.pma.custom_solvers.toy_solver import ToySolver
-from opentamp.pma.hl_solver import HLState
-from opentamp.core.internal_repr.problem import Problem
-from opentamp.core.internal_repr.state import State
-from opentamp.minimal_tamp.env import PlanningEnv
-from opentamp.core.internal_repr.plan import Plan
-import json
-import heapq
-import argparse
+import torch
+import torch.multiprocessing as mp
+from torch.utils.data import Dataset, DataLoader
+import numpy as np
+import threading
+import queue
+import os
+import time
+import random
+import matplotlib.pyplot as plt
+from collections import OrderedDict
+import torch.nn as nn
+from opentamp.minimal_tamp.rollout import produce_plan
+import wandb
 
-class Node:
-    def __init__(self, plan, abstract_state, env, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
-        self.plan = plan
-        self.gen = refine_plan(plan, env, start_act)
-        self.abstract_state = abstract_state
-        self.env = env
-        self.alpha = alpha
-        self.beta = beta
-        self.epsilon = epsilon
-        self.heuristic_update() # beta distribution on successes / failures as heuristic
-        self.start_act = start_act
+def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False):
+    custom_rollout_logic = config['custom_rollout_logic_cls']()
+    env = config['sim_cls']()
+    observation, _ = env.reset()
     
-    def heuristic_update(self):
-        self.heuristic = self.beta - self.alpha * self.epsilon
-
-    def next_outcome(self):
-        return next(self.gen, None)
+    # Initialize variables for rollout
+    frames = [env.render()]
+    states = [env.get_state()]
+    observations = []
+    actions = []
+    num_acts = 10
+    act_hor = 20
+    init_states = []
     
-    def record_failure(self, fail_step, fail_info):
-        # Record failure info, update alpha to the current progress in plan, and increase failures by 1
-        self.beta += 1
-        self.heuristic_update()
-
-    def update_state_with_failure(self, fail_info):
-        fail_info.sort(key=lambda x: x['active_timesteps'][0])
-
-        # do this to remove duplicates / process negation
-        fail_info_parse = []
-        hl_state = HLState(fail_info_parse)
-        for pred in fail_info:
-            hl_state.add_pred_from_dict(pred)
-
-        return hl_state.get_preds()
+    # Load the trained model
+    loaded_models = {}
+    for pol_name in acts + ['hl', 'hl_param']:
+        loaded_models[pol_name] = config['model_dict'][pol_name]
+        loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt")))
+        loaded_models[pol_name].eval()  # Set to evaluation mode
     
-    def __lt__(self, other):
-        return self.heuristic <= other.heuristic # handle ties arbitrarily (equal priority nodes can be popped in any order)
-
-
-class FDPlanner:
-    def plan(self, ot_objs, prefix=None):
-        plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label='temp_plan')
+    # Rollout using the learned model
+    for _ in range(num_acts):
+        # Convert observation to tensor for model input
+        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0)
+        init_states.append(observation.copy())
         
-        if plan_str == Plan.IMPOSSIBLE:
-            return None
+        # Get action from model # TODO make hierarchical
+        with torch.no_grad():
+            # Stack all initial states into a single tensor for hierarchical decision making
+            if len(init_states) > 1 and recur_hl:
+                stacked_states = np.vstack(init_states[-5:])
+                hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0)
+            else:
+                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0)
 
-        plan = ot_objs.hl_solver.get_plan(plan_str, ot_objs.domain, ot_objs.problem)
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().numpy()
+            hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().numpy()
+        
+        if hl_action == len(acts):
+            print("Predicted Termination Action")
+            break
 
-        return plan
+        for _ in range(act_hor):
+            ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param)
+            ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0)
+            
+            with torch.no_grad():
+                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().numpy()
+        
+            # Take step in environment
+            next_observation, reward, done, truncated, info = env.step(action)
+            
+            # Render and save frame
+            frame = env.render()
+            frames.append(frame)
+            observations.append(ll_obs)
+            # Store state and action
+            states.append(env.get_state())
+            actions.append(action)
+            
+            # Update observation
+            observation = next_observation
+            
+            if done:
+                print("HL Action Finished")
+                break
+
+    stats_dict = env.compute_stats_dict()
+    print(stats_dict)
+
+    if animate_path:
+        save_gif(frames, animate_path, idx)
+
+    is_success = env.is_success()
+
+    # Return the results
+    stats_dict = {
+        'num_steps': len(frames),
+        'success': is_success,
+        # Add any other relevant statistics
+    }
     
-class OTObjs:
-    def __init__(self, dom_str, prob_str, domain, problem, hl_solver):
-        self.dom_str = dom_str
-        self.prob_str = prob_str
-        self.domain = domain
-        self.problem = problem
-        self.hl_solver = hl_solver
-
-def same_abstract_state(state1, state2):
-    for pred in state1:
-        if pred.get_rep() not in [p.get_rep() for p in state2]:
-            return False
-    for pred in state2:
-        if pred.get_rep() not in [p.get_rep() for p in state1]:
-            return False
-    return True
-
-def refine_plan(plan, env, start_act=0):
-    # note the yield calls, for termination
-    while True:
-        yield from refine_plan_helper(plan, env, start_act)
-
-def refine_plan_helper(plan, env, start_act=0):
-    """
-    Recursively refines an abstract plan.
-    
-    Yields tuples of:
-      (refined_text, fail_step, failure_info)
-      
-    - refined_text: The accumulated low-level refinement (e.g., partial text).
-    - fail_step: The index in the plan where refinement failed. A value equal to len(plan)
-                 indicates that all operators were successfully refined.
-    - failure_info: A failure message or a PDDL fluent (e.g., "Unsatisfied(Introduction, missing thesis)")
-                    produced by the low-level refinement.
-                    
-    Domain-specific functions gen_candidate_params and refine_op are used.
-    """
-    if start_act >= len(plan.actions):
-        yield plan, 0, "successful refinement found", env 
-        return
-
-    # Generate candidate parameters using domain-specific code.
-    cur_refinement, cur_failure_info = refine_op(plan, start_act)
-    if cur_refinement:
-        # Recursively refine the rest of the plan.
-        env = env_step(env, plan, start_act)
-        for plan, fail_step, failure_info, env in refine_plan_helper(plan, env, start_act + 1):
-            yield plan, fail_step + 1, failure_info, env
+    if return_frames:
+        return observations, actions, states, is_success, stats_dict, frames
     else:
-        # Yield each failure outcome immediately.
-        yield plan, 0, cur_failure_info, env
+        return observations, actions, states, is_success, stats_dict
+
+def save_gif(frames, animate_path, idx):
+    # Save the rollout as a GIF
+    print("Saving rollout animation...")
+    from matplotlib.animation import FuncAnimation
+    
+    fig, ax = plt.subplots(figsize=(8, 8))
+    
+    def update(frame_idx):
+        ax.clear()
+        ax.imshow(frames[frame_idx])
+        ax.set_title(f"Step {frame_idx}")
+        ax.axis('off')
+        return [ax]
+    
+    ani = FuncAnimation(fig, update, frames=len(frames), interval=50)
+    ani.save(os.path.join(animate_path, f'model_rollout_{idx}.gif'), writer='pillow', dpi=100)
+    print(f"Rollout saved as 'model_rollout_{idx}.gif'")
+
+class ThreadSafeDataset(Dataset):
+    def __init__(self, max_size=10000):
+        self.data_lock = threading.Lock()
+        self.states = []
+        self.actions = []
+        self.max_size = max_size
+        self.is_sequence = False
+        
+    def __len__(self):
+        with self.data_lock:
+            return len(self.states)
+    
+    def __getitem__(self, idx):
+        with self.data_lock:
+            if idx >= len(self.states):
+                return None, None
+            return self.states[idx], self.actions[idx]
+    
+    def add_samples(self, samples):
+        with self.data_lock:
+            for state, action in samples:
+                # Check if state is a sequence (has more than 1 dimension)
+                if isinstance(state, np.ndarray) and len(state.shape) > 1 and state.shape[0] > 1:
+                    self.is_sequence = True
+                
+                self.states.append(state)
+                self.actions.append(action)
+                
+                # If we exceed the maximum size, remove the oldest samples
+                if len(self.states) > self.max_size:
+                    self.states.pop(0)
+                    self.actions.pop(0)
+    
+    def get_all_data(self):
+        with self.data_lock:
+            # Return as-is without converting to numpy array to preserve sequence dimensions
+            return self.states, self.actions
+    
+    def get_dataloader(self, batch_size=64, shuffle=True):
+        with self.data_lock:
+            if not self.states:
+                return None
+            
+            # Custom collate function to handle variable-sized sequences
+            def collate_fn(batch):
+                states, actions = zip(*batch)
+                
+                # If states are sequences, pad them to the same length
+                if self.is_sequence:
+                    # Find max sequence length
+                    max_seq_len = max(s.shape[0] if hasattr(s, 'shape') and len(s.shape) > 1 else 1 for s in states)
+                    state_dim = states[0].shape[1] if hasattr(states[0], 'shape') and len(states[0].shape) > 1 else states[0].shape[0]
+                    
+                    # Pad sequences
+                    padded_states = []
+                    for s in states:
+                        if hasattr(s, 'shape') and len(s.shape) > 1:
+                            # Pad sequence to max_seq_len
+                            pad_size = max_seq_len - s.shape[0]
+                            if pad_size > 0:
+                                padding = np.zeros((pad_size, s.shape[1]))
+                                padded_s = np.vstack([s, padding])
+                            else:
+                                padded_s = s
+                        else:
+                            # Convert single state to sequence of length 1
+                            padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
+                        padded_states.append(padded_s)
+                    
+                    states_tensor = torch.FloatTensor(padded_states)
+                else:
+                    states_tensor = torch.FloatTensor(states)
+                
+                actions_tensor = torch.FloatTensor(actions)
+                return states_tensor, actions_tensor
+            
+            dataset = torch.utils.data.TensorDataset(
+                torch.arange(len(self.states)),  # Just indices
+                torch.arange(len(self.actions))
+            )
+            
+            return DataLoader(
+                dataset,
+                batch_size=batch_size,
+                shuffle=shuffle,
+                collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch])
+            )
+        
+    def get_random_subset(self, batch_size=64):
+        with self.data_lock:
+            if not self.states:
+                return None, None
+                
+            if len(self.states) <= batch_size:
+                indices = range(len(self.states))
+            else:
+                indices = np.random.choice(len(self.states), batch_size, replace=False)
+            
+            selected_states = [self.states[i] for i in indices]
+            selected_actions = [self.actions[i] for i in indices]
+            
+            # If states are sequences, handle them appropriately
+            if self.is_sequence:
+                # Find max sequence length
+                max_seq_len = max(s.shape[0] if hasattr(s, 'shape') and len(s.shape) > 1 else 1 for s in selected_states)
+                
+                # Pad sequences
+                padded_states = []
+                for s in selected_states:
+                    if hasattr(s, 'shape') and len(s.shape) > 1:
+                        # Pad sequence to max_seq_len
+                        pad_size = max_seq_len - s.shape[0]
+                        if pad_size > 0:
+                            padding = np.zeros((pad_size, s.shape[1]))
+                            padded_s = np.vstack([s, padding])
+                        else:
+                            padded_s = s
+                    else:
+                        # Convert single state to sequence of length 1
+                        padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
+                    padded_states.append(padded_s)
+                
+                return torch.FloatTensor(padded_states), torch.FloatTensor(selected_actions)
+            else:
+                return torch.FloatTensor(selected_states), torch.FloatTensor(selected_actions)
+
+class ThreadSafeTrajectoryDataset:
+    def __init__(self, max_trajectories=100):
+        self.data_lock = threading.Lock()
+        self.trajectories = []  # List of state trajectories
+        self.max_trajectories = max_trajectories
+        
+    def __len__(self):
+        with self.data_lock:
+            return len(self.trajectories)
+    
+    def add_trajectory(self, trajectory):
+        with self.data_lock:
+            self.trajectories.append(trajectory)
+            
+            # If we exceed the maximum size, remove the oldest trajectory
+            if len(self.trajectories) > self.max_trajectories:
+                self.trajectories.pop(0)
+    
+    def get_trajectory(self, idx=None):
+        with self.data_lock:
+            if not self.trajectories:
+                return None
+            
+            if idx is None:
+                # Return the most recent trajectory by default
+                return self.trajectories[-1]
+            
+            if idx >= len(self.trajectories):
+                return None
+                
+            return self.trajectories[idx]
+    
+    def get_all_trajectories(self):
+        with self.data_lock:
+            return self.trajectories.copy()
+        
+
+class PlanServer():
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, idx=0):
+        self.config = config
+        self.acts = acts
+        self.shared_datasets = shared_datasets
+        self.trajectory_dataset = trajectory_dataset
+        self.running = True
+        self.idx = idx
+
+    def run(self):
+        while self.running:
+            # Check if there's a trajectory to use
+            trajectory = None
+            r = random.random()
+            if self.trajectory_dataset is not None and r < 0.75:
+                trajectory = self.trajectory_dataset.get_trajectory()
+            
+            env = self.config['sim_cls']()
+
+            if trajectory is not None:
+                print("loading from trajectory")
+                init_obs = env.reset_to_state(trajectory[0].copy())
+            else:
+                init_obs = env.reset()[0]
+
+            pln_ctx = self.config['pln_ctx_cls'](x0=env.get_state(), belief_dict=OrderedDict({'rob': np.random.uniform(low=[0.0, 0.0], high=[5.0, 5.0], size=(5000, 2))}), trajectory=trajectory)
+       
+            plan, pln_ctx, samples, frames = produce_plan(
+                self.config['domain_file'], 
+                self.config['acts_file'], 
+                self.config['problem_file'], 
+                self.acts, 
+                self.config['custom_plan_logic_cls'](), 
+                self.config['custom_rollout_logic_cls'](), 
+                env,
+                pln_ctx,
+                init_obs,
+                label='plan_server_'+str(self.idx),
+                recur_hl=False
+            )
+            # populate each training job
+            for pol_name, pol_samples in samples.items():
+                if pol_samples:
+                    self.shared_datasets[pol_name].add_samples(pol_samples)
+
+    def stop(self):
+        self.running = False
 
 
-def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):
-    new_state = State("tmp", plan.params.copy(), abs_state, a_num, [])
-    goal_preds = prev_prob.goal_preds.copy()
-    new_problem = Problem(new_state, goal_preds, prev_prob.env, False, start_action=a_num)
+class RolloutServer():
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, idx=0):
+        self.config = config
+        self.model_save_path = model_save_path
+        self.acts = acts
+        self.rollout_interval = rollout_interval  # Time between rollouts in seconds
+        self.running = True
+        self.rollout_count = 0
+        self.trajectory_dataset = trajectory_dataset
+        self.stats_dicts = []
+        self.server_idx = idx  # Store the server index for naming GIFs
+        
+        # Create stats directory if it doesn't exist
+        self.stats_dir = os.path.join(os.path.dirname(self.model_save_path), "stats")
+        os.makedirs(self.stats_dir, exist_ok=True)
+        
+        # Create GIFs directory if it doesn't exist
+        self.gifs_dir = os.path.join(os.path.dirname(self.model_save_path), "GIFs")
+        os.makedirs(self.gifs_dir, exist_ok=True)
 
-    return new_problem
+    def run(self):
+        while self.running:
+            try:
+                # Run a rollout with the current model
+                print(f"Server {self.server_idx} running rollout #{self.rollout_count}")
+                
+                # Determine if we should save a GIF for this rollout
+                save_gif = (self.rollout_count % 10 == 0)
+                animate_path = self.gifs_dir if save_gif else None
+                
+                # Run the rollout
+                observations, actions, states, is_success, stats_dict, frames = rollout_policy(
+                    self.config, 
+                    self.model_save_path, 
+                    self.acts, 
+                    self.rollout_count,
+                    animate_path=animate_path,
+                    recur_hl=False,
+                    return_frames=True
+                )
+                
+                # Store the trajectory if we have a dataset
+                if (self.trajectory_dataset is not None and states is not None) and not is_success:
+                    self.trajectory_dataset.add_trajectory(states)
+                
+                # Add metadata to stats
+                stats_dict['rollout_id'] = self.rollout_count
+                stats_dict['server_id'] = self.server_idx
+                stats_dict['timestamp'] = time.time()
+                stats_dict['is_success'] = is_success
+                
+                self.stats_dicts.append(stats_dict)
+                
+                # Save GIF if needed
+                if save_gif and frames:
+                    gif_path = os.path.join(self.gifs_dir, f"server{self.server_idx}_rollout{self.rollout_count}.gif")
+                    save_gif_frames(frames, gif_path)
+                    print(f"Saved GIF for rollout #{self.rollout_count} to {gif_path}")
+                
+                # Dump stats every 10 rollouts
+                if self.rollout_count % 10 == 0:
+                    self.dump_stats()
+                
+                self.rollout_count += 1
 
-def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
-    # check action prefix + abstract state in current point
-    if node.start_act != fail_step:
-        return False
-    for i in range(fail_step):
-        if node.plan.actions[i].name != revised_plan.actions[i].name:
-            return False
-    return same_abstract_state(node.abstract_state, new_abstract_state)
+                # Wait for the specified interval before the next rollout
+                time.sleep(self.rollout_interval)
+            except Exception as e:
+                print(f"Error during rollout: {e}")
+                import traceback
+                traceback.print_exc()
+                time.sleep(1)  # Brief pause before retrying
 
-def run_planner(ot_objs, env, start_act=0):
-    # TODO: replace string with list of predicate dicts, use HLState to parse abstract state
-    planner = FDPlanner()
-    plan = planner.plan(ot_objs)
-    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], env, epsilon=0.01, start_act=start_act)
-    if plan is None:
-        print('Plan unsolvable from initial state!')
-        return None
-    queue = []  # Priority queue
-    heapq.heappush(queue, (root_node.heuristic, root_node))
-    while queue:
-        node = heapq.heappop(queue)[1]
-        outcome = node.next_outcome()
-        if outcome is None:
-            continue
-        plan, num_solved_acts, failure_info, new_env = outcome
-        fail_step = num_solved_acts + node.start_act
-        if fail_step == len(plan.actions):
-            print('Plan solved!')
-            breakpoint()
-            return plan
+    def stop(self):
+        self.running = False
+        self.dump_stats()  # Final dump of stats
+
+    def dump_stats(self):
+        if self.stats_dicts:
+            import json
+            
+            # Save the stats dictionaries to a JSON file
+            stats_path = os.path.join(self.stats_dir, f"rollout_stats_server{self.server_idx}.json")
+            
+            # Use a temporary file to avoid partial writes
+            temp_stats_path = os.path.join(self.stats_dir, f"rollout_stats_server{self.server_idx}_temp.json")
+            
+            try:
+                with open(temp_stats_path, 'w') as f:
+                    json.dump(self.stats_dicts, f, indent=4)
+                
+                # Then rename (atomic operation on most file systems)
+                os.replace(temp_stats_path, stats_path)
+                
+                print(f"Saved rollout statistics to {stats_path}")
+            except Exception as e:
+                print(f"Error saving rollout statistics: {e}")
+
+
+# Helper function to save GIF frames
+def save_gif_frames(frames, path, duration=100):
+    """
+    Save a list of frames as a GIF.
+    
+    Args:
+        frames: List of frames (numpy arrays or PIL Images)
+        path: Path to save the GIF
+        duration: Duration between frames in milliseconds
+    """
+    try:
+        from PIL import Image
+        import numpy as np
+        
+        # Convert numpy arrays to PIL Images if needed
+        pil_frames = []
+        for frame in frames:
+            if isinstance(frame, np.ndarray):
+                # Convert numpy array to PIL Image
+                if frame.dtype == np.float32 or frame.dtype == np.float64:
+                    # Normalize float arrays to 0-255
+                    frame = (frame * 255).astype(np.uint8)
+                pil_frame = Image.fromarray(frame)
+                pil_frames.append(pil_frame)
+            else:
+                # Assume it's already a PIL Image
+                pil_frames.append(frame)
+        
+        # Save as GIF
+        if pil_frames:
+            pil_frames[0].save(
+                path,
+                save_all=True,
+                append_images=pil_frames[1:],
+                duration=duration,
+                loop=0,
+                optimize=False
+            )
+            return True
         else:
-            node.record_failure(fail_step, failure_info)
-            heapq.heappush(queue, (node.heuristic, node))
-            new_abstract_state = node.update_state_with_failure(failure_info)
-            new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, fail_step)
-            new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
-            ot_objs.prob_str = new_prob_str
-            ot_objs.problem = new_prob
-            revised_plan = planner.plan(ot_objs, prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1])) # how to do partial plan? use plan prefix method...
-            if revised_plan is None:
-                print('Task plan unsolvable from downstream state!')
-            else: # replan from failure point TODO add plan check for whether prefix + current abstract state is used
-                plan_present = False
-                for _, q_node in queue:
-                    if plan_present_in_queue(q_node, revised_plan, new_abstract_state, fail_step):
-                        plan_present = True
-                        break
-                if not plan_present:
-                    child_node = Node(revised_plan, new_abstract_state, new_env, alpha=fail_step + 1, beta=node.beta, start_act=fail_step)
-                    heapq.heappush(queue, (child_node.heuristic, child_node))
+            print("No frames to save")
+            return False
+    except Exception as e:
+        print(f"Error saving GIF: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+class TrainServer():
+    def __init__(self, model, shared_dataset, num_epochs, policy_name, model_save_path, project_name=""):
+        self.model = model
+        self.shared_dataset = shared_dataset
+        self.num_epochs = num_epochs
+        self.policy_name = policy_name
+        self.model_save_path = model_save_path
+        self.losses = []
+        self.running = True
+        self.project_name = project_name
+        self.use_wandb = False
+        
+        # Create directory for saving losses if it doesn't exist
+        os.makedirs(self.model_save_path, exist_ok=True)
+        
+        # Create directory for saving sample datapoints
+        self.samples_dir = os.path.join(self.model_save_path, "samples")
+        os.makedirs(self.samples_dir, exist_ok=True)
+
+    def run(self):
+        # Initial training with existing data
+        iter_num = 0
+        write_num = 0
+        while self.running:
+            try:
+                # Get new samples with timeout to allow checking if we should stop
+                # Try to get new samples from queue first
+                # If queue is empty, get random subset from shared dataset
+                states, actions = None, None
+                if len(self.shared_dataset) > 100:  # Only if we have enough samples
+                    states, actions = self.shared_dataset.get_random_subset(batch_size=64)
+            
+                if states is not None and actions is not None:
+                    # Train incrementally on new batch
+                    # Train the model on this batch
+                    optimizer = torch.optim.Adam(self.model.parameters(), lr=0.0001, weight_decay=0.0001)
+                    
+                    # Use different loss functions based on policy type
+                    if self.policy_name == "hl":
+                        # For high-level policy, treat as classification
+                        criterion = torch.nn.CrossEntropyLoss()
+                        # Convert actions to class indices (assuming actions are one-hot or class indices)
+                        actions_classes = torch.argmax(actions, dim=1) if actions.dim() > 1 else actions.long()
+                        predicted_actions = self.model.forward(states)
+                        loss = criterion(predicted_actions, actions_classes)
+                    elif self.policy_name == "hl_param":
+                        loss = self.model.loss_function(states, actions)
+                    else:
+                        # For low-level policies, use regression
+                        criterion = torch.nn.MSELoss()
+                        predicted_actions = self.model(states)
+                        loss = criterion(predicted_actions, actions)
+                    
+                    # Backward pass and optimize
+                    optimizer.zero_grad()
+                    loss.backward()
+                    optimizer.step()
+                    
+                    self.losses.append(loss.item())
+                    
+                    # Log metrics to wandb
+                    if self.use_wandb:
+                        try:
+                            wandb.log({
+                                "loss": loss.item(),
+                                "dataset_size": len(self.shared_dataset),
+                                "iteration": iter_num
+                            })
+                        except Exception as e:
+                            print(f"Error logging to wandb: {e}")
+
+                    # Save losses periodically (every 10 iterations)
+                    if iter_num % 10 == 0:
+                        try:
+                            # Save losses to file
+                            losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
+                            
+                            # Use a temporary file to avoid partial writes
+                            temp_losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses_temp.pkl")
+                            
+                            import pickle
+                            with open(temp_losses_path, 'wb') as f:
+                                pickle.dump(self.losses, f)
+                            
+                            # Then rename (atomic operation on most file systems)
+                            os.replace(temp_losses_path, losses_path)
+                            
+                            if iter_num % 100 == 0:  # Print less frequently
+                                print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}")
+                                
+                        except Exception as e:
+                            print(f"Error saving training losses: {e}")
+                    
+
+            except queue.Empty:
+                # No new samples, continue waiting
+                pass
+            except Exception as e:
+                print(f"Error during training: {e}")
+                continue
+            
+            # Save model weights and sample datapoints periodically in a thread-safe way
+            if iter_num % 100 == 0:
+                try:
+                    # Save model weights
+                    # Use a temporary file to avoid partial writes
+                    temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
+                    final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
+                    
+                    # Save to temporary file first
+                    torch.save(self.model.state_dict(), temp_path)
+                    
+                    # Then rename (atomic operation on most file systems)
+                    os.replace(temp_path, final_path)
+                    
+                    print(f"Model weights saved successfully to {final_path}")
+                    
+                    # Save sample datapoints
+                    if len(self.shared_dataset) > 0:
+                        # Get 20 random samples from the dataset
+                        sample_states, sample_actions = self.shared_dataset.get_random_subset(batch_size=min(20, len(self.shared_dataset)))
+                        
+                        # Create a dictionary with the samples
+                        samples_data = {
+                            'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
+                            'actions': sample_actions.cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
+                            'timestamp': time.time(),
+                            'iteration': iter_num
+                        }
+                        
+                        # Save to a pickle file
+                        samples_path = os.path.join(self.samples_dir, f"{self.policy_name}_samples_{write_num}.pkl")
+                        write_num += 1
+                        
+                        import pickle
+                        with open(samples_path, 'wb') as f:
+                            pickle.dump(samples_data, f)
+                        
+                        print(f"Sample datapoints saved to {samples_path}")
+                    
+                    # Log model to wandb
+                    if self.use_wandb:
+                        try:
+                            wandb.save(final_path)
+                            if len(self.losses) > 0:
+                                wandb.log({
+                                    "avg_loss_last_100": sum(self.losses[-100:]) / min(100, len(self.losses)),
+                                    "checkpoint": iter_num
+                                })
+                        except Exception as e:
+                            print(f"Error saving model to wandb: {e}")
+
+                except Exception as e:
+                    print(f"Error saving model weights or samples: {e}")
+                
+                except queue.Empty:
+                    # No new samples, continue waiting
+                    pass
+
+                time.sleep(1)
+
+            iter_num = (iter_num + 1) % 100
     
-    print('No plan found')
+    def stop(self):
+        self.running = False
+        
+        # Save final model weights
+        try:
+            final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
+            torch.save(self.model.state_dict(), final_path)
+            print(f"Final model weights saved successfully to {final_path}")
+        except Exception as e:
+            print(f"Error saving final model weights: {e}")
+        
+        # Save training losses
+        try:
+            losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
+            
+            import pickle
+            with open(losses_path, 'wb') as f:
+                pickle.dump(self.losses, f)
+            
+            print(f"Training losses saved successfully to {losses_path}")
+            
+            # Save final sample datapoints
+            if len(self.shared_dataset) > 0:
+                # Get 20 random samples from the dataset
+                sample_states, sample_actions = self.shared_dataset.get_random_subset(batch_size=min(20, len(self.shared_dataset)))
+                
+                # Create a dictionary with the samples
+                samples_data = {
+                    'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
+                    'actions': sample_actions.cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
+                    'timestamp': time.time(),
+                    'iteration': 'final'
+                }
+                
+                # Save to a pickle file
+                samples_path = os.path.join(self.samples_dir, f"{self.policy_name}_samples_final.pkl")
+                
+                with open(samples_path, 'wb') as f:
+                    pickle.dump(samples_data, f)
+                
+                print(f"Final sample datapoints saved to {samples_path}")
+            
+            # Final wandb logging
+            if self.use_wandb:
+                try:
+                    wandb.log({
+                        "final_avg_loss": sum(self.losses[-100:]) / min(100, len(self.losses)),
+                        "total_iterations": len(self.losses)
+                    })
+                    wandb.save(losses_path)
+                    wandb.finish()
+                except Exception as e:
+                    print(f"Error in final wandb logging: {e}")
+        
+        except Exception as e:
+            print(f"Error saving training losses or samples: {e}")
 
-# TODO eventually make this the only way to specify a problem file
-def mod_problem_with_env(problem_file, env_plan_attrs):
-    for obj in problem_file['init_objs']:
-        if obj['name'] in env_plan_attrs:
-            for key, value in env_plan_attrs[obj['name']].items():
-                obj[key] = value
+def run_tamp(config_path=None, plan_only=False):
+    import importlib
+    config_module = importlib.import_module(config_path)
+    config = config_module.get_config()
+    num_samples = 10000
+    num_epochs = 200
+    num_rollouts = 20
+    num_plan_servers = 8
+    num_rollout_servers = 8
+    time_before_train = 2 * 60  # 5 minutes in seconds
+    time_before_rollout = 4 * 60  # 10 minutes in seconds
+    total_run_time = 10 * 60  # 30 minutes in seconds
 
-def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
-    with open(meta_file_path, 'r') as f:
-        meta_file = json.load(f)
+    # Read the domain file and extract action keys
+    import json
     
-    with open(acts_file_path, 'r') as f:
-        acts_file = json.load(f)
+    try:
+        with open(config['acts_file'], 'r') as f:
+            acts_data = json.load(f)
+            acts = list(acts_data.keys())
+        print(f"Successfully loaded {len(acts)} actions from domain file")
+    except Exception as e:
+        print(f"Error loading domain file: {e}")
+        acts = []
 
-    with open(problem_file_path, 'r') as f:
-        problem_file = json.load(f)
+    # Create a unique trial directory path
+    trial_name = config.get('trial_name', 'experiment')
+    base_path = os.path.join('experiment_logs', trial_name)
     
-    mod_problem_with_env(problem_file, env.plan_attrs)
+    # Check if directory exists and increment number if needed
+    trial_num = 0
+    trial_path = f"{base_path}_{trial_num}"
+    
+    while os.path.exists(trial_path):
+        trial_num += 1
+        trial_path = f"{base_path}_{trial_num}"
+    
+    # Create main trial directory and subdirectories
+    os.makedirs(trial_path, exist_ok=True)
+    os.makedirs(os.path.join(trial_path, 'weights'), exist_ok=True)
+    os.makedirs(os.path.join(trial_path, 'GIFs'), exist_ok=True)
+    
+    print(f"Created trial directory at: {trial_path}")  
 
-    domain = ParseDomainConfig.parse(meta_file, acts_file)
-    problem = ParseProblemConfig.parse(problem_file, domain)
+    if plan_only:
+        belief_dict = OrderedDict()
+        belief_dict["rob"] = np.random.uniform(low=[0.0, 0.0], high=[5.0, 5.0], size=(5000, 2))
+        env = config['sim_cls']()
+        init_obs = env.reset()[0]
+        pln_ctx = config['pln_ctx_cls'](x0=env.get_state(), belief_dict=belief_dict, trajectory=None)
+        plan, plan_ctx, samples, frames = produce_plan(
+            config['domain_file'], 
+            config['acts_file'], 
+            config['problem_file'], 
+            acts, 
+            config['custom_plan_logic_cls'](), 
+            config['custom_rollout_logic_cls'](), 
+            env,
+            pln_ctx,
+            init_obs,
+            recur_hl=True
+        )
 
-    hl_solver = FDSolver(meta_file, acts_file)
+        if frames:
+            save_gif(frames, trial_path + "/GIFs", 0)
+            
+        breakpoint()
+        return 
 
-    dom_str = hl_solver._translate_domain(meta_file, acts_file)
-    prob_str = hl_solver.translate_problem(problem)
+    # Create thread-safe shared dataset and sample queue
+    shared_datasets = {}
+    shared_datasets['hl'] = ThreadSafeDataset()
+    shared_datasets['hl_param'] = ThreadSafeDataset()
+    for act in acts:
+        shared_datasets[act] = ThreadSafeDataset()
+    
+    # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
+    trajectory_dataset = ThreadSafeTrajectoryDataset()
+    
+    sample_queues = {}
+    for policy in shared_datasets:
+        sample_queues[policy] = queue.Queue()
+    
+    # Create data collection server
+    plan_servers = []
+    for i in range(num_plan_servers):
+        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, idx=i))
+    
+    # Create model training server
+    model_training_servers = []
+    for i, policy in enumerate(shared_datasets):
+        print("Initializing model training server for policy: ", policy)
+        model_training_server = TrainServer(config['model_dict'][policy], shared_datasets[policy], num_epochs, policy, model_save_path=trial_path + "/weights", project_name=trial_name)
+        model_training_servers.append(model_training_server)
 
-    ot_objs = OTObjs(dom_str, prob_str, domain, problem, hl_solver)
+    rollout_servers = []
+    for i in range(num_rollout_servers):
+        rollout_servers.append(RolloutServer(
+            config, 
+            model_save_path=trial_path + "/weights", 
+            acts=acts, 
+            rollout_interval=5, 
+            trajectory_dataset=trajectory_dataset,
+            idx=i
+        ))
+    
+    # Start plan servers in separate threads immediately
+    data_threads = []
+    for plan_server in plan_servers:
+        data_thread = threading.Thread(target=plan_server.run)
+        data_threads.append(data_thread)
+        data_thread.start()
+    
+    # Create but don't start training threads yet
+    training_threads = []
+    for model_training_server in model_training_servers:
+        training_thread = threading.Thread(target=model_training_server.run)
+        training_threads.append(training_thread)
+    
+    # Create but don't start rollout threads yet
+    rollout_threads = []
+    for rollout_server in rollout_servers:
+        rollout_thread = threading.Thread(target=rollout_server.run)
+        rollout_threads.append(rollout_thread)
+    
+    # Run for the specified time
+    import time
+    start_time = time.time()
+    
+    try:
+        # First phase: Only planning (no training or rollouts)
+        print(f"Starting planning phase for {time_before_train/60} minutes...")
+        
+        while time.time() - start_time < min(time_before_train, total_run_time):
+            remaining = min(time_before_train, total_run_time) - (time.time() - start_time)
+            if remaining > 0:
+                print(f"Planning phase: {remaining/60:.1f} minutes remaining before training starts")
+                time.sleep(min(60, remaining))  # Update every minute or at the end
+        
+        # Second phase: Start training if we haven't exceeded total run time
+        if time.time() - start_time < total_run_time:
+            print("Starting training phase...")
+            # Start training threads
+            for training_thread in training_threads:
+                training_thread.start()
+            
+            # Wait until it's time for rollouts
+            while time.time() - start_time < min(time_before_rollout, total_run_time):
+                remaining = min(time_before_rollout, total_run_time) - (time.time() - start_time)
+                if remaining > 0:
+                    print(f"Training phase: {remaining/60:.1f} minutes remaining before rollouts start")
+                    time.sleep(min(60, remaining))  # Update every minute or at the end
+        
+        # Third phase: Start rollouts if we haven't exceeded total run time
+        if time.time() - start_time < total_run_time:
+            print("Starting rollout phase...")
+            # Start rollout threads
+            for rollout_thread in rollout_threads:
+                rollout_thread.start()
+            
+            # Continue until total run time is reached
+            while time.time() - start_time < total_run_time:
+                remaining = total_run_time - (time.time() - start_time)
+                if remaining > 0:
+                    print(f"Rollout phase: {remaining/60:.1f} minutes remaining")
+                    time.sleep(min(60, remaining))  # Update every minute or at the end
+    
+    except KeyboardInterrupt:
+        print("\nExecution interrupted by user")
+    finally:
+        print("\nTime limit reached. Stopping servers...")
+        for plan_server in plan_servers:
+            plan_server.stop()
+        for model_training_server in model_training_servers:
+            model_training_server.stop()
+        for rollout_server in rollout_servers:
+            rollout_server.stop()
+    
+    # Wait for threads to finish
+    for data_thread in data_threads:
+        data_thread.join()
+    
+    # Only join training threads if they were started
+    for training_thread in training_threads:
+        if training_thread.is_alive():
+            training_thread.join()
+    
+    # Only join rollout threads if they were started
+    for rollout_thread in rollout_threads:
+        if rollout_thread.is_alive():
+            rollout_thread.join()
 
-    return ot_objs
+    # Run final rollouts with the trained model
+    for i in range(num_rollouts):
+        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=False)
 
-# TODO: pass in inital environment
-def run_planner_from_files(meta_file_path, acts_file_path, problem_file_path):
-    # TODO: add initialization logic using the abstract env file! 
-    env = PlanningEnv()
-    ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
-    plan = run_planner(ot_objs, env)
-    return plan
+
+if __name__ == "__main__":
+    import argparse
+    
+    parser = argparse.ArgumentParser(description='Run TAMP with optional configuration file')
+    parser.add_argument('--config', type=str, help='Path to configuration file', default='opentamp.minimal_tamp.configs.grid_env_config')
+    parser.add_argument('--plan_only', type=bool, help='Only plan, no rollouts', default=False)
+    args = parser.parse_args()
+    run_tamp(config_path=args.config, plan_only=args.plan_only)

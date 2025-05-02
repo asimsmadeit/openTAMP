@@ -1,0 +1,33 @@
+{
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector2d"],
+        "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
+    "types": ["Robot", "Target", "Vantage", "Start"],
+    "type_attrs": {
+        "Robot": {
+            "pose": "Vector2d", 
+            "response": "PromptResponse"
+        },
+        "Target": {
+            "value": "Vector2d"
+        },
+        "Vantage": {
+            "value": "Vector2d"
+        },
+        "Start": {
+            "value": "Vector2d"
+        }
+    },
+    "predicates": {
+        "IsMP": ["Robot"],
+        "RobotAtTarget": ["Robot", "Target"],
+        "IsStationary": ["Robot"],
+        "ParagraphExplainsThesis": ["Robot"],
+        "RobotAtVantage": ["Robot", "Vantage"],
+        "CertainTargPosition": ["Robot"],
+        "RobotNearTarget": ["Robot", "Target"]
+    }
+}
+

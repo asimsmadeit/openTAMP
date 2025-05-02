@@ -2,7 +2,6 @@ from opentamp.core.internal_repr.predicate import Predicate
 from opentamp.core.internal_repr.plan import Plan
 from opentamp.core.util_classes.common_predicates import ExprPredicate
 from opentamp.core.util_classes.namo_predicates import NEAR_TOL
-from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 from opentamp.core.util_classes.torch_funcs import GaussianBump, ThetaDir
 from opentamp.errors_exceptions import PredicateException
 
@@ -39,7 +38,8 @@ class GripperOpen(ExprPredicate):
             params,
             expected_param_types,
             debug=debug,
-            priority=-1
+            priority=-2,
+            tol=1e-4
         )
 
 class GripperClosed(ExprPredicate):
@@ -60,7 +60,8 @@ class GripperClosed(ExprPredicate):
             params,
             expected_param_types,
             debug=debug,
-            priority=-1
+            priority=-2,
+            tol=1e-4
         )
 
 class AvoidCollision(ExprPredicate):
@@ -173,6 +174,53 @@ class RobotInRoom(ExprPredicate):
         # val = np.zeros((1, 1))
         e = LEqExpr(dummy_expr, val)
         super(RobotInRoom, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+
+class ObjectInRoom(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.obj, self.room) = params
+        attr_inds = OrderedDict(
+            [(self.obj, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.room, [("low_bound", np.array([0, 1], dtype=np.int_)),
+            ("high_bound", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        # unused constraints, pass some BS in
+        A = np.array([
+            [-1.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0, -1.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0, 0.0, -1.0]
+        ])
+        b = np.zeros((4,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((4, 1)) # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = LEqExpr(dummy_expr, val)
+        super(ObjectInRoom, self).__init__(
             name,
             e,
             attr_inds,
@@ -550,7 +598,7 @@ class RobotAtLocation(ExprPredicate):
         A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.], [-1., 0., 1., 0.], [0., -1., 0., 1.]])
         b = np.zeros((4,1))
         dummy_expr = AffExpr(A, b)
-        val = np.ones((4, 1)) * 0.1 # output of fcn should be zero
+        val = np.ones((4, 1)) * 0.01 # output of fcn should be zero
         # val = np.zeros((1, 1))
         e = LEqExpr(dummy_expr, val)
         super(RobotAtLocation, self).__init__(
@@ -563,6 +611,44 @@ class RobotAtLocation(ExprPredicate):
             priority=-1
         )
 
+class ObjectAtLocation(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        # NOTE: Below line is for debugging purposes only, should be commented out
+        # and line below should be commented in
+        # self._debug = True
+        # self._debug = debug
+
+        # if self._debug:
+        #     self._env.SetViewer("qtcoin")
+        # self._env = env
+        (self.obj, self.location) = params
+        attr_inds = OrderedDict(
+            [(self.obj, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        # self._param_to_body = {
+        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
+        #     self.targ: self.lazy_spawn_or_body(
+        #         self.targ, self.targ.name, self.targ.geom
+        #     ),
+        # }
+
+        # INCONTACT_COEFF = 1e1
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.], [-1., 0., 1., 0.], [0., -1., 0., 1.]])
+        b = np.zeros((4,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((4, 1)) * 0.01 # output of fcn should be zero
+        # val = np.zeros((1, 1))
+        e = LEqExpr(dummy_expr, val)
+        super(ObjectAtLocation, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
 
 class RobotAtTarget(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -643,6 +729,7 @@ class RobotAtVantage(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
 class RobotAtVantagePoint(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out
@@ -900,13 +987,28 @@ class IsStationary(ExprPredicate):
        self.r, = params
        ## constraints  |x_t - x_{t+1}| < dmove
        ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
-       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))])])
-       A = np.array([[1, 0, 0, -1, 0, 0],
-                     [0, 1, 0, 0, -1, 0],
-                     [0, 0, 1, 0, 0, -1]])
-       b = np.zeros((3, 1))
-       e = EqExpr(AffExpr(A, b), np.zeros((3, 1)))
-       super(IsStationary, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
+       attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_)), ("grip", np.array([0], dtype=np.int_))])])
+       A = np.array([[1, 0, 0, 0, -1, 0, 0, 0],
+                     [0, 1, 0, 0, 0, -1, 0, 0],
+                     [0, 0, 1, 0, 0, 0, -1, 0],
+                     [0, 0, 0, 1, 0, 0, 0, -1]])
+       b = np.zeros((4, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((4, 1)))
+       super(IsStationary, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-4)
+
+class ObjectIsStationary(ExprPredicate):    
+   def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False, dmove=dmove):
+       self.obj, = params
+       ## constraints  |x_t - x_{t+1}| < dmove
+       ## ==> x_t - x_{t+1} < dmove, -x_t + x_{t+a} < dmove
+       attr_inds = OrderedDict([(self.obj, [("pose", np.array([0, 1], dtype=np.int_))])])
+       A = np.array([[1, 0, -1, 0],
+                     [0, 1, 0, -1],
+                     [-1, 0, 1, 0],
+                     [0, -1, 0, 1]])
+       b = np.zeros((4, 1))
+       e = EqExpr(AffExpr(A, b), np.zeros((4,1)))
+       super(ObjectIsStationary, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
 
 class StationaryBase(ExprPredicate):
@@ -946,25 +1048,40 @@ class StationaryPoint(ExprPredicate):
 
 class GripperAtPreGraspLoc(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.r, self.targ, self.grasp_offset) = params
-        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))]), (self.grasp_offset, [("value", np.array([0, 1], dtype=np.int_))])])
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
         val = np.array([[0.64]])
         e = LEqExpr(col_expr, val)
-        super(GripperAtPreGraspLoc, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
+        super(GripperAtPreGraspLoc, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-4)
 
     def f(self, x):
-        return np.linalg.norm(x[3:5]-(x[:2]+x[5:])) ** 2
+        return np.linalg.norm(x[3:5]-(x[:2])) ** 2
 
     def grad_f(self, x):
-        grad = np.concatenate([-2*(x[3:5]-(x[:2]+x[5:])), np.array([[0]]), 2*(x[3:5]-(x[:2]+x[5:])), -2*(x[3:5]-(x[:2]+x[5:]))], axis=0)
+        grad = np.concatenate([-2*(x[3:5]-(x[:2])), np.array([[0]]), 2*(x[3:5]-(x[:2]))], axis=0)
         return grad.T
+    
+class RobotNearObject(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.obj) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.obj, [("pose", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[0.64]])
+        e = LEqExpr(col_expr, val)
+        super(RobotNearObject, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-4)
 
+    def f(self, x):
+        return np.linalg.norm(x[3:5]-(x[:2])) ** 2
+
+    def grad_f(self, x):
+        grad = np.concatenate([-2*(x[3:5]-(x[:2])), np.array([[0]]), 2*(x[3:5]-(x[:2]))], axis=0)
+        return grad.T
 
 class GripperAtPreGrasp(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.r, self.targ, self.grasp_offset) = params
-        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))]), (self.grasp_offset, [("value", np.array([0, 1], dtype=np.int_))])])
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("pose", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
         val = np.array([[0.05], [0.0], [0.05]])
         e = LEqExpr(col_expr, val)
@@ -973,26 +1090,84 @@ class GripperAtPreGrasp(ExprPredicate):
     def f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
-        rel_pos = rot_mat.reshape((2,-1)) @ (x[3:5]-(x[:2]+x[5:]))
+        rel_pos = rot_mat.reshape((2,-1)) @ (x[3:5]-(x[:2]))
         return np.concatenate([rel_pos[1:], -rel_pos], axis=0)
 
     def grad_f(self, x):
         theta = x[2]
         rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
         grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
-        grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:5]-(x[:2]+x[5:])), rot_mat.reshape((2,-1)), -rot_mat.reshape((2,-1))], axis=1)
+        grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:5]-(x[:2])), rot_mat.reshape((2,-1)), -rot_mat.reshape((2,-1))], axis=1)
         grad_slice = grad[1:].copy()
         return np.concatenate([grad_slice, -grad], axis=0)
+
+
+class FacingObject(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("pose", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[0.05], [0.0], [0.05]])
+        e = LEqExpr(col_expr, val)
+        super(FacingObject, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0, tol=1e-4)
+
+    def f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        rel_pos = rot_mat.reshape((2,-1)) @ (x[3:5]-(x[:2]))
+        return np.concatenate([rel_pos[1:], -rel_pos], axis=0)
+
+    def grad_f(self, x):
+        theta = x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
+        grad = np.concatenate([-rot_mat.reshape((2,-1)), grad_rot.reshape((2,-1)) @ (x[3:5]-(x[:2])), rot_mat.reshape((2,-1))], axis=1)
+        grad_slice = grad[1:].copy()
+        return np.concatenate([grad_slice, -grad], axis=0)
+
+
+class AtGraspPose(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.r, self.targ) = params
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("pose", np.array([0, 1], dtype=np.int_))])])
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = np.array([[0.00], [0.00], [0.00], [0.00]])
+        e = LEqExpr(col_expr, val)
+        super(AtGraspPose, self).__init__(name, e, attr_inds, params, expected_param_types, priority=0, tol=1e-4)
+
+    def f(self, x):
+        theta = -x[2]
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        rel_pos = rot_mat.reshape((2,-1)) @ (x[3:5]-(x[:2]))
+        # Check if rel_pos is within [0.4, -0.05] and [0.6, 0.05]
+        return np.vstack((np.array([[0.4], [-0.05]]) - rel_pos, 
+                        rel_pos - np.array([[0.6], [0.05]])))
+
+    def grad_f(self, x):
+        theta = -x[2]  # Note: we're using -theta in the rotation matrix
+        rot_mat = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+        # Correct gradient of rotation matrix with respect to theta
+        grad_rot = np.array([[-np.sin(theta), np.cos(theta)], [-np.cos(theta), -np.sin(theta)]])
+        
+        # Gradient for lower bound: rel_pos - [0.4, -0.05]
+        grad_lower = np.concatenate([-rot_mat.reshape((2,-1)), 
+                                    grad_rot.reshape((2,-1)) @ (x[3:5]-(x[:2])), 
+                                    rot_mat.reshape((2,-1))], axis=1)
+        
+        # Gradient for upper bound: [0.6, 0.05] - rel_pos
+        grad_upper = -grad_lower
+        
+        return np.vstack((grad_lower, grad_upper))
 
 
 class TargInGripper(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.r, self.targ) = params
-        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("value", np.array([0, 1], dtype=np.int_))])])
+        attr_inds = OrderedDict([(self.r, [("pose", np.array([0, 1], dtype=np.int_)), ("theta", np.array([0], dtype=np.int_))]), (self.targ, [("pose", np.array([0, 1], dtype=np.int_))])])
         col_expr = Expr(self.f, grad=self.grad_f)
         val = np.array([[0.02], [0.02], [0.02], [0.02]])
         e = LEqExpr(col_expr, val)
-        super(TargInGripper, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-2)
+        super(TargInGripper, self).__init__(name, e, attr_inds, params, expected_param_types, priority=-2, tol=1e-4)
 
     def f(self, x):
         theta = x[2]
@@ -1024,7 +1199,7 @@ class PointingAtTarget(ExprPredicate):
                     ("theta", np.array([0], dtype=np.int_))
                 ]),
                 (self.obs, [
-                    ("value", np.array([0, 1], dtype=np.int_)),
+                    ("pose", np.array([0, 1], dtype=np.int_)),
                 ])
             ]
         )
@@ -1084,13 +1259,13 @@ class PointingAtTargetDotProd(ExprPredicate):
                     ("theta", np.array([0], dtype=np.int_))
                 ]),
                 (self.obs, [
-                    ("value", np.array([0, 1], dtype=np.int_)),
+                    ("pose", np.array([0, 1], dtype=np.int_)),
                 ])
             ]
         )
         col_expr = Expr(self.f, grad=self.grad_f)
 
-        val = np.ones((2, 1)) * 0.1
+        val = np.ones((2, 1)) * 0.001
         e = LEqExpr(col_expr, val)
         super(PointingAtTargetDotProd, self).__init__(name, e, attr_inds, params, expected_param_types, tol=1e-3, priority=1)
 

@@ -1,0 +1,60 @@
+{
+    "navigate_to_vantage_and_observe": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?vantage", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            }
+        ]
+    },
+    "navigate_to_target": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?vantage", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    }
+}

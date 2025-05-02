@@ -65,14 +65,14 @@ class HLState(object):
             self.add_pred_from_dict(pred_dict)
 
     def add_pred_from_dict(self, pred_dict):
-        if pred_dict["hl_info"] is "eff":
-            negated = pred_dict["negated"]
-            pred = pred_dict["pred"]
-            rep = HLState.get_rep(pred)
-            if negated and self.in_state(pred):
-                del self._pred_dict[rep]
-            elif not negated and not self.in_state(pred):
-                self._pred_dict[rep] = pred
+        # if pred_dict["hl_info"] is "eff":
+        negated = pred_dict["negated"]
+        pred = pred_dict["pred"]
+        rep = HLState.get_rep(pred)
+        if negated and self.in_state(pred):
+            del self._pred_dict[rep]
+        elif not negated and not self.in_state(pred):
+            self._pred_dict[rep] = pred
 
     @staticmethod
     def get_rep(pred):

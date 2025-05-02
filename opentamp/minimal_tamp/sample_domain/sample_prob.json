@@ -3,8 +3,7 @@
         {
             "name": "rob",
             "type": "Robot",
-            "pose": [0.0, 0.0],
-            "response": [""]
+            "pose": [0.0, 0.0]
         },
         {
             "name": "targ",

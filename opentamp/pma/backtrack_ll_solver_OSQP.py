@@ -20,8 +20,8 @@ MAX_PRIORITY = 3
 BASE_MOVE_COEFF = 1.0
 TRAJOPT_COEFF = 1e2
 TRANSFER_COEFF = 1e-1
-FIXED_COEFF = 1e2
-INIT_TRAJ_COEFF = 0 # 1e-2
+FIXED_COEFF = 1e4
+INIT_TRAJ_COEFF = 1e0 # 1e-2
 RS_COEFF = 1e2  # 1e2
 COL_COEFF = 0
 SAMPLE_SIZE = 5
@@ -395,6 +395,12 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         init_traj=[],
         debug=False,
     ):
+        # add freezing for initial action
+        for param in plan.params.values():
+            if param.is_symbol():
+                continue
+            for attr in param._free_attrs:
+                param._free_attrs[attr][:, active_ts[0]] = 0.0
 
         success = False
         if callback is not None:

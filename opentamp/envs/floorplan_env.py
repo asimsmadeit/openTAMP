@@ -14,7 +14,6 @@ import pygame
 
 from matplotlib.patches import Wedge
 
-import opentamp.policy_hooks.utils.policy_solver_utils as utils
 from collections import OrderedDict
 
 MOV_INCR = 10
@@ -37,6 +36,7 @@ class FloorplanEnv(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
+        self.start_state = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-15.0,-15.0, -np.pi*5, -0.08/3 * 100]), high=np.array([15.0, 15.0, np.pi*5, 0.08/3 * 100]), shape=(4,), dtype='float32')
@@ -58,37 +58,37 @@ class FloorplanEnv(gym.Env):
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        obs_arr = [rot_mat @ (self.position - np.array([2.5,2.0])), rot_mat @ (self.position - np.array([2.5,3.0])), np.array([self.curr_state[3]])]
-        # obs_arr = []
-        angles = np.arange(0, (33/16)*np.pi, np.pi/8)
-        # for i in range(len(angles)-1):
-            # min_dist = 4.0
-            # for obs in self.obstacles:
+        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        # obs_arr = [rot_mat @ (self.position - np.array([2.5,2.0])), rot_mat @ (self.position - np.array([2.5,3.0])), np.array([self.curr_state[3]])]
+        # # obs_arr = []
+        # angles = np.arange(0, (33/16)*np.pi, np.pi/8)
+        # # for i in range(len(angles)-1):
+        #     # min_dist = 4.0
+        #     # for obs in self.obstacles:
 
-        corners = [np.array([0.0, 0.0]), np.array([0.0, 5.0]), np.array([5.0, 0.0]), np.array([5.0, 5.0])]
-        for corner in corners:
-            rel_pose = corner - self.position
-            obs_arr.append(rot_mat @ rel_pose)
+        # corners = [np.array([0.0, 0.0]), np.array([0.0, 5.0]), np.array([5.0, 0.0]), np.array([5.0, 5.0])]
+        # for corner in corners:
+        #     rel_pose = corner - self.position
+        #     obs_arr.append(rot_mat @ rel_pose)
 
-        rel_pose = (self.target + self.target_offset) - self.position
+        # rel_pose = (self.target + self.target_offset) - self.position
 
-        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
+        # angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
         
-        in_viewcone = False
-        if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-            in_viewcone = True
-            for wall in self.walls:
-                if LineString([self.position, self.position + rel_pose]).intersects(LineString(wall)):
-                    in_viewcone = False
-                    break
-            if in_viewcone:
-                obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
-                rel_pose_grip = (rot_mat @ rel_pose) - np.array([0.4,0.0])
-                obs_arr.append(rel_pose_grip)
+        # in_viewcone = False
+        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
+        #     in_viewcone = True
+        #     for wall in self.walls:
+        #         if LineString([self.position, self.position + rel_pose]).intersects(LineString(wall)):
+        #             in_viewcone = False
+        #             break
+        #     if in_viewcone:
+        #         obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
+        #         rel_pose_grip = (rot_mat @ rel_pose) - np.array([0.4,0.0])
+        #         obs_arr.append(rel_pose_grip)
         
-        if not in_viewcone:
-            obs_arr.append(np.array([-10., -10., -10., -10.]))
+        # if not in_viewcone:
+        #     obs_arr.append(np.array([-10., -10., -10., -10.]))
 
 
         # rel_obs_pose = self.obstacle - self.position
@@ -107,7 +107,12 @@ class FloorplanEnv(gym.Env):
             #     obs_arr.append(np.array([min_dist]))
             # else:
             #     obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
-        return np.concatenate(obs_arr)
+        
+        rel_dist = self.target - self.position
+        if np.linalg.norm(rel_dist) < 2.0:
+            return np.concatenate([rel_dist, self.position])
+        else:
+            return np.concatenate([np.array([-10., -10.]), self.position])
 
     def in_same_room(self, pos1, pos2):
         return (pos1[1] <= 2.5 and pos2[1] <= 2.5) or (pos1[1] >= 2.5 and pos2[1] >= 2.5)
@@ -188,8 +193,9 @@ class FloorplanEnv(gym.Env):
         
         init_pos = self.position.copy()
         init_angle = self.curr_angle
-        xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
-        
+        # xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
+        xy_action = action[:2] / ACTION_SCALE
+
         small_incr = xy_action / MOV_INCR
         is_grasp_this_step = False
         rel_targ_pos = self.target + self.target_offset - self.position
@@ -262,9 +268,6 @@ class FloorplanEnv(gym.Env):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         rel_pos = self.target + self.target_offset - self.position
 
-        if np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0])) < self.grip_closest_distance:
-            self.grip_closest_distance = np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0]))
-        
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
@@ -290,7 +293,7 @@ class FloorplanEnv(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.assess_goal(None, None) == 0.0, 'grip_closest_distance': self.grip_closest_distance}
+        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': False, 'grip_closest_distance': 0.5}
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -341,8 +344,9 @@ class FloorplanEnv(gym.Env):
             rand1 = np.random.rand(2,) * 5.0 
             rand2 = np.random.rand(2,) * 5.0
         
-        self.position = rand1
-        self.target = np.random.rand(2,) * 4. + np.array([1.0, 1.0])
+        self.position = np.random.rand(2,) * 5.0
+        self.start_state = self.position.copy()
+        self.target = np.random.rand(2,) * 5.0
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.random.rand(2,) * 5.0
         self.has_grasped = False
@@ -360,7 +364,7 @@ class FloorplanEnv(gym.Env):
         # self.walls.append((np.array([2.5, 0.]), np.array([2.5, self.door_loc-0.25])))
         # self.walls.append((np.array([2.5, self.door_loc+0.25]), np.array([2.5, 5.])))
 
-        self.curr_angle = np.pi/4
+        self.curr_angle = 0.0
         self.init_angle = 0.0
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle 
@@ -430,14 +434,20 @@ class FloorplanEnv(gym.Env):
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
-        # Draw the arc
-        pygame.draw.arc(cone_surface, yellow_translucent, 
-                        (arc_center[0] - arc_radius, arc_center[1] - arc_radius, arc_radius * 2, arc_radius * 2),
-                        ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
+        # # Draw the arc
+        # pygame.draw.arc(cone_surface, yellow_translucent, 
+        #                 (arc_center[0] - arc_radius, arc_center[1] - arc_radius, arc_radius * 2, arc_radius * 2),
+        #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
-        # Blit the arc onto the main screen
+        # Draw a translucent circle with radius 2
+        circle_radius = 2 * (232/5)  # Radius of 2 in game units
+        pygame.draw.circle(cone_surface, yellow_translucent, 
+                          arc_center, circle_radius)
+
+        # Blit the circle onto the main screen
+        # screen.blit(cone_surface, (0, 0))
+        # Blit the cone surface onto the main screen
         screen.blit(cone_surface, (0, 0))
-
         # Update the display
         # pygame.display.flip()
 
@@ -448,6 +458,10 @@ class FloorplanEnv(gym.Env):
         image_data = np.transpose(image_data, (1, 0, 2))
 
         return image_data
+    
+    def compute_stats_dict(self):
+        return {'dist_to_targ': np.linalg.norm(self.target - self.position),
+                    'max_constraint_violation': self.max_violation}
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
         for wall in self.walls:
@@ -473,19 +487,11 @@ class FloorplanEnv(gym.Env):
                     return True
         self.curr_angle -= ang_incr
         return False
-        # return False ## TODO: implement collisoin logic, for now never collides
-        # new_pos = self.position+incr
-        # if (new_pos < 0.0).any():
-        #     return True
-        # elif (new_pos > np.array([self.width, self.height])).any():
-        #     return True
-        # else:
-        #     return False
 
-
-class FloorplanEnvWrapper(FloorplanEnv):
-    def reset_to_state(self, state, render=False):
+    def reset_to_state(self, state):
         self.position = state[:2]
+        self.start_state = state[2:4]
+        self.target = state[4:6]
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.curr_state[:2] = self.position
         self.curr_state[3] = state[3]
@@ -498,170 +504,189 @@ class FloorplanEnvWrapper(FloorplanEnv):
         observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         return np.concatenate([observation])
+    
+    def get_state(self):
+        return np.concatenate([self.position, self.start_state, self.target])
 
-    def get_vector(self):
-        state_vector_include = {
-            'rob': ['pose', 'theta', 'grip'],
-            'targ': ['value']
-        }
+    def is_success(self):
+        return np.linalg.norm(self.position - self.target) < 0.1
+
+# class FloorplanEnvWrapper(FloorplanEnv):
+    # def reset_to_state(self, state, render=False):
+        # self.position = state[:2]
+        # self.past_obs = np.ones(OBS_DIM,) * -1.
+        # self.curr_state[:2] = self.position
+        # self.curr_state[3] = state[3]
+        # self.constraint_viol = False
+        # self.t = 0
+        # self.target_offset = state[4:6] - self.target
+        # self.curr_angle = state[2]
+        # self.max_violation = 0.0
+        # self.vel = 0.0
+        # observation = self.compute_observation()
+        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        # return np.concatenate([observation])
+
+    # def get_vector(self):
+        # state_vector_include = {
+            # 'rob': ['pose', 'theta', 'grip'],
+            # 'targ': ['value']
+        # }
         
-        action_vector_include = {
-            'rob': ['pose', 'theta', 'grip']
-        }
+        # action_vector_include = {
+            # 'rob': ['pose', 'theta', 'grip']
+        # }
 
-        target_vector_include = {
-        }
+        # target_vector_include = {
+        # }
         
-        return state_vector_include, action_vector_include, target_vector_include
+        # return state_vector_include, action_vector_include, target_vector_include
 
-    def get_prim_choices(self, task_list=None):
-        out = OrderedDict({})
-        out[utils.TASK_ENUM] = sorted([
-            'move_near_loc_and_observe',
-            'view_vantage',
-            'zzzzz',
-            'approach_vantage',
-            'approach_origin',
-            'approach_targ',
-            'approach_pregrasp',
-            'approach_grasp_targ',
-            'approach_pg_loc',
-            'close_gripper',
-            'move_in_room_while_grasp',
-            'move_to_loc_same_room',
-            'move_through_door',
-        ])
-        return out
+    # def get_prim_choices(self, task_list=None):
+        # out = OrderedDict({})
+        # out[utils.TASK_ENUM] = sorted([
+            # 'move_near_loc_and_observe',
+            # 'view_vantage',
+            # 'zzzzz',
+            # 'approach_vantage',
+            # 'approach_origin',
+            # 'approach_targ',
+            # 'approach_pregrasp',
+            # 'approach_grasp_targ',
+            # 'approach_pg_loc',
+            # 'close_gripper',
+            # 'move_in_room_while_grasp',
+            # 'move_to_loc_same_room',
+            # 'move_through_door',
+        # ])
+        # return out
 
-    # reset without affecting the simulator
-    def get_random_init_state(self):
-        # self.doors = []
-        # self.walls = []
-        # # init_pose = random.random() * np.pi/2  # give random initial state between 0 and 90 degrees
-        # init_pose = np.array([0.0,0.0,0.0])
-        # # init_theta = np.array([random.random() * 2 * np.pi - np.pi]) ## random on -np.pi to np.pi
-        # # init_vel = np.array([0.0])
+    # # reset without affecting the simulator
+    # def get_random_init_state(self):
+        # # self.doors = []
+        # # self.walls = []
+        # # # init_pose = random.random() * np.pi/2  # give random initial state between 0 and 90 degrees
+        # # init_pose = np.array([0.0,0.0,0.0])
+        # # # init_theta = np.array([random.random() * 2 * np.pi - np.pi]) ## random on -np.pi to np.pi
+        # # # init_vel = np.array([0.0])
 
-        # is_valid = False
-        # while not is_valid:
-        #     proposal_targ = self.dist.sample().detach().numpy()
+        # # is_valid = False
+        # # while not is_valid:
+        # #     proposal_targ = self.dist.sample().detach().numpy()
 
-        #     if np.linalg.norm(proposal_targ) <= 4.0:
-        #         continue
+        # #     if np.linalg.norm(proposal_targ) <= 4.0:
+        # #         continue
 
-        #     rand = random.random()
+        # #     rand = random.random()
 
-        #     avg_val = torch.tensor(proposal_targ * rand) 
+        # #     avg_val = torch.tensor(proposal_targ * rand) 
 
-        #     obstacle_dist = distros.Uniform(avg_val - torch.tensor([1.0, 1.0]), 
-        #                                     avg_val + torch.tensor([1.0, 1.0]))
-        #     proposal_obs = obstacle_dist.sample().detach().numpy()
+        # #     obstacle_dist = distros.Uniform(avg_val - torch.tensor([1.0, 1.0]), 
+        # #                                     avg_val + torch.tensor([1.0, 1.0]))
+        # #     proposal_obs = obstacle_dist.sample().detach().numpy()
 
-        #     if np.linalg.norm(proposal_targ-proposal_obs) < 1.5 or np.linalg.norm(proposal_obs) < 1.5 :
-        #         continue
+        # #     if np.linalg.norm(proposal_targ-proposal_obs) < 1.5 or np.linalg.norm(proposal_obs) < 1.5 :
+        # #         continue
                 
-        #     is_valid = True
+        # #     is_valid = True
         
-        # # by default, point at the obstacle at spawn
-        # obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
-        # obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
-        # init_pose[2] = obstacle_angle
+        # # # by default, point at the obstacle at spawn
+        # # obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
+        # # obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
+        # # init_pose[2] = obstacle_angle
 
-        ## initalize to center
-        arr = self.reset()[0]
+        # ## initalize to center
+        # arr = self.reset()[0]
 
-        return np.concatenate([arr[:2], np.array([0.0])])
+        # return np.concatenate([arr[:2], np.array([0.0])])
 
-    def postproc_im(self, base_im, s, t, path, cam_id):
-        return base_im
+    # def postproc_im(self, base_im, s, t, path, cam_id):
+        # return base_im
 
-    def sample_belief_true(self):
-        self.obstacles = []
+    # def sample_belief_true(self):
+        # self.obstacles = []
 
-        for i in range(NUM_OBSTACLES):
-            obstacle = np.random.rand(2,) * 5.0
-            while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-                self.obstacle = np.random.rand(2,) * 5.0
-            self.obstacles.append(obstacle)
+        # for i in range(NUM_OBSTACLES):
+            # obstacle = np.random.rand(2,) * 5.0
+            # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+                # self.obstacle = np.random.rand(2,) * 5.0
+            # self.obstacles.append(obstacle)
 
 
-        # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-        #     self.obstacle = np.random.rand(2,) * 5.0
-        belief_true = {'targ': torch.tensor(self.target)}
-        belief_true.update({'o0': torch.tensor(self.obstacle)})
-        return belief_true
+        # # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+        # #     self.obstacle = np.random.rand(2,) * 5.0
+        # belief_true = {'targ': torch.tensor(self.target)}
+        # belief_true.update({'o0': torch.tensor(self.obstacle)})
+        # return belief_true
 
-    def set_belief_true(self, belief_dict):
-        self.belief_true = belief_dict
-        self.target = belief_dict['targ'].numpy()
+    # def set_belief_true(self, belief_dict):
+        # self.belief_true = belief_dict
+        # self.target = belief_dict['targ'].numpy()
 
-    def get_im(self):
-        return self.render()
+    # def get_im(self):
+        # return self.render()
 
-    def populate_sim_with_facts(self, problem):
-       ## clear all prior info
-        self.walls = []
-        self.locations = []
-        self.obstacles = []
+    # def populate_sim_with_facts(self, problem):
+       # ## clear all prior info
+        # self.walls = []
+        # self.locations = []
+        # self.obstacles = []
 
-        for param_name, param in problem.init_state.params.items():
-            if param._type == 'Wall':
-                self.walls.append((param.endpoint1.reshape(-1), param.endpoint2.reshape(-1)))
-            elif param._type == 'DomainSettings':
-                self.low_bound, self.high_bound = param.low_bound.reshape(-1), param.high_bound.reshape(-1)
-                # populate with the four boundary walls
-                self.walls.append((self.low_bound, np.array([self.high_bound[0], self.low_bound[1]])))
-                self.walls.append((self.low_bound, np.array([self.low_bound[0], self.high_bound[1]])))
-                self.walls.append((np.array([self.low_bound[0], self.high_bound[1]]), self.high_bound))
-                self.walls.append((np.array([self.high_bound[0], self.low_bound[1]]), self.high_bound))
-            elif param._type == 'Location':
-                if param.name == 'targ':
-                    self.target = param.value.reshape(-1)
-                else:
-                    self.locations.append(param.value.reshape(-1))
-            elif param._type == 'Target':
-                self.target = param.value.reshape(-1)
-            elif param._type == 'Obstacle':
-                self.obstacles.append(param.value.reshape(-1))
-            elif param._type == 'Robot':
-                self.position = param.pose[:,0].reshape(-1)
+        # for param_name, param in problem.init_state.params.items():
+            # if param._type == 'Wall':
+                # self.walls.append((param.endpoint1.reshape(-1), param.endpoint2.reshape(-1)))
+            # elif param._type == 'DomainSettings':
+                # self.low_bound, self.high_bound = param.low_bound.reshape(-1), param.high_bound.reshape(-1)
+                # # populate with the four boundary walls
+                # self.walls.append((self.low_bound, np.array([self.high_bound[0], self.low_bound[1]])))
+                # self.walls.append((self.low_bound, np.array([self.low_bound[0], self.high_bound[1]])))
+                # self.walls.append((np.array([self.low_bound[0], self.high_bound[1]]), self.high_bound))
+                # self.walls.append((np.array([self.high_bound[0], self.low_bound[1]]), self.high_bound))
+            # elif param._type == 'Location':
+                # if param.name == 'targ':
+                    # self.target = param.value.reshape(-1)
+                # else:
+                    # self.locations.append(param.value.reshape(-1))
+            # elif param._type == 'Target':
+                # self.target = param.value.reshape(-1)
+            # elif param._type == 'Obstacle':
+                # self.obstacles.append(param.value.reshape(-1))
+            # elif param._type == 'Robot':
+                # self.position = param.pose[:,0].reshape(-1)
 
-        rel_targ = self.target - self.position
-        # self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
-        # self.curr_angle = self.init_angle
+        # rel_targ = self.target - self.position
+        # # self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
+        # # self.curr_angle = self.init_angle
 
-    def return_dict_with_facts(self):
-        return {
-            'walls': [[list(w) for w in wall] for wall in self.walls],
-            'locations': [list(w) for w in self.locations],
-            'obstacles': [list(w) for w in self.obstacles],
-            'position': list(self.position),
-            'target': list(self.target)
-        }
+    # def return_dict_with_facts(self):
+        # return {
+            # 'walls': [[list(w) for w in wall] for wall in self.walls],
+            # 'locations': [list(w) for w in self.locations],
+            # 'obstacles': [list(w) for w in self.obstacles],
+            # 'position': list(self.position),
+            # 'target': list(self.target)
+        # }
 
-    # determine whether or not a given state satisfies a goal condition
-    def assess_goal(self, condition, state, targets=None, cont=None):
+    # # determine whether or not a given state satisfies a goal condition
+    # def assess_goal(self, condition, state, targets=None, cont=None):
 
-        # angle = self.curr_state[2]
-        # # if pointing directly at the object
+        # # angle = self.curr_state[2]
+        # # # if pointing directly at the object
 
-        ## add same room logic here TODO alter for targe TODO alter for targett
-        if self.is_grasping():
-            # print(self.target)
-            # print(self.position)
-            return 0.0
-        else:
-            return 1.0
-        # return 0.0 ## always succeeds for now
+        # ## add same room logic here TODO alter for targe TODO alter for targett
+        # if self.is_grasping():
+            # # print(self.target)
+            # # print(self.position)
+            # return 0.0
+        # else:
+            # return 1.0
+        # # return 0.0 ## always succeeds for now
 
-    # determine whether constraints have been violated since last reset
-    def assess_constraint_viol(self):
-        if self.constraint_viol:
-            return 1.0
-        else:
-            return 0.0
+    # # determine whether constraints have been violated since last reset
+    # def assess_constraint_viol(self):
+        # if self.constraint_viol:
+            # return 1.0
+        # else:
+            # return 0.0
 
-    def compute_stats_dict(self):
-        return {'final_dist_to_targ': np.linalg.norm(self.target - self.position),
-                    'max_constraint_violation': self.max_violation}
-
+    
