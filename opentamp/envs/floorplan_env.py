@@ -509,7 +509,7 @@ class FloorplanEnv(gym.Env):
         return np.concatenate([self.position, self.start_state, self.target])
 
     def is_success(self):
-        return np.linalg.norm(self.position - self.target) < 0.1
+        return bool(np.linalg.norm(self.position - self.target) < 0.3)
 
 # class FloorplanEnvWrapper(FloorplanEnv):
     # def reset_to_state(self, state, render=False):

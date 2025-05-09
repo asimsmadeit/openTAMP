@@ -7,6 +7,7 @@ import queue
 import os
 import time
 import random
+import copy
 import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
@@ -15,7 +16,7 @@ import wandb
 import pickle
 
 
-def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False):
+def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None):
     """
     Executes a learned policy in the environment.
     
@@ -33,6 +34,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         animate_path: Path to save animation (default: None)
         recur_hl: Whether to use recurrent high-level policy (default: False)
         return_frames: Whether to return rendered frames (default: False)
+        model_locks: Dictionary of locks for each model
         
     Returns:
         tuple: (observations, actions, states, is_success, stats_dict, frames)
@@ -61,10 +63,12 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     # Load the trained model
     loaded_models = {}
     for pol_name in acts + ['hl', 'hl_param']:
-        loaded_models[pol_name] = config['model_dict'][pol_name]
-        loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt")))
-        loaded_models[pol_name].to(device)
-        loaded_models[pol_name].eval()  # Set to evaluation mode
+        lock = model_locks[pol_name] if model_locks else threading.Lock()
+        with lock:
+            loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
+            loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt")))
+            loaded_models[pol_name].to(device)
+            loaded_models[pol_name].eval()  # Set to evaluation mode
     
     # Rollout using the learned model
     for _ in range(max_num_acts):
@@ -120,13 +124,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         save_gif(frames, animate_path, idx)
 
     is_success = env.is_success()
-
-    # Return the results
-    stats_dict = {
-        'num_steps': len(frames),
-        'success': is_success,
-        # Add any other relevant statistics
-    }
+    stats_dict['is_success'] = is_success
+    stats_dict['num_steps'] = len(frames)
     
     if return_frames:
         return observations, actions, states, is_success, stats_dict, frames
@@ -405,7 +404,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, idx=0):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, idx=0, model_locks=None):
         """
         Initializes the RolloutServer.
         
@@ -416,6 +415,7 @@ class RolloutServer():
             rollout_interval: Time between rollouts in seconds (default: 5)
             trajectory_dataset: Thread-safe dataset for trajectories (default: None)
             idx: Server index (default: 0)
+            model_locks: Dictionary of locks for each model
         """
         self.config = config
         self.model_save_path = model_save_path
@@ -423,9 +423,10 @@ class RolloutServer():
         self.rollout_interval = rollout_interval  # Time between rollouts in seconds
         self.running = True
         self.rollout_count = 0
+        self.save_iter = 0
         self.trajectory_dataset = trajectory_dataset
         self.stats_dicts = []
-        self.server_idx = idx  # Store the server index for naming GIFs
+        self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         
         # Create stats directory if it doesn't exist
         self.stats_dir = os.path.join(os.path.dirname(self.model_save_path), "stats")
@@ -434,6 +435,8 @@ class RolloutServer():
         # Create GIFs directory if it doesn't exist
         self.gifs_dir = os.path.join(os.path.dirname(self.model_save_path), "GIFs")
         os.makedirs(self.gifs_dir, exist_ok=True)
+
+        self.model_locks = model_locks
 
     def run(self):
         """
@@ -450,7 +453,7 @@ class RolloutServer():
                 print(f"Server {self.server_idx} running rollout #{self.rollout_count}")
                 
                 # Determine if we should save a GIF for this rollout
-                save_gif = (self.rollout_count % 10 == 0)
+                save_gif = False
                 animate_path = self.gifs_dir if save_gif else None
                 
                 # Run the rollout
@@ -461,7 +464,8 @@ class RolloutServer():
                     self.rollout_count,
                     animate_path=animate_path,
                     recur_hl=False,
-                    return_frames=True
+                    return_frames=True,
+                    model_locks=self.model_locks
                 )
                 
                 # Store the trajectory if we have a dataset
@@ -586,7 +590,7 @@ class TrainServer():
     4. Saves sample datapoints for analysis
     """
     
-    def __init__(self, model, shared_dataset, num_epochs, policy_name, model_save_path, project_name=""):
+    def __init__(self, model, shared_dataset, num_epochs, policy_name, model_save_path, project_name="", model_lock=None):
         """
         Initializes the TrainServer.
         
@@ -597,6 +601,7 @@ class TrainServer():
             policy_name: Name of the policy ('hl', 'hl_param', or action name)
             model_save_path: Path to save model weights
             project_name: Name for logging (default: "")
+            model_lock: Lock for the model
         """
         self.model = model
         self.shared_dataset = shared_dataset
@@ -618,6 +623,8 @@ class TrainServer():
         # Create directory for saving sample datapoints
         self.samples_dir = os.path.join(self.model_save_path, "samples")
         os.makedirs(self.samples_dir, exist_ok=True)
+
+        self.model_lock = model_lock
 
     def run(self):
         """
@@ -704,18 +711,12 @@ class TrainServer():
             # Save model weights and sample datapoints periodically in a thread-safe way
             if iter_num % 100 == 0:
                 try:
-                    # Save model weights
-                    # Use a temporary file to avoid partial writes
-                    temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
-                    final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
-                    
-                    # Save to temporary file first
-                    torch.save(self.model.state_dict(), temp_path)
-                    
-                    # Then rename (atomic operation on most file systems)
-                    os.replace(temp_path, final_path)
-                    
-                    print(f"Model weights saved successfully to {final_path}")
+                    with self.model_lock:
+                        temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
+                        final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
+                        torch.save(self.model.state_dict(), temp_path)
+                        os.replace(temp_path, final_path)
+                        print(f"Model weights saved successfully to {final_path}")
                     
                     # Save sample datapoints
                     if len(self.shared_dataset) > 0:
@@ -852,9 +853,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     num_rollouts = 20
     num_plan_servers = 8
     num_rollout_servers = 8
-    time_before_train = 10 * 60  # 5 minutes in seconds
-    time_before_rollout = 40 * 60  # 10 minutes in seconds
-    total_run_time = 30 * 60  # 30 minutes in seconds
+    time_before_train = 1 * 60  # 5 minutes in seconds
+    time_before_rollout = 2 * 60  # 10 minutes in seconds
+    total_run_time = 5 * 60  # 30 minutes in seconds
 
     # Read the domain file and extract action keys
     import json
@@ -965,22 +966,34 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         print(f"Moving model for policy {policy} to device {device}")
         model.to(device)
 
+    # After config/model_dict is loaded:
+    model_locks = {k: threading.Lock() for k in config['model_dict']}
+
     # Create model training server
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
         print("Initializing model training server for policy: ", policy)
-        model_training_server = TrainServer(config['model_dict'][policy], shared_datasets[policy], num_epochs, policy, model_save_path=trial_path + "/weights", project_name=trial_name)
+        model_training_server = TrainServer(
+            config['model_dict'][policy],
+            shared_datasets[policy],
+            num_epochs,
+            policy,
+            model_save_path=trial_path + "/weights",
+            project_name=trial_name,
+            model_lock=model_locks[policy]  # <-- pass the lock
+        )
         model_training_servers.append(model_training_server)
 
     rollout_servers = []
     for i in range(num_rollout_servers):
         rollout_servers.append(RolloutServer(
-            config, 
-            model_save_path=trial_path + "/weights", 
-            acts=acts, 
-            rollout_interval=5, 
+            config,
+            model_save_path=trial_path + "/weights",
+            acts=acts,
+            rollout_interval=5,
             trajectory_dataset=trajectory_dataset,
-            idx=i
+            idx=i,
+            model_locks=model_locks  # <-- pass the lock dict
         ))
     
     # Start plan servers in separate threads immediately

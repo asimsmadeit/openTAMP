@@ -302,3 +302,44 @@ The repository includes several utility scripts:
 
 Each phase runs for a configurable amount of time, with data collection continuing throughout all phases.
 
+## Metrics & Logging (🚧 Under Construction 🚧)
+
+This section describes how to access and interpret experiment metrics, loss curves, and custom environment statistics.
+
+### a. Loss Curves
+
+- **Where to find:**  
+  Loss curves for each policy are saved as `.pkl` files in the `weights/` subdirectory of your trial directory (e.g., `experiment_logs/server_sample_grid_0/weights/hl_training_losses.pkl`).
+
+- **How to plot:**  
+  Use the provided plotting script:
+  ```bash
+  python -m opentamp.minimal_tamp.plot_losses server_sample_grid_0
+  ```
+  This will display and/or save plots of the training loss curves for each policy.
+
+### b. Custom Metrics from the Environment
+
+- **Where to find:**  
+  Custom metrics (such as success rates, rewards, or episode statistics) are typically saved in the `stats/` subdirectory of your trial directory, e.g., `experiment_logs/server_sample_grid_0/stats/rollout_stats_server0_0.json`.
+
+- **How to read:**  
+  These files are in JSON format and can be loaded with any standard JSON tool or Python's `json` module. You can also use `load_pkl.py` for `.pkl` files.
+
+- **What do the numbers mean?**  
+  The meaning of each metric depends on your environment's `compute_stats_dict()` method. Typical fields include:
+    - `success`: Whether the episode was successful
+    - `num_steps`: Number of steps taken
+    - (TODO: Add more fields and their meanings as your environment evolves)
+
+### c. TODOs / Under Progress
+
+> **🚧 TODO: Expand this section! 🚧**
+>
+> - Add more details and examples for analyzing custom metrics.
+> - Document any additional logging or monitoring tools.
+> - Provide example scripts for summarizing or visualizing rollout statistics.
+> - Link to any dashboards or external logging (e.g., wandb) if used.
+>
+> _Please update this section as new metrics and logging features are added!_
+
