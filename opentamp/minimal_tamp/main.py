@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan
-import wandb
 import pickle
 
 
