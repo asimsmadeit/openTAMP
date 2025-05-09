@@ -78,11 +78,14 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
             # Stack all initial states into a single tensor for hierarchical decision making
-            if len(init_states) > 1 and recur_hl:
+            if recur_hl:
                 stacked_states = np.vstack(init_states[-5:])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+
+            print('recur_hl: ', recur_hl)
+            print('Hl action tensor shape rollout: ', hl_obs_tensor.shape)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
             hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
@@ -322,7 +325,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, idx=0):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0):
         """
         Initializes the PlanServer.
         
@@ -338,6 +341,7 @@ class PlanServer():
         self.shared_datasets = shared_datasets
         self.trajectory_dataset = trajectory_dataset
         self.running = True
+        self.recur_hl = recur_hl
         self.idx = idx
 
     def run(self):
@@ -377,7 +381,7 @@ class PlanServer():
                 pln_ctx,
                 init_obs,
                 label='plan_server_'+str(self.idx),
-                recur_hl=False
+                recur_hl=self.recur_hl
             )
             # populate each training job
             for pol_name, pol_samples in samples.items():
@@ -403,7 +407,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, idx=0, model_locks=None):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None):
         """
         Initializes the RolloutServer.
         
@@ -425,6 +429,7 @@ class RolloutServer():
         self.save_iter = 0
         self.trajectory_dataset = trajectory_dataset
         self.stats_dicts = []
+        self.recur_hl = recur_hl
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         
         # Create stats directory if it doesn't exist
@@ -462,7 +467,7 @@ class RolloutServer():
                     self.acts, 
                     self.rollout_count,
                     animate_path=animate_path,
-                    recur_hl=False,
+                    recur_hl=self.recur_hl,
                     return_frames=True,
                     model_locks=self.model_locks
                 )
@@ -589,7 +594,7 @@ class TrainServer():
     4. Saves sample datapoints for analysis
     """
     
-    def __init__(self, model, shared_dataset, num_epochs, policy_name, model_save_path, project_name="", model_lock=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None):
         """
         Initializes the TrainServer.
         
@@ -604,7 +609,6 @@ class TrainServer():
         """
         self.model = model
         self.shared_dataset = shared_dataset
-        self.num_epochs = num_epochs
         self.policy_name = policy_name
         self.model_save_path = model_save_path
         self.losses = []
@@ -847,14 +851,13 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     import importlib
     config_module = importlib.import_module(config_path)
     config = config_module.get_config()
-    num_samples = 10000
-    num_epochs = 200
-    num_rollouts = 20
-    num_plan_servers = 8
-    num_rollout_servers = 8
-    time_before_train = 1 * 60  # 5 minutes in seconds
-    time_before_rollout = 2 * 60  # 10 minutes in seconds
-    total_run_time = 5 * 60  # 30 minutes in seconds
+    num_rollouts = config.get('num_rollouts', 20)
+    num_plan_servers = config.get('num_plan_servers', 8)
+    num_rollout_servers = config.get('num_rollout_servers', 8)
+    time_before_train = config.get('time_before_train', 1 * 60)  # seconds
+    time_before_rollout = config.get('time_before_rollout', 2 * 60)  # seconds
+    total_run_time = config.get('total_run_time', 5 * 60)  # seconds
+    recur_hl = config.get('recur_hl', True)
 
     # Read the domain file and extract action keys
     import json
@@ -889,7 +892,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         print(f"Running {num_rollouts} rollouts using loaded policy...")
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
-            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=False)
+            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl)
             
         print("Rollouts complete.")
         return
@@ -929,7 +932,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             env,
             pln_ctx,
             init_obs,
-            recur_hl=True
+            recur_hl=recur_hl
         )
 
         if frames:
@@ -955,7 +958,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create data collection server
     plan_servers = []
     for i in range(num_plan_servers):
-        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, idx=i))
+        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i))
     
     # Move models to GPU if available
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -975,7 +978,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         model_training_server = TrainServer(
             config['model_dict'][policy],
             shared_datasets[policy],
-            num_epochs,
             policy,
             model_save_path=trial_path + "/weights",
             project_name=trial_name,
@@ -991,6 +993,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             acts=acts,
             rollout_interval=5,
             trajectory_dataset=trajectory_dataset,
+            recur_hl=recur_hl,
             idx=i,
             model_locks=model_locks  # <-- pass the lock dict
         ))
@@ -1083,7 +1086,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     # Run final rollouts with the trained model
     for i in range(num_rollouts):
-        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=False)
+        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl)
 
 
 if __name__ == "__main__":

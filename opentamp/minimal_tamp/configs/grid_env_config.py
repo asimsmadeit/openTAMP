@@ -53,9 +53,9 @@ class SimpleNetMSE(nn.Module):
     def loss_function(self, x, target):
         return nn.functional.mse_loss(self.forward(x), target)
 
-class SimpleTransformerNet(nn.Module):
+class SimpleTransformerNetCrossEntropy(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
-        super(SimpleTransformerNet, self).__init__()
+        super(SimpleTransformerNetCrossEntropy, self).__init__()
         
         # Input projection
         self.input_projection = nn.Linear(input_dim, hidden_dim)
@@ -76,7 +76,6 @@ class SimpleTransformerNet(nn.Module):
     def forward(self, x, is_sequential=True):
         if len(x.shape) == 2:
             x = x.unsqueeze(1)
-        print(x.shape)
         # x shape: [batch_size, seq_len, input_dim]
         
         # Project input to hidden dimension
@@ -97,6 +96,61 @@ class SimpleTransformerNet(nn.Module):
         logits = self.forward(x, is_sequential)
         _, predicted_class = torch.max(logits, dim=1)
         return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+
+class SimpleTransformerNetMSE(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+        super(SimpleTransformerNetMSE, self).__init__()
+        
+        # Input projection
+        self.input_projection = nn.Linear(input_dim, hidden_dim)
+        
+        # Transformer encoder layers
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=hidden_dim,
+            nhead=num_heads,
+            dim_feedforward=hidden_dim * 4,
+            dropout=0.1,
+            batch_first=True
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        
+        # Output projection
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        
+    def forward(self, x, is_sequential=True):
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)
+        # x shape: [batch_size, seq_len, input_dim]
+        
+        # Project input to hidden dimension
+        x = self.input_projection(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Apply transformer encoder
+        x = self.transformer_encoder(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Take the last token's representation for classification
+        x = x[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Project to output dimension
+        x = self.output_projection(x)  # [batch_size, output_dim]
+        
+        return x
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(logits, target)
+    
 
 
 class MultimodalGaussianTransformerNet(nn.Module):
@@ -124,7 +178,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
         # Total parameters per mode: 2*output_dim + 1
         self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
         
-    def forward(self, x, is_sequential=True):
+    def forward(self, x, is_sequential=True, dict_output=False):
         # x shape: [batch_size, seq_len, input_dim]
         
         # Project input to hidden dimension
@@ -152,11 +206,22 @@ class MultimodalGaussianTransformerNet(nn.Module):
         # Apply softmax to get normalized weights
         weights = torch.softmax(weights_logits, dim=1)  # [batch_size, num_modes]
         
-        return {
-            'means': means,
-            'log_vars': log_vars,
-            'weights': weights
-        }
+        if dict_output:
+            return {
+                'means': means,
+                'log_vars': log_vars,
+                'weights': weights
+            }
+
+        else:
+            mode_idx = torch.multinomial(weights, 1).squeeze(1)  # [batch_size]
+            batch_indices = torch.arange(x.shape[0], device=x.device)
+            selected_means = means[batch_indices, mode_idx]  # [batch_size, output_dim]
+            selected_vars = torch.exp(log_vars[batch_indices, mode_idx])  # [batch_size, output_dim]
+            
+            epsilon = torch.randn_like(selected_means)  # Standard normal noise
+            samples = selected_means + torch.sqrt(selected_vars) * epsilon  # [batch_size, output_dim]
+            return samples
 
     
     def predict_as_discrete(self, x, is_sequential=True):
@@ -188,7 +253,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
         returns:
             negative log-likelihood loss
         """
-        output = self.forward(x, is_sequential)
+        output = self.forward(x, is_sequential, dict_output=True)
         means = output['means']  # [batch_size, num_modes, output_dim]
         log_vars = output['log_vars']  # [batch_size, num_modes, output_dim]
         weights = output['weights']  # [batch_size, num_modes]
@@ -338,11 +403,18 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleNetCrossEntropy(4, 3),
-        'hl_param': MultimodalGaussianNet(4, 2),
+        'hl': SimpleTransformerNetCrossEntropy(4, 3),
+        'hl_param': MultimodalGaussianTransformerNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
-    }
+    },
+    # Experiment control parameters
+    'num_plan_servers': 8,
+    'num_rollout_servers': 8,
+    'time_before_train': 1 * 60,      # seconds
+    'time_before_rollout': 2 * 60,    # seconds
+    'total_run_time': 5 * 60,         # seconds
+    'recur_hl': True,
 }
 
 def get_config():
