@@ -8,9 +8,39 @@ class AbstractCustomPlanLogic:
         pass
 
     def refine_op(self, plan, env, a_num):
+        """
+        Refines a symbolic action into a motion plan.
+        
+        This method is responsible for converting a high-level symbolic action
+        into a low-level motion plan that can be executed in the environment.
+        
+        Args:
+            plan: The Plan object containing the action to refine
+            env: The planning context environment
+            a_num: The index of the action to refine in the plan
+            
+        Returns:
+            tuple: (success, failure_info)
+                - success: Boolean indicating if refinement was successful
+                - failure_info: If unsuccessful, information about the failure
+        """
         raise NotImplementedError("Subclasses must implement this method")
     
     def env_step(self, env, plan, a_num):
+        """
+        Updates the environment after executing an action.
+        
+        This method simulates the execution of an action in the planning context
+        and returns an updated environment reflecting the new state.
+        
+        Args:
+            env: The planning context environment
+            plan: The Plan object containing the executed action
+            a_num: The index of the executed action in the plan
+            
+        Returns:
+            The updated planning context environment
+        """
         raise NotImplementedError("Subclasses must implement this method")
 
 class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):

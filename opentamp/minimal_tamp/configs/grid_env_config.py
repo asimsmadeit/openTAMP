@@ -7,9 +7,9 @@ import torch
 import math
 import numpy as np
 
-class SimpleNet(nn.Module):
+class SimpleNetCrossEntropy(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
-        super(SimpleNet, self).__init__()
+        super(SimpleNetCrossEntropy, self).__init__()
         self.fc1 = nn.Linear(input_dim, hidden_dim)
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
@@ -26,6 +26,32 @@ class SimpleNet(nn.Module):
         _, predicted_class = torch.max(logits, dim=1)
         return predicted_class
     
+    def loss_function(self, x, target):
+        logits = self.forward(x)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+    
+class SimpleNetMSE(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128):
+        super(SimpleNetMSE, self).__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+
+    def forward(self, x):
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        return self.fc4(x)
+    
+    def predict_as_discrete(self, x):
+        logits = self.forward(x)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    
+    def loss_function(self, x, target):
+        return nn.functional.mse_loss(self.forward(x), target)
 
 class SimpleTransformerNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
@@ -312,10 +338,10 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleNet(4, 3),
+        'hl': SimpleNetCrossEntropy(4, 3),
         'hl_param': MultimodalGaussianNet(4, 2),
-        'navigate_to_vantage_and_observe': SimpleNet(6, 4),
-        'navigate_to_target': SimpleNet(6, 4)
+        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
+        'navigate_to_target': SimpleNetMSE(6, 4)
     }
 }
 

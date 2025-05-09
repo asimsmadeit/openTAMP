@@ -3,6 +3,27 @@ from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
 def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, task_param, sample_arr, frames_arr):
+    """
+    Executes a single action from the plan.
+    
+    This function:
+    1. Executes each timestep of the action
+    2. Collects observations, actions, and frames
+    3. Updates the environment state
+    
+    Args:
+        plan: The Plan object containing the action
+        env: The simulation environment
+        custom_rollout_logic: Domain-specific execution logic
+        act_idx: The index of the action in the plan
+        init_observation: Initial observation
+        task_param: Task parameters for the action
+        sample_arr: Array to store collected samples
+        frames_arr: Array to store rendered frames
+        
+    Returns:
+        The final observation after executing the action
+    """
     ts = plan.actions[act_idx].active_timesteps
     observation = init_observation
     for t in range(ts[0], ts[1]):
@@ -16,6 +37,32 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, t
     return observation
 
 def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan'):
+    """
+    Executes a plan and handles failures through replanning.
+    
+    This function:
+    1. Generates an initial plan
+    2. Executes each action in the plan
+    3. Collects samples for learning
+    4. If execution fails, replans from the failure point
+    
+    Args:
+        ot_objs: OpenTAMP objects containing domain, problem, and solver
+        env: The simulation environment
+        acts: List of available action types
+        init_obs: Initial observation
+        custom_plan_logic: Domain-specific planning logic
+        custom_rollout_logic: Domain-specific execution logic
+        recur_hl: Whether to use recurrent high-level policy (default: False)
+        label: Label for the plan (default: 'temp_plan')
+        
+    Returns:
+        tuple: (plan, env, samples, frames)
+            - plan: The executed plan if successful, None otherwise
+            - env: The updated environment
+            - samples: Dictionary of collected samples for learning
+            - frames: List of rendered frames
+    """
     start_act, num_fail = 0, 0
     plan, final_env = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, label=label) # drop the updated env, need to refine agianst true state
     samples, frames = {act: [] for act in acts + ['hl', 'hl_param']}, []
@@ -77,6 +124,30 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 return None, env, samples, frames
 
 def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan'):
+    """
+    Produces and executes a plan for the given problem.
+    
+    This function:
+    1. Loads the domain and problem files
+    2. Creates OpenTAMP objects
+    3. Calls rollout_and_monitor_plan to execute the plan
+    
+    Args:
+        domain_file: Path to the domain file
+        acts_file: Path to the actions file
+        problem_file: Path to the problem file
+        acts: List of available action types
+        custom_plan_logic: Domain-specific planning logic
+        custom_rollout_logic: Domain-specific execution logic
+        env: The simulation environment
+        pln_ctx: The planning context
+        init_obs: Initial observation
+        recur_hl: Whether to use recurrent high-level policy (default: False)
+        label: Label for the plan (default: 'temp_plan')
+        
+    Returns:
+        The result of rollout_and_monitor_plan
+    """
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx)
     env.pln_ctx = pln_ctx # planning environment for the planner
     return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label)

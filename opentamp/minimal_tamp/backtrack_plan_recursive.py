@@ -57,6 +57,18 @@ class OTObjs:
 
 
 def update_state_with_failure(fail_info):
+    """
+    Updates the abstract state with failure information.
+    
+    This function processes the failure information and creates
+    a new abstract state that incorporates the failure constraints.
+    
+    Args:
+        fail_info: List of failure predicates
+        
+    Returns:
+        The updated abstract state as a list of predicates
+    """
     fail_info.sort(key=lambda x: x['active_timesteps'][0])
 
     # do this to remove duplicates / process negation
@@ -85,16 +97,22 @@ def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
     """
     Recursively refines an abstract plan.
     
-    Yields tuples of:
-      (refined_text, fail_step, failure_info)
-      
-    - refined_text: The accumulated low-level refinement (e.g., partial text).
-    - fail_step: The index in the plan where refinement failed. A value equal to len(plan)
-                 indicates that all operators were successfully refined.
-    - failure_info: A failure message or a PDDL fluent (e.g., "Unsatisfied(Introduction, missing thesis)")
-                    produced by the low-level refinement.
-                    
-    Domain-specific functions gen_candidate_params and refine_op are used.
+    This function attempts to refine each action in the plan sequentially.
+    If an action refinement fails, it yields the failure information.
+    If all actions are successfully refined, it yields the complete plan.
+    
+    Args:
+        plan: The Plan object to refine
+        env: The planning context environment
+        custom_plan_logic: Domain-specific planning logic
+        start_act: Index of the first action to refine (default: 0)
+        
+    Yields:
+        tuple: (plan, fail_step, failure_info, env)
+            - plan: The current plan
+            - fail_step: The index where refinement failed (or 0 if successful)
+            - failure_info: Information about the failure
+            - env: The updated environment
     """
     if start_act >= len(plan.actions):
         yield plan, 0, "successful refinement found", env 
@@ -113,6 +131,21 @@ def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
 
 
 def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):
+    """
+    Creates a new problem from an updated abstract state.
+    
+    This function creates a new planning problem that starts from
+    the given abstract state and preserves the original goal.
+    
+    Args:
+        plan: The current plan
+        prev_prob: The previous problem
+        abs_state: The updated abstract state
+        a_num: The action index where replanning starts
+        
+    Returns:
+        The new Problem object
+    """
     new_state = State("tmp", plan.params.copy(), abs_state, a_num, [])
     goal_preds = prev_prob.goal_preds.copy()
     new_problem = Problem(new_state, goal_preds, prev_prob.env, False, start_action=a_num)
@@ -129,7 +162,26 @@ def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
     return same_abstract_state(node.abstract_state, new_abstract_state)
 
 def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan'):
-    # TODO: replace string with list of predicate dicts, use HLState to parse abstract state
+    """
+    Implements a backtracking search to find a valid plan.
+    
+    This function uses a priority queue to explore different plan refinements,
+    prioritizing plans that have made the most progress. When refinement fails,
+    it updates the abstract state with failure information and generates new plans.
+    
+    Args:
+        ot_objs: OpenTAMP objects containing domain, problem, and solver
+        env: The planning context environment
+        custom_plan_logic: Domain-specific planning logic
+        start_act: Index of the first action to refine (default: 0)
+        init_plan: Initial plan to refine (required if start_act > 0)
+        label: Label for the plan (default: 'temp_plan')
+        
+    Returns:
+        tuple: (plan, env)
+            - plan: The refined plan if successful, None otherwise
+            - env: The updated environment
+    """
     planner = FDPlanner()
     assert init_plan is not None or start_act == 0 # need to specify initial plan for non-zero start_act
     if init_plan is None:
@@ -177,13 +229,44 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
     print('No plan found')
     return None, env
 
+
 def mod_problem_with_env(problem_file, env_plan_attrs):
+    """
+    Modifies a problem file with attributes from the environment.
+    
+    This function updates object attributes in the problem file with values
+    from the environment's plan attributes.
+    
+    Args:
+        problem_file: Dictionary containing the problem definition
+        env_plan_attrs: Dictionary mapping (object_name, attribute) pairs to values
+    """
     for obj in problem_file['init_objs']:
         for attr, _ in obj.items():
             if (obj['name'], attr) in env_plan_attrs:
                 obj[attr] = env_plan_attrs[(obj['name'], attr)]
 
+
 def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
+    """
+    Reads planning files and creates OpenTAMP objects for planning.
+    
+    This function:
+    1. Loads domain metadata, action definitions, and problem files
+    2. Modifies the problem with environment-specific attributes
+    3. Parses domain and problem configurations
+    4. Creates a high-level solver
+    5. Translates domain and problem to solver format
+    
+    Args:
+        meta_file_path: Path to the domain metadata file
+        acts_file_path: Path to the action definitions file
+        problem_file_path: Path to the problem file
+        env: The planning context environment
+        
+    Returns:
+        OTObjs: Container with domain, problem, and solver objects
+    """
     with open(meta_file_path, 'r') as f:
         meta_file = json.load(f)
     
@@ -207,8 +290,23 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
 
     return ot_objs
 
-# TODO: pass in inital environment
 def run_planner_from_files(meta_file_path, acts_file_path, problem_file_path, env):
+    """
+    Runs the planner using domain, action, and problem files.
+    
+    This function:
+    1. Reads planning files to create OpenTAMP objects
+    2. Runs the planner with these objects and the environment
+    
+    Args:
+        meta_file_path: Path to the domain metadata file
+        acts_file_path: Path to the action definitions file
+        problem_file_path: Path to the problem file
+        env: The planning context environment
+        
+    Returns:
+        Plan: The generated plan if successful, None otherwise
+    """
     # TODO: add initialization logic using the abstract env file! 
     ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
     plan, new_env = run_planner(ot_objs, env)

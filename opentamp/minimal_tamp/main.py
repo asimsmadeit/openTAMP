@@ -12,8 +12,37 @@ from collections import OrderedDict
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan
 import wandb
+import pickle
+
 
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False):
+    """
+    Executes a learned policy in the environment.
+    
+    This function:
+    1. Loads trained models
+    2. Executes the hierarchical policy
+    3. Renders and saves frames
+    4. Computes success statistics
+    
+    Args:
+        config: Configuration dictionary
+        model_save_path: Path to saved model weights
+        acts: List of available action types
+        idx: Rollout index (default: 0)
+        animate_path: Path to save animation (default: None)
+        recur_hl: Whether to use recurrent high-level policy (default: False)
+        return_frames: Whether to return rendered frames (default: False)
+        
+    Returns:
+        tuple: (observations, actions, states, is_success, stats_dict, frames)
+            - observations: List of observations
+            - actions: List of actions
+            - states: List of environment states
+            - is_success: Whether the rollout was successful
+            - stats_dict: Dictionary of statistics
+            - frames: List of rendered frames (if return_frames is True)
+    """
     custom_rollout_logic = config['custom_rollout_logic_cls']()
     env = config['sim_cls']()
     observation, _ = env.reset()
@@ -25,7 +54,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     states = [env.get_state()]
     observations = []
     actions = []
-    num_acts = 10
+    max_num_acts = 10
     act_hor = 20
     init_states = []
     
@@ -38,7 +67,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         loaded_models[pol_name].eval()  # Set to evaluation mode
     
     # Rollout using the learned model
-    for _ in range(num_acts):
+    for _ in range(max_num_acts):
         # Convert observation to tensor for model input
         hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
         init_states.append(observation.copy())
@@ -286,7 +315,26 @@ class ThreadSafeTrajectoryDataset:
         
 
 class PlanServer():
+    """
+    Server for generating plans and collecting training data.
+    
+    This class:
+    1. Generates plans using the symbolic planner
+    2. Executes plans to collect training data
+    3. Shares collected data with the TrainServer
+    """
+    
     def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, idx=0):
+        """
+        Initializes the PlanServer.
+        
+        Args:
+            config: Configuration dictionary
+            acts: List of available action types
+            shared_datasets: Dictionary of thread-safe datasets for each policy
+            trajectory_dataset: Thread-safe dataset for trajectories (default: None)
+            idx: Server index (default: 0)
+        """
         self.config = config
         self.acts = acts
         self.shared_datasets = shared_datasets
@@ -295,6 +343,14 @@ class PlanServer():
         self.idx = idx
 
     def run(self):
+        """
+        Runs the planning loop.
+        
+        This method:
+        1. Continuously generates and executes plans
+        2. Collects training data from successful plans
+        3. Shares collected data with the TrainServer
+        """
         while self.running:
             # Check if there's a trajectory to use
             trajectory = None
@@ -331,11 +387,36 @@ class PlanServer():
                     self.shared_datasets[pol_name].add_samples(pol_samples)
 
     def stop(self):
+        """
+        Stops the planning loop.
+        
+        This method sets the running flag to False.
+        """
         self.running = False
 
 
 class RolloutServer():
+    """
+    Server for executing learned policies.
+    
+    This class:
+    1. Periodically executes learned policies
+    2. Collects statistics on policy performance
+    3. Saves rollout animations
+    """
+    
     def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, idx=0):
+        """
+        Initializes the RolloutServer.
+        
+        Args:
+            config: Configuration dictionary
+            model_save_path: Path to saved model weights
+            acts: List of available action types
+            rollout_interval: Time between rollouts in seconds (default: 5)
+            trajectory_dataset: Thread-safe dataset for trajectories (default: None)
+            idx: Server index (default: 0)
+        """
         self.config = config
         self.model_save_path = model_save_path
         self.acts = acts
@@ -355,6 +436,14 @@ class RolloutServer():
         os.makedirs(self.gifs_dir, exist_ok=True)
 
     def run(self):
+        """
+        Runs the rollout loop.
+        
+        This method:
+        1. Periodically executes learned policies
+        2. Collects statistics on policy performance
+        3. Saves rollout animations
+        """
         while self.running:
             try:
                 # Run a rollout with the current model
@@ -408,6 +497,11 @@ class RolloutServer():
                 time.sleep(1)  # Brief pause before retrying
 
     def stop(self):
+        """
+        Stops the rollout loop.
+        
+        This method sets the running flag to False.
+        """
         self.running = False
         self.dump_stats()  # Final dump of stats
 
@@ -482,7 +576,28 @@ def save_gif_frames(frames, path, duration=100):
         return False
 
 class TrainServer():
+    """
+    Server for training neural network policies.
+    
+    This class:
+    1. Trains models on collected data
+    2. Periodically saves model weights
+    3. Logs training metrics
+    4. Saves sample datapoints for analysis
+    """
+    
     def __init__(self, model, shared_dataset, num_epochs, policy_name, model_save_path, project_name=""):
+        """
+        Initializes the TrainServer.
+        
+        Args:
+            model: The neural network model to train
+            shared_dataset: Thread-safe dataset for training
+            num_epochs: Number of training epochs
+            policy_name: Name of the policy ('hl', 'hl_param', or action name)
+            model_save_path: Path to save model weights
+            project_name: Name for logging (default: "")
+        """
         self.model = model
         self.shared_dataset = shared_dataset
         self.num_epochs = num_epochs
@@ -505,6 +620,14 @@ class TrainServer():
         os.makedirs(self.samples_dir, exist_ok=True)
 
     def run(self):
+        """
+        Runs the training loop.
+        
+        This method:
+        1. Continuously trains the model on new data
+        2. Periodically saves model weights and losses
+        3. Logs training metrics
+        """
         # Initial training with existing data
         iter_num = 0
         write_num = 0
@@ -526,21 +649,9 @@ class TrainServer():
 
                     optimizer = torch.optim.Adam(self.model.parameters(), lr=0.0001, weight_decay=0.0001)
                     
+                    # NOTE: violates code contract, should come from the policy classes
                     # Use different loss functions based on policy type
-                    if self.policy_name == "hl":
-                        # For high-level policy, treat as classification
-                        criterion = torch.nn.CrossEntropyLoss()
-                        # Convert actions to class indices (assuming actions are one-hot or class indices)
-                        actions_classes = torch.argmax(actions, dim=1) if actions.dim() > 1 else actions.long()
-                        predicted_actions = self.model.forward(states)
-                        loss = criterion(predicted_actions, actions_classes)
-                    elif self.policy_name == "hl_param":
-                        loss = self.model.loss_function(states, actions)
-                    else:
-                        # For low-level policies, use regression
-                        criterion = torch.nn.MSELoss()
-                        predicted_actions = self.model(states)
-                        loss = criterion(predicted_actions, actions)
+                    loss = self.model.loss_function(states, actions)
                     
                     # Backward pass and optimize
                     optimizer.zero_grad()
@@ -653,6 +764,15 @@ class TrainServer():
             iter_num = (iter_num + 1) % 100
     
     def stop(self):
+        """
+        Stops the training loop and saves final model weights.
+        
+        This method:
+        1. Sets the running flag to False
+        2. Saves the final model weights
+        3. Saves the training losses
+        4. Logs final metrics
+        """
         self.running = False
         
         # Save final model weights
@@ -709,7 +829,21 @@ class TrainServer():
         except Exception as e:
             print(f"Error saving training losses or samples: {e}")
 
-def run_tamp(config_path=None, plan_only=False):
+def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
+    """
+    Main function to run the TAMP system.
+    
+    This function:
+    1. Loads the configuration
+    2. Creates server instances
+    3. Runs the planning, training, and rollout phases
+    4. Handles cleanup on completion or interruption
+    
+    Args:
+        config_path: Path to configuration module (default: None)
+        plan_only: Whether to only run planning (default: False)
+        load_checkpoint: Path to a checkpoint directory to load policy from (default: None)
+    """
     import importlib
     config_module = importlib.import_module(config_path)
     config = config_module.get_config()
@@ -718,9 +852,9 @@ def run_tamp(config_path=None, plan_only=False):
     num_rollouts = 20
     num_plan_servers = 8
     num_rollout_servers = 8
-    time_before_train = 2 * 60  # 5 minutes in seconds
-    time_before_rollout = 4 * 60  # 10 minutes in seconds
-    total_run_time = 10 * 60  # 30 minutes in seconds
+    time_before_train = 10 * 60  # 5 minutes in seconds
+    time_before_rollout = 40 * 60  # 10 minutes in seconds
+    total_run_time = 30 * 60  # 30 minutes in seconds
 
     # Read the domain file and extract action keys
     import json
@@ -733,6 +867,32 @@ def run_tamp(config_path=None, plan_only=False):
     except Exception as e:
         print(f"Error loading domain file: {e}")
         acts = []
+
+    # If loading from checkpoint, just run rollouts and exit
+    if load_checkpoint:
+        print(f"Loading checkpoint from: {load_checkpoint}")
+        checkpoint_path = os.path.join('experiment_logs', load_checkpoint.replace('.', '_'))
+        
+        if not os.path.exists(checkpoint_path):
+            print(f"Error: Checkpoint directory {checkpoint_path} does not exist.")
+            return
+            
+        weights_path = os.path.join(checkpoint_path, "weights")
+        if not os.path.exists(weights_path):
+            print(f"Error: Weights directory {weights_path} does not exist.")
+            return
+            
+        # Create a directory for the rollout GIFs
+        rollout_gif_path = os.path.join(checkpoint_path, "rollout_GIFs")
+        os.makedirs(rollout_gif_path, exist_ok=True)
+        
+        print(f"Running {num_rollouts} rollouts using loaded policy...")
+        for i in range(num_rollouts):
+            print(f"Rollout {i+1}/{num_rollouts}")
+            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=False)
+            
+        print("Rollouts complete.")
+        return
 
     # Create a unique trial directory path
     trial_name = config.get('trial_name', 'experiment')
@@ -751,7 +911,7 @@ def run_tamp(config_path=None, plan_only=False):
     os.makedirs(os.path.join(trial_path, 'weights'), exist_ok=True)
     os.makedirs(os.path.join(trial_path, 'GIFs'), exist_ok=True)
     
-    print(f"Created trial directory at: {trial_path}")  
+    print(f"Created trial directory at: {trial_path}")
 
     if plan_only:
         belief_dict = OrderedDict()
@@ -919,6 +1079,7 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description='Run TAMP with optional configuration file')
     parser.add_argument('--config', type=str, help='Path to configuration file', default='opentamp.minimal_tamp.configs.grid_env_config')
-    parser.add_argument('--plan_only', type=bool, help='Only plan, no rollouts', default=False)
+    parser.add_argument('--plan_only', action='store_true', help='Only plan, no rollouts')
+    parser.add_argument('--load_checkpoint', type=str, help='Path to a checkpoint directory to load policy from', default=None)
     args = parser.parse_args()
-    run_tamp(config_path=args.config, plan_only=args.plan_only)
+    run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint)

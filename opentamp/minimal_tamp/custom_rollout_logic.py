@@ -7,15 +7,71 @@ class AbstractCustomRolloutLogic:
         pass
 
     def get_action_from_plan_act_at_t(self, plan, act_num, t):
+        """
+        Extracts a low-level action from the plan at time t.
+        
+        This method converts a high-level plan action into a concrete
+        low-level action that can be executed in the environment.
+        
+        Args:
+            plan: The Plan object containing the action
+            act_num: The index of the action in the plan
+            t: The timestep within the action
+            
+        Returns:
+            The low-level action to execute
+        """
         raise NotImplementedError("Subclasses must implement this method")
     
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
+        """
+        Extracts task parameters from the plan at time t.
+        
+        Task parameters provide additional context for the action,
+        such as target positions or object properties.
+        
+        Args:
+            plan: The Plan object containing the action
+            act_num: The index of the action in the plan
+            t: The timestep within the action
+            
+        Returns:
+            Task parameters as a numpy array
+        """
         return np.array([0.0])
     
-    def env_step_rollout(self, env, plan, a_num, new_samples): # need new_samples as eventually will need dependence on the simulator output (add state to samples?)
+    def env_step_rollout(self, env, plan, a_num, new_samples):
+        """
+        Updates the environment during rollout.
+        
+        This method simulates the execution of an action during rollout
+        and returns an updated environment reflecting the new state.
+        
+        Args:
+            env: The planning context environment
+            plan: The Plan object containing the executed action
+            a_num: The index of the executed action in the plan
+            new_samples: Dictionary of collected samples
+            
+        Returns:
+            The updated planning context environment
+        """
         raise NotImplementedError("Subclasses must implement this method")
     
     def postproc_obs(self, obs, task_param):
+        """
+        Processes observations with task parameters, to return combined state representation.
+        
+        This method combines raw observations with task parameters
+        to create a more informative state representation.
+        
+        Args:
+            obs: The raw observation
+            task_param: Task parameters
+            
+        Returns:
+            Processed observation
+        """
         return obs
     
 
