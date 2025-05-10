@@ -1,6 +1,6 @@
 import os
 
-import pybullet as P
+# import pybullet as P
 from opentamp.core.util_classes.viewer import PyBulletViewer
 
 from opentamp.core.internal_repr import problem, state
@@ -209,13 +209,15 @@ class ParseProblemConfig(object):
 
         if env is None:
             try:
-                P.disconnect()
+                # P.disconnect()
+                pass
             except:
                 pass
 
             if not visual:
-                env = P.connect(P.DIRECT)
-                P.resetSimulation()
+                # env = P.connect(P.DIRECT)
+                # P.resetSimulation()
+                env = None
             else:
                 pbv = PyBulletViewer()
                 pbv = pbv.create_viewer()
