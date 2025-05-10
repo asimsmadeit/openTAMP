@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import argparse
 from glob import glob
+import json
 
 def smooth_losses(losses, window_size=50):
     """Apply smoothing to the loss values using a moving average."""
@@ -163,6 +164,139 @@ def plot_losses(trial_name, smooth=True, window_size=50, save_fig=True):
     # Show the plot
     plt.show()
 
+## TODO: should consume a list of metrics to plot, and submodule them all in one jpeg
+def plot_metrics(trial_name):
+    """
+    Plot custom metrics (e.g., success rate) from JSON files in the stats subdirectory of a trial.
+
+    This function:
+    1. Enumerates all JSON files in the trial's 'stats' subdirectory.
+    2. Loads each JSON and extracts 'success rate' and 'timestamp' metrics from lists of dicts.
+    3. Plots success rate vs. standardized timestamp (relative to the first timestamp found), with a smoothing line.
+
+    Args:
+        trial_name: Name of the trial directory in experiment_logs or a full path.
+    """
+    # Construct the path to the trial directory
+    base_path = 'experiment_logs'
+    if os.path.exists(trial_name) and os.path.isdir(trial_name):
+        trial_path = trial_name
+    else:
+        if os.path.exists(os.path.join(base_path, trial_name)):
+            trial_path = os.path.join(base_path, trial_name)
+        else:
+            from glob import glob
+            matching_dirs = glob(os.path.join(base_path, f"{trial_name}_*"))
+            if matching_dirs:
+                matching_dirs.sort(key=os.path.getmtime)
+                trial_path = matching_dirs[-1]
+                print(f"Using latest matching trial: {trial_path}")
+            else:
+                print(f"Error: Trial directory '{trial_name}' not found in {base_path}")
+                return
+
+    stats_dir = os.path.join(trial_path, 'stats')
+    if not os.path.exists(stats_dir):
+        print(f"Error: Stats directory not found at {stats_dir}")
+        return
+
+    # Find all JSON files in the stats directory
+    json_files = [os.path.join(stats_dir, f) for f in os.listdir(stats_dir) if f.endswith('.json')]
+    if not json_files:
+        print(f"No JSON stats files found in {stats_dir}")
+        return
+
+    # Load all metrics
+    all_timestamps = []
+    all_success_rates = []
+    for json_file in json_files:
+        try:
+            with open(json_file, 'r') as f:
+                data = json.load(f)
+            # If the file contains a list, iterate through it
+            if isinstance(data, list):
+                for entry in data:
+                    # Accept "is_success" as the metric (boolean)
+                    if "is_success" in entry:
+                        success_rate = float(entry["is_success"])
+                    else:
+                        continue
+
+                    # Accept "timestamp" as the time key
+                    if "timestamp" in entry:
+                        timestamp = entry["timestamp"]
+                    elif "timestep" in entry:
+                        timestamp = entry["timestep"]
+                    elif "time" in entry:
+                        timestamp = entry["time"]
+                    else:
+                        continue
+
+                    all_timestamps.append(timestamp)
+                    all_success_rates.append(success_rate)
+            elif isinstance(data, dict):
+                # Fallback: handle single dict as before
+                if "is_success" in data:
+                    success_rate = float(data["is_success"])
+                else:
+                    continue
+
+                if "timestamp" in data:
+                    timestamp = data["timestamp"]
+                elif "timestep" in data:
+                    timestamp = data["timestep"]
+                elif "time" in data:
+                    timestamp = data["time"]
+                else:
+                    continue
+
+                all_timestamps.append(timestamp)
+                all_success_rates.append(success_rate)
+        except Exception as e:
+            print(f"Error reading {json_file}: {e}")
+
+    if not all_timestamps:
+        print("No valid metrics found.")
+        return
+
+    # Standardize timestamps to start at zero
+    min_timestamp = min(all_timestamps)
+    standardized_timestamps = [t - min_timestamp for t in all_timestamps]
+
+    # Sort by timestamp for plotting
+    sorted_pairs = sorted(zip(standardized_timestamps, all_success_rates))
+    standardized_timestamps, all_success_rates = zip(*sorted_pairs)
+
+    # Plot
+    plt.figure(figsize=(10, 6))
+    def smooth_curve(y, window_size=25):
+        if len(y) < window_size:
+            return y
+        y = np.array(y)
+        smoothed = np.zeros_like(y, dtype=float)
+        for i in range(len(y)):
+            start = max(0, i - window_size // 2)
+            end = min(len(y), i + window_size // 2 + 1)
+            smoothed[i] = np.mean(y[start:end])
+        return smoothed
+
+    smoothed_success = smooth_curve(all_success_rates, window_size=25)
+    plt.plot(standardized_timestamps, smoothed_success, color='red', linewidth=2, label='Smoothed')
+
+    plt.xlabel('Time since start of rollouts (seconds)')
+    plt.ylabel('Success Rate')
+    plt.title(f'Success Rate vs. Time for {os.path.basename(trial_path)}')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.legend()
+
+    # Save the plot
+    save_path = os.path.join(trial_path, 'success_rate_vs_time.png')
+    plt.savefig(save_path, dpi=150)
+    print(f"Success rate plot saved to {save_path}")
+
+    plt.show()
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Plot training losses from a trial')
     parser.add_argument('trial_name', type=str, help='Name or path of the trial directory')
@@ -178,3 +312,7 @@ if __name__ == "__main__":
         window_size=args.window_size,
         save_fig=not args.no_save
     ) 
+
+    plot_metrics(
+        trial_name=args.trial_name
+    )

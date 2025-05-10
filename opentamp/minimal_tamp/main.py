@@ -48,7 +48,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     env = config['sim_cls']()
     observation, _ = env.reset()
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda else "cpu")
     
     # Initialize variables for rollout
     frames = [env.render()]
@@ -153,12 +154,13 @@ def save_gif(frames, animate_path, idx):
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000):
+    def __init__(self, max_size=10000, device=None):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
         self.max_size = max_size
         self.is_sequence = False
+        self.device = device or torch.device("cpu")
         
     def __len__(self):
         with self.data_lock:
@@ -221,11 +223,11 @@ class ThreadSafeDataset(Dataset):
                             padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
                         padded_states.append(padded_s)
                     
-                    states_tensor = torch.FloatTensor(padded_states)
+                    states_tensor = torch.FloatTensor(padded_states).to(self.device)
                 else:
-                    states_tensor = torch.FloatTensor(states)
+                    states_tensor = torch.FloatTensor(states).to(self.device)
                 
-                actions_tensor = torch.FloatTensor(actions)
+                actions_tensor = torch.FloatTensor(actions).to(self.device)
                 return states_tensor, actions_tensor
             
             dataset = torch.utils.data.TensorDataset(
@@ -274,9 +276,9 @@ class ThreadSafeDataset(Dataset):
                         padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
                     padded_states.append(padded_s)
                 
-                return torch.FloatTensor(padded_states), torch.FloatTensor(selected_actions)
+                return torch.FloatTensor(padded_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
             else:
-                return torch.FloatTensor(selected_states), torch.FloatTensor(selected_actions)
+                return torch.FloatTensor(selected_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
     def __init__(self, max_trajectories=100):
@@ -858,6 +860,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     time_before_rollout = config.get('time_before_rollout', 2 * 60)  # seconds
     total_run_time = config.get('total_run_time', 5 * 60)  # seconds
     recur_hl = config.get('recur_hl', True)
+    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
 
     # Read the domain file and extract action keys
     import json
@@ -943,10 +947,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     # Create thread-safe shared dataset and sample queue
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset()
-    shared_datasets['hl_param'] = ThreadSafeDataset()
+    shared_datasets['hl'] = ThreadSafeDataset(device=device)
+    shared_datasets['hl_param'] = ThreadSafeDataset(device=device)
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset()
+        shared_datasets[act] = ThreadSafeDataset(device=device)
     
     # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
     trajectory_dataset = ThreadSafeTrajectoryDataset()
@@ -960,8 +964,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     for i in range(num_plan_servers):
         plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i))
     
-    # Move models to GPU if available
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    # Move models to GPU if available and enabled in config
+    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda else "cpu")
     print(f"Using device: {device}")
 
     for policy, model in config['model_dict'].items():

@@ -415,6 +415,7 @@ config = {
     'time_before_rollout': 20 * 60,    # seconds
     'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
+    'use_cuda_if_avail': True,
 }
 
 def get_config():
