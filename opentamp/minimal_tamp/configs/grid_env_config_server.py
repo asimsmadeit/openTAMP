@@ -611,8 +611,9 @@ config = {
     'recur_hl': True,
     'use_cuda_if_avail': True,
     # Training parameters
-    'batch_size': 256,              # Batch size for training
-    'learning_rate': 1e-5,            # Learning rate for all models
+    'batch_size': 64,              # Batch size for training
+    'learning_rate': 1e-4,            # Learning rate for all models
+    'separate_hl_param': False
 }
 
 def get_config():

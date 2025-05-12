@@ -2,7 +2,7 @@ from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files,
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
-def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, task_param, sample_arr, frames_arr):
+def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, task_param, sample_arr, frames_arr, separate_hl_param=False):
     """
     Executes a single action from the plan.
     
@@ -36,7 +36,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, t
         observation = new_observation
     return observation
 
-def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan'):
+def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False):
     """
     Executes a plan and handles failures through replanning.
     
@@ -65,7 +65,10 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     """
     start_act, num_fail = 0, 0
     plan, final_env = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, label=label) # drop the updated env, need to refine agianst true state
-    samples, frames = {act: [] for act in acts + ['hl', 'hl_param']}, []
+    if separate_hl_param:
+        samples, frames = {act: [] for act in acts + ['hl'] + ['hl_param_' + act1 for act1 in acts]}, []
+    else:
+        samples, frames = {act: [] for act in acts + ['hl', 'hl_param']}, []
     init_obs_arr = [init_obs.copy()]
 
     # if plan is unsolvable, return None
@@ -88,14 +91,22 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 if act_lst == act.name:
                     if recur_hl:
                         samples['hl'].extend([(np.vstack(init_obs_arr[-5:]), act_lst_idx) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
-                        samples['hl_param'].extend([(np.vstack(init_obs_arr[-5:]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                        if separate_hl_param:
+                            samples['hl_param_' + act.name].extend([(np.vstack(init_obs_arr[-5:]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                        else:
+                            samples['hl_param'].extend([(np.vstack(init_obs_arr[-5:]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                     else:
                         samples['hl'].extend([(init_obs, act_lst_idx) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
-                        samples['hl_param'].extend([(init_obs, custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                        if separate_hl_param:
+                            samples['hl_param_' + act.name].extend([(init_obs, custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                        else:
+                            samples['hl_param'].extend([(init_obs, custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                     break
 
-            init_obs = rollout_action(plan, env, custom_rollout_logic, act_idx, init_obs, samples['hl_param'][-1][1], samples[act.name], frames)
-            init_obs_arr.append(init_obs.copy())
+            last_hl_param = samples['hl_param_' + act.name][-1][1] if separate_hl_param else samples['hl_param'][-1][1]
+
+            init_obs = rollout_action(plan, env, custom_rollout_logic, act_idx, init_obs, last_hl_param, samples[act.name], frames)
+            init_obs_arr.insert(0, init_obs.copy())
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx, samples) # advance by one action, if successful
             if act_idx == len(plan.actions) - 1:
                 if recur_hl:
@@ -123,7 +134,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             if plan is None:
                 return None, env, samples, frames
 
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan'):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False):
     """
     Produces and executes a plan for the given problem.
     
@@ -150,4 +161,4 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     """
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx)
     env.pln_ctx = pln_ctx # planning environment for the planner
-    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label)
+    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param)

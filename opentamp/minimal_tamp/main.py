@@ -12,10 +12,11 @@ import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan
+import wandb
 import pickle
 
 
-def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None):
+def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
     """
     Executes a learned policy in the environment.
     
@@ -62,7 +63,11 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     
     # Load the trained model
     loaded_models = {}
-    for pol_name in acts + ['hl', 'hl_param']:
+    if separate_hl_param:
+        act_names = acts + ['hl'] + ['hl_param_' + act for act in acts]
+    else:
+        act_names = acts + ['hl', 'hl_param']
+    for pol_name in act_names:
         lock = model_locks[pol_name] if model_locks else threading.Lock()
         with lock:
             loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
@@ -89,7 +94,11 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             print('Hl action tensor shape rollout: ', hl_obs_tensor.shape)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
-            hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
+            if separate_hl_param:
+                if hl_action < len(acts):
+                    hl_param = loaded_models['hl_param_' + acts[hl_action]](hl_obs_tensor).squeeze().cpu().numpy()
+            else:
+                hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
@@ -327,7 +336,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False):
         """
         Initializes the PlanServer.
         
@@ -345,6 +354,7 @@ class PlanServer():
         self.running = True
         self.recur_hl = recur_hl
         self.idx = idx
+        self.separate_hl_param = separate_hl_param
 
     def run(self):
         """
@@ -383,7 +393,8 @@ class PlanServer():
                 pln_ctx,
                 init_obs,
                 label='plan_server_'+str(self.idx),
-                recur_hl=self.recur_hl
+                recur_hl=self.recur_hl,
+                separate_hl_param=self.separate_hl_param
             )
             # populate each training job
             for pol_name, pol_samples in samples.items():
@@ -409,7 +420,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False):
         """
         Initializes the RolloutServer.
         
@@ -433,7 +444,7 @@ class RolloutServer():
         self.stats_dicts = []
         self.recur_hl = recur_hl
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
-        
+        self.separate_hl_param = separate_hl_param
         # Create stats directory if it doesn't exist
         self.stats_dir = os.path.join(os.path.dirname(self.model_save_path), "stats")
         os.makedirs(self.stats_dir, exist_ok=True)
@@ -471,7 +482,8 @@ class RolloutServer():
                     animate_path=animate_path,
                     recur_hl=self.recur_hl,
                     return_frames=True,
-                    model_locks=self.model_locks
+                    model_locks=self.model_locks,
+                    separate_hl_param=self.separate_hl_param
                 )
                 
                 # Store the trajectory if we have a dataset
@@ -865,6 +877,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
     batch_size = config.get('batch_size', 64)
     learning_rate = config.get('learning_rate', 0.001)
+    separate_hl_param = config.get('separate_hl_param', False)
 
     # Read the domain file and extract action keys
     import json
@@ -939,7 +952,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             env,
             pln_ctx,
             init_obs,
-            recur_hl=recur_hl
+            recur_hl=recur_hl,
+            separate_hl_param=separate_hl_param
         )
 
         if frames:
@@ -951,7 +965,12 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create thread-safe shared dataset and sample queue
     shared_datasets = {}
     shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size)
-    shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size)
+    if separate_hl_param:
+        for act in acts:
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size)
+    else:
+        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size)
+    
     for act in acts:
         shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size)
     
@@ -965,7 +984,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create data collection server
     plan_servers = []
     for i in range(num_plan_servers):
-        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i))
+        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i, separate_hl_param=separate_hl_param))
     
     # Move models to GPU if available and enabled in config
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
@@ -1004,7 +1023,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             trajectory_dataset=trajectory_dataset,
             recur_hl=recur_hl,
             idx=i,
-            model_locks=model_locks  # <-- pass the lock dict
+            model_locks=model_locks,
+            separate_hl_param=separate_hl_param
         ))
     
     # Start plan servers in separate threads immediately
@@ -1095,7 +1115,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     # Run final rollouts with the trained model
     for i in range(num_rollouts):
-        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl)
+        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
 
 
 if __name__ == "__main__":

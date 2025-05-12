@@ -598,7 +598,8 @@ config = {
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(4, 3),
-        'hl_param': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
@@ -612,7 +613,8 @@ config = {
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
     'batch_size': 128,                 # Batch size for training
-    'learning_rate': 0.00001,           # Learning rate for all models
+    'learning_rate': 0.00001, 
+    'separate_hl_param': True
 }
 
 def get_config():
