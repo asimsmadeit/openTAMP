@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan
-import wandb
 import pickle
 
 
@@ -79,13 +78,13 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     for _ in range(max_num_acts):
         # Convert observation to tensor for model input
         hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
-        init_states.append(observation.copy())
+        init_states.insert(0, observation.copy())
         
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
             # Stack all initial states into a single tensor for hierarchical decision making
             if recur_hl:
-                stacked_states = np.vstack(init_states[-5:])
+                stacked_states = np.vstack(init_states[:5])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)

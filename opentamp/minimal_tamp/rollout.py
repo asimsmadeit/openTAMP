@@ -90,11 +90,11 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             for act_lst_idx, act_lst in enumerate(acts):
                 if act_lst == act.name:
                     if recur_hl:
-                        samples['hl'].extend([(np.vstack(init_obs_arr[-5:]), act_lst_idx) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                        samples['hl'].extend([(np.vstack(init_obs_arr[:5]), act_lst_idx) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                         if separate_hl_param:
-                            samples['hl_param_' + act.name].extend([(np.vstack(init_obs_arr[-5:]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                            samples['hl_param_' + act.name].extend([(np.vstack(init_obs_arr[:5]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                         else:
-                            samples['hl_param'].extend([(np.vstack(init_obs_arr[-5:]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
+                            samples['hl_param'].extend([(np.vstack(init_obs_arr[:5]), custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, act.active_timesteps[0])) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                     else:
                         samples['hl'].extend([(init_obs, act_lst_idx) for _ in range(act.active_timesteps[1] - act.active_timesteps[0])])
                         if separate_hl_param:
@@ -110,7 +110,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx, samples) # advance by one action, if successful
             if act_idx == len(plan.actions) - 1:
                 if recur_hl:
-                    samples['hl'].extend([(np.vstack(init_obs_arr[-5:]), len(acts)) for _ in range(20)])
+                    samples['hl'].extend([(np.vstack(init_obs_arr[:5]), len(acts)) for _ in range(20)])
                 else:
                     samples['hl'].extend([(init_obs, len(acts)) for _ in range(20)])
                 plan_success = True
