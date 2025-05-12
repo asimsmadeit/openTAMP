@@ -154,14 +154,14 @@ def save_gif(frames, animate_path, idx):
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000, device=None):
+    def __init__(self, max_size=10000, device=None, batch_size=64):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
         self.max_size = max_size
         self.is_sequence = False
         self.device = device or torch.device("cpu")
-        
+        self.batch_size = batch_size
     def __len__(self):
         with self.data_lock:
             return len(self.states)
@@ -192,7 +192,7 @@ class ThreadSafeDataset(Dataset):
             # Return as-is without converting to numpy array to preserve sequence dimensions
             return self.states, self.actions
     
-    def get_dataloader(self, batch_size=64, shuffle=True):
+    def get_dataloader(self, shuffle=True):
         with self.data_lock:
             if not self.states:
                 return None
@@ -237,20 +237,20 @@ class ThreadSafeDataset(Dataset):
             
             return DataLoader(
                 dataset,
-                batch_size=batch_size,
+                batch_size=self.batch_size,
                 shuffle=shuffle,
                 collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch])
             )
         
-    def get_random_subset(self, batch_size=64):
+    def get_random_subset(self):
         with self.data_lock:
             if not self.states:
                 return None, None
                 
-            if len(self.states) <= batch_size:
+            if len(self.states) <= self.batch_size:
                 indices = range(len(self.states))
             else:
-                indices = np.random.choice(len(self.states), batch_size, replace=False)
+                indices = np.random.choice(len(self.states), self.batch_size, replace=False)
             
             selected_states = [self.states[i] for i in indices]
             selected_actions = [self.actions[i] for i in indices]
@@ -596,7 +596,7 @@ class TrainServer():
     4. Saves sample datapoints for analysis
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, learning_rate=0.001):
         """
         Initializes the TrainServer.
         
@@ -617,6 +617,7 @@ class TrainServer():
         self.running = True
         self.project_name = project_name
         self.use_wandb = False
+        self.learning_rate = learning_rate
         
         # Move model to GPU if available
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -650,7 +651,7 @@ class TrainServer():
                 # If queue is empty, get random subset from shared dataset
                 states, actions = None, None
                 if len(self.shared_dataset) > 100:  # Only if we have enough samples
-                    states, actions = self.shared_dataset.get_random_subset(batch_size=64)
+                    states, actions = self.shared_dataset.get_random_subset()
             
                 if states is not None and actions is not None:
                     # Train incrementally on new batch
@@ -659,7 +660,7 @@ class TrainServer():
                     states = states.to(self.device)
                     actions = actions.to(self.device)
 
-                    optimizer = torch.optim.Adam(self.model.parameters(), lr=0.0001, weight_decay=0.0001)
+                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
                     
                     # NOTE: violates code contract, should come from the policy classes
                     # Use different loss functions based on policy type
@@ -726,7 +727,7 @@ class TrainServer():
                     # Save sample datapoints
                     if len(self.shared_dataset) > 0:
                         # Get 20 random samples from the dataset
-                        sample_states, sample_actions = self.shared_dataset.get_random_subset(batch_size=min(20, len(self.shared_dataset)))
+                        sample_states, sample_actions = self.shared_dataset.get_random_subset()
                         
                         # Create a dictionary with the samples
                         samples_data = {
@@ -802,7 +803,7 @@ class TrainServer():
             # Save final sample datapoints
             if len(self.shared_dataset) > 0:
                 # Get 20 random samples from the dataset
-                sample_states, sample_actions = self.shared_dataset.get_random_subset(batch_size=min(20, len(self.shared_dataset)))
+                sample_states, sample_actions = self.shared_dataset.get_random_subset()
                 
                 # Create a dictionary with the samples
                 samples_data = {
@@ -862,6 +863,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     recur_hl = config.get('recur_hl', True)
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
+    batch_size = config.get('batch_size', 64)
+    learning_rate = config.get('learning_rate', 0.001)
 
     # Read the domain file and extract action keys
     import json
@@ -947,10 +950,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     # Create thread-safe shared dataset and sample queue
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(device=device)
-    shared_datasets['hl_param'] = ThreadSafeDataset(device=device)
+    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size)
+    shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size)
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(device=device)
+        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size)
     
     # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
     trajectory_dataset = ThreadSafeTrajectoryDataset()
@@ -986,7 +989,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             policy,
             model_save_path=trial_path + "/weights",
             project_name=trial_name,
-            model_lock=model_locks[policy]  # <-- pass the lock
+            model_lock=model_locks[policy],
+            learning_rate=learning_rate
         )
         model_training_servers.append(model_training_server)
 

@@ -54,7 +54,7 @@ class SimpleNetMSE(nn.Module):
         return nn.functional.mse_loss(self.forward(x), target)
 
 class SimpleTransformerNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4):
         super(SimpleTransformerNetCrossEntropy, self).__init__()
         
         # Input projection
@@ -104,7 +104,7 @@ class SimpleTransformerNetCrossEntropy(nn.Module):
 
 
 class SimpleTransformerNetMSE(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4):
         super(SimpleTransformerNetMSE, self).__init__()
         
         # Input projection
@@ -154,7 +154,7 @@ class SimpleTransformerNetMSE(nn.Module):
 
 
 class MultimodalGaussianTransformerNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2, num_modes=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, num_modes=5):
         super(MultimodalGaussianTransformerNet, self).__init__()
         
         # Input projection
@@ -607,9 +607,12 @@ config = {
     'num_rollout_servers': 8,
     'time_before_train': 10 * 60,      # seconds
     'time_before_rollout': 20 * 60,    # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'total_run_time': 120 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,
+    # Training parameters
+    'batch_size': 256,              # Batch size for training
+    'learning_rate': 1e-5,            # Learning rate for all models
 }
 
 def get_config():

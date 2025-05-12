@@ -610,6 +610,9 @@ config = {
     'total_run_time': 5 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
+    # Training parameters
+    'batch_size': 128,                 # Batch size for training
+    'learning_rate': 0.00001,           # Learning rate for all models
 }
 
 def get_config():
