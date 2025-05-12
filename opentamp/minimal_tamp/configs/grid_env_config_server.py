@@ -393,6 +393,200 @@ class MultimodalGaussianNet(nn.Module):
         return nll
 
 
+class MultimodalGaussianSequentialNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=5):
+        super(MultimodalGaussianSequentialNet, self).__init__()
+        self.input_dim = input_dim
+        self.hidden_dim = hidden_dim
+        self.num_modes = num_modes
+        self.output_dim = output_dim
+        self.max_seq_len = 5  # Maximum sequence length to handle
+        
+        # Feedforward layers for processing sequential input
+        self.fc1 = nn.Linear(input_dim * self.max_seq_len, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        
+        # For multimodal Gaussian output
+        # Each mode has: mean (output_dim), log_variance (output_dim), and weight (1)
+        # Total parameters per mode: 2*output_dim + 1
+        self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
+        
+    def forward(self, x, is_sequential=True, dict_output=False):
+        # Handle sequential input
+        if is_sequential and len(x.shape) > 2:
+            # For sequential data, flatten the sequence dimension
+            batch_size, seq_len, feat_dim = x.shape
+            
+            # Pad or truncate sequence to max_seq_len
+            if seq_len < self.max_seq_len:
+                # Pad with zeros
+                padding = torch.zeros((batch_size, self.max_seq_len - seq_len, feat_dim), device=x.device)
+                x = torch.cat([x, padding], dim=1)
+            elif seq_len > self.max_seq_len:
+                # Truncate to max_seq_len (take the most recent observations)
+                x = x[:, -self.max_seq_len:, :]
+            
+            # Flatten the sequence dimension
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        elif not is_sequential and len(x.shape) == 2:
+            # Single observation, repeat it to fill the sequence
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        
+        # Apply feedforward layers
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        
+        # Project to multimodal Gaussian parameters
+        mode_params = self.mode_params(x)  # [batch_size, num_modes * (2*output_dim + 1)]
+        
+        batch_size = x.shape[0]
+        
+        # Reshape to separate the modes and their parameters
+        mode_params = mode_params.view(batch_size, self.num_modes, 2 * self.output_dim + 1)
+        
+        # Extract means, log variances, and weights
+        means = mode_params[:, :, :self.output_dim]  # [batch_size, num_modes, output_dim]
+        log_vars = mode_params[:, :, self.output_dim:2*self.output_dim]  # [batch_size, num_modes, output_dim]
+        weights_logits = mode_params[:, :, -1]  # [batch_size, num_modes]
+        
+        # Apply softmax to get normalized weights
+        weights = torch.softmax(weights_logits, dim=1)  # [batch_size, num_modes]
+        
+        if dict_output:
+            return {
+                'means': means,
+                'log_vars': log_vars,
+                'weights': weights
+            }
+        else:
+            mode_idx = torch.multinomial(weights, 1).squeeze(1)  # [batch_size]
+            batch_indices = torch.arange(x.shape[0], device=x.device)
+            selected_means = means[batch_indices, mode_idx]  # [batch_size, output_dim]
+            selected_vars = torch.exp(log_vars[batch_indices, mode_idx])  # [batch_size, output_dim]
+            
+            epsilon = torch.randn_like(selected_means)  # Standard normal noise
+            samples = selected_means + torch.sqrt(selected_vars) * epsilon  # [batch_size, output_dim]
+            return samples
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential, dict_output=True)
+        
+        # Get the mode with the highest weight for each sample
+        best_mode_idx = torch.argmax(output['weights'], dim=1)  # [batch_size]
+        
+        # Extract the means of the best modes
+        batch_indices = torch.arange(x.shape[0], device=x.device)
+        best_means = output['means'][batch_indices, best_mode_idx]  # [batch_size, output_dim]
+        
+        # For classification tasks, get the class with highest probability
+        if best_means.shape[1] > 1:  # If output_dim > 1, treat as classification
+            _, predicted_class = torch.max(best_means, dim=1)
+            return predicted_class
+        else:  # For regression, return the mean value
+            return best_means.squeeze(-1)
+    
+    def loss_function(self, x, target, is_sequential=True):
+        """
+        Compute negative log-likelihood loss for multimodal Gaussian distribution
+        
+        Args:
+            x: Input tensor
+            target: Target tensor of shape [batch_size, output_dim]
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Negative log-likelihood loss
+        """
+        output = self.forward(x, is_sequential, dict_output=True)
+        means = output['means']  # [batch_size, num_modes, output_dim]
+        log_vars = output['log_vars']  # [batch_size, num_modes, output_dim]
+        weights = output['weights']  # [batch_size, num_modes]
+        
+        batch_size = x.shape[0]
+        
+        # Expand target to compare with each mode
+        target = target.unsqueeze(1).expand(-1, self.num_modes, -1)  # [batch_size, num_modes, output_dim]
+        
+        # Compute negative log-likelihood for each mode
+        vars = torch.exp(log_vars)
+        exponent = -0.5 * torch.sum((target - means)**2 / vars, dim=2)  # [batch_size, num_modes]
+        normalizer = -0.5 * torch.sum(log_vars, dim=2)  # [batch_size, num_modes]
+        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi))
+        
+        # Weight the log probabilities by the mode weights
+        weighted_log_probs = torch.log(weights) + log_probs  # [batch_size, num_modes]
+        
+        # Use log-sum-exp trick for numerical stability
+        max_log_probs = torch.max(weighted_log_probs, dim=1, keepdim=True)[0]
+        log_sum = max_log_probs + torch.log(torch.sum(
+            torch.exp(weighted_log_probs - max_log_probs), dim=1, keepdim=True))
+        
+        # Negative log-likelihood
+        nll = -torch.mean(log_sum)
+        
+        return nll
+
+
+class SimpleSequentialNetCrossEntropy(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5):
+        super(SimpleSequentialNetCrossEntropy, self).__init__()
+        self.input_dim = input_dim
+        self.output_dim = output_dim
+        self.hidden_dim = hidden_dim
+        self.max_seq_len = max_seq_len
+        
+        # Feedforward layers for processing sequential input
+        self.fc1 = nn.Linear(input_dim * max_seq_len, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        
+    def forward(self, x, is_sequential=True):
+        # Handle sequential input
+        if is_sequential and len(x.shape) > 2:
+            # For sequential data, process the sequence
+            batch_size, seq_len, feat_dim = x.shape
+            
+            # Pad or truncate sequence to max_seq_len
+            if seq_len < self.max_seq_len:
+                # Pad with zeros
+                padding = torch.zeros((batch_size, self.max_seq_len - seq_len, feat_dim), device=x.device)
+                x = torch.cat([x, padding], dim=1)
+            elif seq_len > self.max_seq_len:
+                # Truncate to max_seq_len (take the most recent observations)
+                x = x[:, -self.max_seq_len:, :]
+            
+            # Flatten the sequence dimension
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        elif not is_sequential and len(x.shape) == 2:
+            # Single observation, repeat it to fill the sequence
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        
+        # Apply feedforward layers
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        x = self.fc4(x)
+        
+        return x
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+
 config = {
     'trial_name': 'sample_grip_history',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
@@ -403,8 +597,8 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleTransformerNetCrossEntropy(4, 3),
-        'hl_param': MultimodalGaussianTransformerNet(4, 2),
+        'hl': SimpleSequentialNetCrossEntropy(4, 3),
+        'hl_param': MultimodalGaussianSequentialNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
