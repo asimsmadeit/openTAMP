@@ -598,7 +598,8 @@ config = {
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(4, 3),
-        'hl_param': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
