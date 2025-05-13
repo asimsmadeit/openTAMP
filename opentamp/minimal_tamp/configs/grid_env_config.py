@@ -152,23 +152,35 @@ class SimpleTransformerNetMSE(nn.Module):
         return nn.functional.mse_loss(logits, target)
     
 
-
 class MultimodalGaussianTransformerNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2, num_modes=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, num_modes=5, max_seq_len=100):
         super(MultimodalGaussianTransformerNet, self).__init__()
         
         # Input projection
         self.input_projection = nn.Linear(input_dim, hidden_dim)
         
-        # Transformer encoder layers
+        # Standard Transformer positional encoding
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, hidden_dim))
+        
+        # Layer normalization
+        self.input_norm = nn.LayerNorm(hidden_dim)
+        
+        # Transformer encoder layers with causal mask
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=hidden_dim,
             nhead=num_heads,
             dim_feedforward=hidden_dim * 4,
-            dropout=0.1,
-            batch_first=True
+            dropout=0.2,
+            batch_first=True,
+            norm_first=True  # Apply normalization before each sub-layer
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        
+        # Create causal mask
+        self.register_buffer("causal_mask", self._create_causal_mask(max_seq_len))
+        
+        # Output layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
         
         # For multimodal Gaussian output
         self.num_modes = num_modes
@@ -178,22 +190,48 @@ class MultimodalGaussianTransformerNet(nn.Module):
         # Total parameters per mode: 2*output_dim + 1
         self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
         
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        # Create standard sinusoidal positional encoding
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)  # [1, max_seq_len, d_model]
+    
+    def _create_causal_mask(self, max_seq_len):
+        # Create a causal mask (upper triangular with True values)
+        mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
+        return mask
+    
     def forward(self, x, is_sequential=True, dict_output=False):
         # x shape: [batch_size, seq_len, input_dim]
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)
+            
+        batch_size, seq_len, _ = x.shape
         
         # Project input to hidden dimension
         x = self.input_projection(x)  # [batch_size, seq_len, hidden_dim]
         
-        # Apply transformer encoder
-        x = self.transformer_encoder(x)  # [batch_size, seq_len, hidden_dim]
+        # Add positional encoding
+        x = x + self.positional_encoding[:, :seq_len, :]
+        
+        # Apply input layer normalization
+        x = self.input_norm(x)
+        
+        # Apply transformer encoder with causal mask
+        mask = self.causal_mask[:seq_len, :seq_len]
+        x = self.transformer_encoder(x, mask=mask, is_causal=True)  # [batch_size, seq_len, hidden_dim]
         
         # Take the last token's representation
         x = x[:, -1, :]  # [batch_size, hidden_dim]
         
+        # Apply output layer normalization
+        x = self.output_norm(x)
+        
         # Project to multimodal Gaussian parameters
         mode_params = self.mode_params(x)  # [batch_size, num_modes * (2*output_dim + 1)]
-        
-        batch_size = x.shape[0]
         
         # Reshape to separate the modes and their parameters
         mode_params = mode_params.view(batch_size, self.num_modes, 2 * self.output_dim + 1)
@@ -212,17 +250,15 @@ class MultimodalGaussianTransformerNet(nn.Module):
                 'log_vars': log_vars,
                 'weights': weights
             }
-
         else:
             mode_idx = torch.multinomial(weights, 1).squeeze(1)  # [batch_size]
-            batch_indices = torch.arange(x.shape[0], device=x.device)
+            batch_indices = torch.arange(batch_size, device=x.device)
             selected_means = means[batch_indices, mode_idx]  # [batch_size, output_dim]
             selected_vars = torch.exp(log_vars[batch_indices, mode_idx])  # [batch_size, output_dim]
             
             epsilon = torch.randn_like(selected_means)  # Standard normal noise
             samples = selected_means + torch.sqrt(selected_vars) * epsilon  # [batch_size, output_dim]
             return samples
-
     
     def predict_as_discrete(self, x, is_sequential=True):
         output = self.forward(x, is_sequential)
