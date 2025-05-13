@@ -11,7 +11,7 @@ import copy
 import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
-from opentamp.minimal_tamp.rollout import produce_plan
+from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE
 import pickle
 
 
@@ -78,19 +78,22 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     for _ in range(max_num_acts):
         # Convert observation to tensor for model input
         hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
-        init_states.insert(0, observation.copy())
+        if BACKWARD_SAMPLE:
+            init_states.insert(0, observation.copy())
+        else:
+            init_states.append(observation.copy())
         
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
             # Stack all initial states into a single tensor for hierarchical decision making
             if recur_hl:
-                stacked_states = np.vstack(init_states[:5])
+                if BACKWARD_SAMPLE:
+                    stacked_states = np.vstack(init_states[:5])
+                else:
+                    stacked_states = np.vstack(init_states[-5:])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
-
-            print('recur_hl: ', recur_hl)
-            print('Hl action tensor shape rollout: ', hl_obs_tensor.shape)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
             if separate_hl_param:
@@ -671,7 +674,7 @@ class TrainServer():
                     states = states.to(self.device)
                     actions = actions.to(self.device)
 
-                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
+                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.01)
                     
                     # NOTE: violates code contract, should come from the policy classes
                     # Use different loss functions based on policy type

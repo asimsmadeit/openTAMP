@@ -154,7 +154,7 @@ class SimpleTransformerNetMSE(nn.Module):
 
 
 class MultimodalGaussianTransformerNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, num_modes=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=512, num_heads=4, num_layers=8, num_modes=5):
         super(MultimodalGaussianTransformerNet, self).__init__()
         
         # Input projection
@@ -588,7 +588,7 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
 
 
 config = {
-    'trial_name': 'sample_grip_history',
+    'trial_name': 'large_transform_taskparam_trial',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
@@ -598,8 +598,8 @@ config = {
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(4, 3),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianTransformerNet(4, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianTransformerNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
