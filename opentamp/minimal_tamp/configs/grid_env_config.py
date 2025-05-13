@@ -623,6 +623,137 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 
+class MultimodalGaussianLSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, num_modes=5, max_seq_len=5):
+        super(MultimodalGaussianLSTMNet, self).__init__()
+        
+        # LSTM for sequence processing
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.1 if num_layers > 1 else 0
+        )
+        
+        # Layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # For multimodal Gaussian output
+        self.num_modes = num_modes
+        self.output_dim = output_dim
+        
+        # Each mode has: mean (output_dim), log_variance (output_dim), and weight (1)
+        # Total parameters per mode: 2*output_dim + 1
+        self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
+    
+    def forward(self, x, is_sequential=True, dict_output=False):
+        # Handle input shape
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)  # Add sequence dimension
+            
+        batch_size, seq_len, _ = x.shape
+        
+        # Apply LSTM
+        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Take the last output
+        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply layer normalization
+        x = self.output_norm(x)
+        
+        # Project to multimodal Gaussian parameters
+        mode_params = self.mode_params(x)  # [batch_size, num_modes * (2*output_dim + 1)]
+        
+        # Reshape to separate the modes and their parameters
+        mode_params = mode_params.view(batch_size, self.num_modes, 2 * self.output_dim + 1)
+        
+        # Extract means, log variances, and weights
+        means = mode_params[:, :, :self.output_dim]  # [batch_size, num_modes, output_dim]
+        log_vars = mode_params[:, :, self.output_dim:2*self.output_dim]  # [batch_size, num_modes, output_dim]
+        weights_logits = mode_params[:, :, -1]  # [batch_size, num_modes]
+        
+        # Apply softmax to get normalized weights
+        weights = torch.softmax(weights_logits, dim=1)  # [batch_size, num_modes]
+        
+        if dict_output:
+            return {
+                'means': means,
+                'log_vars': log_vars,
+                'weights': weights
+            }
+        else:
+            mode_idx = torch.multinomial(weights, 1).squeeze(1)  # [batch_size]
+            batch_indices = torch.arange(batch_size, device=x.device)
+            selected_means = means[batch_indices, mode_idx]  # [batch_size, output_dim]
+            selected_vars = torch.exp(log_vars[batch_indices, mode_idx])  # [batch_size, output_dim]
+            
+            epsilon = torch.randn_like(selected_means)  # Standard normal noise
+            samples = selected_means + torch.sqrt(selected_vars) * epsilon  # [batch_size, output_dim]
+            return samples
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        """
+        Make a discrete prediction by selecting the mode with highest weight.
+        
+        Args:
+            x: Input tensor
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Discrete prediction
+        """
+        output = self.forward(x, is_sequential, dict_output=True)
+        weights = output['weights']  # [batch_size, num_modes]
+        
+        # Select the mode with highest weight
+        _, mode_idx = torch.max(weights, dim=1)  # [batch_size]
+        
+        return mode_idx
+    
+    def loss_function(self, x, target, is_sequential=True):
+        """
+        Compute negative log-likelihood loss for multimodal Gaussian.
+        
+        Args:
+            x: Input tensor
+            target: Target tensor
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Negative log-likelihood loss
+        """
+        output = self.forward(x, is_sequential, dict_output=True)
+        means = output['means']  # [batch_size, num_modes, output_dim]
+        log_vars = output['log_vars']  # [batch_size, num_modes, output_dim]
+        weights = output['weights']  # [batch_size, num_modes]
+        
+        batch_size = x.shape[0]
+        
+        # Expand target to compare with each mode
+        target = target.unsqueeze(1).expand(-1, self.num_modes, -1)  # [batch_size, num_modes, output_dim]
+        
+        # Compute negative log-likelihood for each mode
+        vars = torch.exp(log_vars)
+        exponent = -0.5 * torch.sum((target - means)**2 / vars, dim=2)  # [batch_size, num_modes]
+        normalizer = -0.5 * torch.sum(log_vars, dim=2)  # [batch_size, num_modes]
+        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi))
+        
+        # Weight the log probabilities by the mode weights
+        weighted_log_probs = torch.log(weights) + log_probs  # [batch_size, num_modes]
+        
+        # Use log-sum-exp trick for numerical stability
+        max_log_probs = torch.max(weighted_log_probs, dim=1, keepdim=True)[0]
+        log_sum = max_log_probs + torch.log(torch.sum(
+            torch.exp(weighted_log_probs - max_log_probs), dim=1, keepdim=True))
+        
+        # Negative log-likelihood
+        nll = -torch.mean(log_sum)
+        
+        return nll
+
+
 config = {
     'trial_name': 'sample_grid',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
@@ -634,8 +765,8 @@ config = {
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(4, 3),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(4, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
