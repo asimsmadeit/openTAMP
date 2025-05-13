@@ -607,13 +607,13 @@ config = {
     'num_rollout_servers': 8,
     'time_before_train': 10 * 60,      # seconds
     'time_before_rollout': 20 * 60,    # seconds
-    'total_run_time': 120 * 60,         # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,
     # Training parameters
     'batch_size': 64,              # Batch size for training
     'learning_rate': 1e-4,            # Learning rate for all models
-    'separate_hl_param': False
+    'separate_hl_param': True
 }
 
 def get_config():
