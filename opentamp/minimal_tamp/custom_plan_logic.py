@@ -60,7 +60,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - env.trajectory[ts[1]][:2], axis=1)), :]
         else:
             # Sample 10 random particles
-            random_indices = np.random.choice(len(env.belief_dict['rob']), size=10, replace=False)
+            random_indices = np.random.choice(len(env.belief_dict['rob']), size=100, replace=False)
             random_particles = env.belief_dict['rob'][random_indices]
             
             # Find the densest region among these particles
