@@ -754,6 +754,82 @@ class MultimodalGaussianLSTMNet(nn.Module):
         return nll
 
 
+class CrossEntropyLSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=5):
+        super(CrossEntropyLSTMNet, self).__init__()
+        
+        # LSTM for sequence processing
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.2 if num_layers > 1 else 0
+        )
+        
+        # Layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # Output projection
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        
+        # For handling non-sequential inputs
+        self.max_seq_len = max_seq_len
+        
+    def forward(self, x, is_sequential=True):
+        # Handle input shape
+        if len(x.shape) == 2 and not is_sequential:
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
+        elif len(x.shape) == 2:
+            x = x.unsqueeze(1)  # Add sequence dimension
+            
+        # Apply LSTM
+        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Take the last output
+        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply layer normalization
+        x = self.output_norm(x)
+        
+        # Project to output dimension
+        x = self.output_projection(x)  # [batch_size, output_dim]
+        
+        return x
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        """
+        Make a discrete prediction by selecting the class with highest logit.
+        
+        Args:
+            x: Input tensor
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Discrete prediction
+        """
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    
+    def loss_function(self, x, target, is_sequential=True):
+        """
+        Compute cross-entropy loss for classification.
+        
+        Args:
+            x: Input tensor
+            target: Target tensor (class indices)
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Cross-entropy loss
+        """
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+
 config = {
     'trial_name': 'sample_grid',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
@@ -764,7 +840,7 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleSequentialNetCrossEntropy(4, 3),
+        'hl': CrossEntropyLSTMNet(4, 3),
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(4, 2),
         'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),

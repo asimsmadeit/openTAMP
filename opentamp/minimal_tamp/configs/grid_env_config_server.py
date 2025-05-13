@@ -623,6 +623,93 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 
+class CrossEntropyLSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=5):
+        super(CrossEntropyLSTMNet, self).__init__()
+        
+        # LSTM for sequence processing
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.2 if num_layers > 1 else 0
+        )
+        
+        # Layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # Output layer for classification
+        self.output_layer = nn.Linear(hidden_dim, output_dim)
+        
+        self.input_dim = input_dim
+        self.output_dim = output_dim
+        self.hidden_dim = hidden_dim
+        self.max_seq_len = max_seq_len
+    
+    def forward(self, x, is_sequential=True):
+        # Handle input shape
+        if not is_sequential or len(x.shape) == 2:
+            # Single observation, add sequence dimension
+            x = x.unsqueeze(1)  # [batch_size, 1, feat_dim]
+            
+        batch_size, seq_len, _ = x.shape
+        
+        # Pad or truncate sequence to max_seq_len if needed
+        if seq_len < self.max_seq_len:
+            # Pad with zeros
+            padding = torch.zeros((batch_size, self.max_seq_len - seq_len, self.input_dim), device=x.device)
+            x = torch.cat([x, padding], dim=1)
+        elif seq_len > self.max_seq_len:
+            # Truncate to max_seq_len (take the most recent observations)
+            x = x[:, -self.max_seq_len:, :]
+        
+        # Apply LSTM
+        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Take the last output
+        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply layer normalization
+        x = self.output_norm(x)
+        
+        # Project to output classes
+        logits = self.output_layer(x)  # [batch_size, output_dim]
+        
+        return logits
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        """
+        Make a discrete prediction by selecting the class with highest probability.
+        
+        Args:
+            x: Input tensor
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Discrete prediction
+        """
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    
+    def loss_function(self, x, target, is_sequential=True):
+        """
+        Compute cross-entropy loss for classification.
+        
+        Args:
+            x: Input tensor
+            target: Target tensor (class indices)
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Cross-entropy loss
+        """
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+
 class MultimodalGaussianLSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, num_modes=5, max_seq_len=5):
         super(MultimodalGaussianLSTMNet, self).__init__()
@@ -764,7 +851,7 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleSequentialNetCrossEntropy(4, 3),
+        'hl': CrossEntropyLSTMNet(4, 3),
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(4, 2),
         'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
@@ -779,8 +866,8 @@ config = {
     'recur_hl': True,
     'use_cuda_if_avail': True,
     # Training parameters
-    'batch_size': 64,              # Batch size for training
-    'learning_rate': 1e-4,            # Learning rate for all models
+    'batch_size': 64,                 # Batch size for training
+    'learning_rate': 1e-3,            # Learning rate for all models
     'separate_hl_param': True
 }
 

@@ -14,6 +14,7 @@ import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE
 import pickle
 
+print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
     """
@@ -70,7 +71,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         lock = model_locks[pol_name] if model_locks else threading.Lock()
         with lock:
             loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
-            loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt")))
+            loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
             loaded_models[pol_name].to(device)
             loaded_models[pol_name].eval()  # Set to evaluation mode
     
@@ -82,7 +83,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             init_states.insert(0, observation.copy())
         else:
             init_states.append(observation.copy())
-        
+
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
             # Stack all initial states into a single tensor for hierarchical decision making
@@ -914,7 +915,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         print(f"Running {num_rollouts} rollouts using loaded policy...")
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
-            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl)
+            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
             
         print("Rollouts complete.")
         return

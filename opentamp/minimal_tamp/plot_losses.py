@@ -93,6 +93,9 @@ def plot_losses(trial_name, smooth=True, window_size=50, save_fig=True):
                 print(f"Warning: No losses found in {loss_file}")
                 continue
             
+            # Check for negative losses (e.g., from negative log-likelihood)
+            has_negative_losses = any(loss < 0 for loss in losses)
+            
             # Create x-axis values (iterations)
             iterations = np.arange(len(losses))
             
@@ -115,12 +118,19 @@ def plot_losses(trial_name, smooth=True, window_size=50, save_fig=True):
             # Add some statistics to the plot
             mean_loss = np.mean(losses[-min(100, len(losses)):])
             min_loss = np.min(losses)
-            axes[i].text(0.02, 0.95, f'Recent Mean: {mean_loss:.4f}\nMin: {min_loss:.4f}', 
+            max_loss = np.max(losses)
+            stats_text = f'Recent Mean: {mean_loss:.4f}\nMin: {min_loss:.4f}'
+            if has_negative_losses:
+                stats_text += f'\nMax: {max_loss:.4f}'
+            axes[i].text(0.02, 0.95, stats_text, 
                          transform=axes[i].transAxes, 
                          bbox=dict(facecolor='white', alpha=0.8))
             
             # Use log scale for y-axis if the losses vary widely
-            if max(losses) / max(1e-10, min(losses)) > 100:
+            if has_negative_losses:
+                axes[i].set_yscale('symlog', linthresh=0.1)  # Use symlog for negative values
+                print(f"Using symlog scale for {policy_name} due to negative loss values")
+            elif max(losses) / max(1e-10, min(losses)) > 100:
                 axes[i].set_yscale('log')
                 print(f"Using logarithmic scale for {policy_name} due to wide range of loss values")
             
@@ -137,7 +147,9 @@ def plot_losses(trial_name, smooth=True, window_size=50, save_fig=True):
                 plt.ylabel('Loss')
                 plt.grid(True, alpha=0.3)
                 plt.legend()
-                if max(losses) / max(1e-10, min(losses)) > 100:
+                if has_negative_losses:
+                    plt.yscale('symlog', linthresh=0.1)
+                elif max(losses) / max(1e-10, min(losses)) > 100:
                     plt.yscale('log')
                 plt.tight_layout()
                 
