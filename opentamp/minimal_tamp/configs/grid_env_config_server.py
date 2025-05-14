@@ -54,38 +54,77 @@ class SimpleNetMSE(nn.Module):
         return nn.functional.mse_loss(self.forward(x), target)
 
 class SimpleTransformerNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=2):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=2, max_seq_len=5):
         super(SimpleTransformerNetCrossEntropy, self).__init__()
         
         # Input projection
         self.input_projection = nn.Linear(input_dim, hidden_dim)
         
-        # Transformer encoder layers
+        # Standard Transformer positional encoding
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, hidden_dim))
+        
+        # Layer normalization
+        self.input_norm = nn.LayerNorm(hidden_dim)
+        
+        # Transformer encoder layers with causal mask
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=hidden_dim,
             nhead=num_heads,
-            dim_feedforward=hidden_dim * 4,
+            dim_feedforward=256,
             dropout=0.1,
-            batch_first=True
+            batch_first=True,
+            norm_first=True  # Apply normalization before each sub-layer
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         
+        # Create causal mask
+        self.register_buffer("causal_mask", self._create_causal_mask(max_seq_len))
+        
+        # Output layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
+        
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        # Create standard sinusoidal positional encoding
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)  # [1, max_seq_len, d_model]
+    
+    def _create_causal_mask(self, max_seq_len):
+        # Create a causal mask (upper triangular with True values)
+        mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
+        return mask
         
     def forward(self, x, is_sequential=True):
         if len(x.shape) == 2:
             x = x.unsqueeze(1)
         # x shape: [batch_size, seq_len, input_dim]
         
+        batch_size, seq_len, _ = x.shape
+        
         # Project input to hidden dimension
         x = self.input_projection(x)  # [batch_size, seq_len, hidden_dim]
         
-        # Apply transformer encoder
-        x = self.transformer_encoder(x)  # [batch_size, seq_len, hidden_dim]
+        # Add positional encoding
+        x = x + self.positional_encoding[:, :seq_len, :]
+        
+        # Apply input layer normalization
+        x = self.input_norm(x)
+        
+        # Apply transformer encoder with causal mask
+        mask = self.causal_mask[:seq_len, :seq_len]
+        x = self.transformer_encoder(x, mask=mask, is_causal=True)  # [batch_size, seq_len, hidden_dim]
         
         # Take the last token's representation for classification
         x = x[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply output layer normalization
+        x = self.output_norm(x)
         
         # Project to output dimension
         x = self.output_projection(x)  # [batch_size, output_dim]
@@ -104,38 +143,77 @@ class SimpleTransformerNetCrossEntropy(nn.Module):
 
 
 class SimpleTransformerNetMSE(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, max_seq_len=5):
         super(SimpleTransformerNetMSE, self).__init__()
         
         # Input projection
         self.input_projection = nn.Linear(input_dim, hidden_dim)
         
-        # Transformer encoder layers
+        # Standard Transformer positional encoding
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, hidden_dim))
+        
+        # Layer normalization
+        self.input_norm = nn.LayerNorm(hidden_dim)
+        
+        # Transformer encoder layers with causal mask
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=hidden_dim,
             nhead=num_heads,
             dim_feedforward=hidden_dim * 4,
             dropout=0.1,
-            batch_first=True
+            batch_first=True,
+            norm_first=True  # Apply normalization before each sub-layer
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         
+        # Create causal mask
+        self.register_buffer("causal_mask", self._create_causal_mask(max_seq_len))
+        
+        # Output layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
+        
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        # Create standard sinusoidal positional encoding
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)  # [1, max_seq_len, d_model]
+    
+    def _create_causal_mask(self, max_seq_len):
+        # Create a causal mask (upper triangular with True values)
+        mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
+        return mask
         
     def forward(self, x, is_sequential=True):
         if len(x.shape) == 2:
             x = x.unsqueeze(1)
         # x shape: [batch_size, seq_len, input_dim]
         
+        batch_size, seq_len, _ = x.shape
+        
         # Project input to hidden dimension
         x = self.input_projection(x)  # [batch_size, seq_len, hidden_dim]
         
-        # Apply transformer encoder
-        x = self.transformer_encoder(x)  # [batch_size, seq_len, hidden_dim]
+        # Add positional encoding
+        x = x + self.positional_encoding[:, :seq_len, :]
+        
+        # Apply input layer normalization
+        x = self.input_norm(x)
+        
+        # Apply transformer encoder with causal mask
+        mask = self.causal_mask[:seq_len, :seq_len]
+        x = self.transformer_encoder(x, mask=mask, is_causal=True)  # [batch_size, seq_len, hidden_dim]
         
         # Take the last token's representation for classification
         x = x[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply output layer normalization
+        x = self.output_norm(x)
         
         # Project to output dimension
         x = self.output_projection(x)  # [batch_size, output_dim]
@@ -261,7 +339,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
             return samples
     
     def predict_as_discrete(self, x, is_sequential=True):
-        output = self.forward(x, is_sequential)
+        output = self.forward(x, is_sequential, dict_output=True)
         
         # get the mode with the highest weight for each sample
         best_mode_idx = torch.argmax(output['weights'], dim=1)  # [batch_size]
@@ -842,7 +920,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': 'transformer_taskparam_trial_2layergradclip_cosineschedule',
+    'trial_name': 'transformer_taskparam_trial_2layergradclip_cosineschedule_small_lr+noise',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
@@ -867,7 +945,7 @@ config = {
     'use_cuda_if_avail': True,
     # Training parameters
     'batch_size': 64,                 # Batch size for training
-    'learning_rate': 1e-4,            # Learning rate for all models
+    'learning_rate': 5e-5,            # Learning rate for all models
     'separate_hl_param': True
 }
 

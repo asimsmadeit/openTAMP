@@ -179,77 +179,63 @@ def plot_losses(trial_name, smooth=True, window_size=50, save_fig=True):
 ## TODO: should consume a list of metrics to plot, and submodule them all in one jpeg
 def plot_metrics(trial_name):
     """
-    Plot custom metrics (e.g., success rate) from JSON files in the stats subdirectory of a trial.
-
-    This function:
-    1. Enumerates all JSON files in the trial's 'stats' subdirectory.
-    2. Loads each JSON and extracts 'success rate' and 'timestamp' metrics from lists of dicts.
-    3. Plots success rate vs. standardized timestamp (relative to the first timestamp found), with a smoothing line.
-
+    Plot distance to target over time from metrics.json files in the specified trial directory.
+    
     Args:
-        trial_name: Name of the trial directory in experiment_logs or a full path.
+        trial_name: Name of the trial directory in experiment_logs
     """
     # Construct the path to the trial directory
     base_path = 'experiment_logs'
+    
+    # Check if the trial_name is a full path or just a name
     if os.path.exists(trial_name) and os.path.isdir(trial_name):
         trial_path = trial_name
     else:
+        # If it's just a name, look for it in experiment_logs
         if os.path.exists(os.path.join(base_path, trial_name)):
             trial_path = os.path.join(base_path, trial_name)
         else:
-            from glob import glob
+            # Try to find a directory that starts with the trial name
             matching_dirs = glob(os.path.join(base_path, f"{trial_name}_*"))
             if matching_dirs:
+                # Sort by modification time (newest last)
                 matching_dirs.sort(key=os.path.getmtime)
-                trial_path = matching_dirs[-1]
+                trial_path = matching_dirs[-1]  # Use the newest
                 print(f"Using latest matching trial: {trial_path}")
             else:
                 print(f"Error: Trial directory '{trial_name}' not found in {base_path}")
                 return
-
+    
+    # Path to the metrics directory
     stats_dir = os.path.join(trial_path, 'stats')
+    
     if not os.path.exists(stats_dir):
         print(f"Error: Stats directory not found at {stats_dir}")
         return
-
-    # Find all JSON files in the stats directory
-    json_files = [os.path.join(stats_dir, f) for f in os.listdir(stats_dir) if f.endswith('.json')]
+    
+    # Find all JSON files with metrics
+    json_files = glob(os.path.join(stats_dir, '*.json'))
+    
     if not json_files:
-        print(f"No JSON stats files found in {stats_dir}")
+        print(f"No stats files found in {stats_dir}")
         return
-
-    # Load all metrics
+    
+    print(f"Found {len(json_files)} stats files")
+    
+    # Initialize lists to store data
     all_timestamps = []
-    all_success_rates = []
+    all_distances = []
+    
+    # Process each JSON file
     for json_file in json_files:
         try:
             with open(json_file, 'r') as f:
-                data = json.load(f)
-            # If the file contains a list, iterate through it
-            if isinstance(data, list):
-                for entry in data:
-                    # Accept "is_success" as the metric (boolean)
-                    if "is_success" in entry:
-                        success_rate = float(entry["is_success"])
-                    else:
-                        continue
-
-                    # Accept "timestamp" as the time key
-                    if "timestamp" in entry:
-                        timestamp = entry["timestamp"]
-                    elif "timestep" in entry:
-                        timestamp = entry["timestep"]
-                    elif "time" in entry:
-                        timestamp = entry["time"]
-                    else:
-                        continue
-
-                    all_timestamps.append(timestamp)
-                    all_success_rates.append(success_rate)
-            elif isinstance(data, dict):
-                # Fallback: handle single dict as before
-                if "is_success" in data:
-                    success_rate = float(data["is_success"])
+                data_list = json.load(f)
+                
+            # Process each entry in the list of JSONs
+            for data in data_list:
+                if "dist_to_targ" in data:
+                    distance = data["dist_to_targ"]
                 else:
                     continue
 
@@ -263,7 +249,7 @@ def plot_metrics(trial_name):
                     continue
 
                 all_timestamps.append(timestamp)
-                all_success_rates.append(success_rate)
+                all_distances.append(distance)
         except Exception as e:
             print(f"Error reading {json_file}: {e}")
 
@@ -276,8 +262,8 @@ def plot_metrics(trial_name):
     standardized_timestamps = [t - min_timestamp for t in all_timestamps]
 
     # Sort by timestamp for plotting
-    sorted_pairs = sorted(zip(standardized_timestamps, all_success_rates))
-    standardized_timestamps, all_success_rates = zip(*sorted_pairs)
+    sorted_pairs = sorted(zip(standardized_timestamps, all_distances))
+    standardized_timestamps, all_distances = zip(*sorted_pairs)
 
     # Plot
     plt.figure(figsize=(10, 6))
@@ -292,20 +278,21 @@ def plot_metrics(trial_name):
             smoothed[i] = np.mean(y[start:end])
         return smoothed
 
-    smoothed_success = smooth_curve(all_success_rates, window_size=25)
-    plt.plot(standardized_timestamps, smoothed_success, color='red', linewidth=2, label='Smoothed')
+    smoothed_distances = smooth_curve(all_distances, window_size=25)
+    plt.plot(standardized_timestamps, smoothed_distances, color='blue', linewidth=2, label='Smoothed')
+    plt.scatter(standardized_timestamps, all_distances, color='blue', alpha=0.3, s=10, label='Raw')
 
     plt.xlabel('Time since start of rollouts (seconds)')
-    plt.ylabel('Success Rate')
-    plt.title(f'Success Rate vs. Time for {os.path.basename(trial_path)}')
+    plt.ylabel('Distance to Target')
+    plt.title(f'Distance to Target vs. Time for {os.path.basename(trial_path)}')
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.legend()
 
     # Save the plot
-    save_path = os.path.join(trial_path, 'success_rate_vs_time.png')
+    save_path = os.path.join(trial_path, 'distance_to_target_vs_time.png')
     plt.savefig(save_path, dpi=150)
-    print(f"Success rate plot saved to {save_path}")
+    print(f"Distance to target plot saved to {save_path}")
 
     plt.show()
 

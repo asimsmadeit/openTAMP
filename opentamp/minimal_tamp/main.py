@@ -60,6 +60,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     max_num_acts = 10
     act_hor = 20
     init_states = []
+    act_per_ts = ["Initial State"]
     
     # Load the trained model
     loaded_models = {}
@@ -124,7 +125,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             # Store state and action
             states.append(env.get_state())
             actions.append(action)
-            
+            act_per_ts.append(acts[hl_action])
+
             # Update observation
             observation = next_observation
             
@@ -133,10 +135,9 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                 break
 
     stats_dict = env.compute_stats_dict()
-    print(stats_dict)
 
     if animate_path:
-        save_gif(frames, animate_path, idx)
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts)
 
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
@@ -147,7 +148,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     else:
         return observations, actions, states, is_success, stats_dict
 
-def save_gif(frames, animate_path, idx):
+def save_gif(frames, animate_path, idx, act_per_ts=[]):
     # Save the rollout as a GIF
     print("Saving rollout animation...")
     from matplotlib.animation import FuncAnimation
@@ -157,7 +158,10 @@ def save_gif(frames, animate_path, idx):
     def update(frame_idx):
         ax.clear()
         ax.imshow(frames[frame_idx])
-        ax.set_title(f"Step {frame_idx}")
+        if len(act_per_ts) > 0:
+            ax.set_title(f"Step {frame_idx}, Action {act_per_ts[frame_idx]}")
+        else:
+            ax.set_title(f"Step {frame_idx}")
         ax.axis('off')
         return [ax]
     
@@ -253,7 +257,6 @@ class ThreadSafeDataset(Dataset):
                 shuffle=shuffle,
                 collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch])
             )
-        
     def get_random_subset(self):
         with self.data_lock:
             if not self.states:
@@ -276,21 +279,30 @@ class ThreadSafeDataset(Dataset):
                 padded_states = []
                 for s in selected_states:
                     if hasattr(s, 'shape') and len(s.shape) > 1:
+                        # Add noise to the non-padded part
+                        seq_len, feat_dim = s.shape
+                        noise = np.random.normal(0, 0.1, s.shape)
+                        s_with_noise = s + noise
+                        
                         # Pad sequence to max_seq_len
-                        pad_size = max_seq_len - s.shape[0]
+                        pad_size = max_seq_len - seq_len
                         if pad_size > 0:
-                            padding = np.zeros((pad_size, s.shape[1]))
-                            padded_s = np.vstack([s, padding])
+                            padding = np.zeros((pad_size, feat_dim))
+                            padded_s = np.vstack([s_with_noise, padding])
                         else:
-                            padded_s = s
+                            padded_s = s_with_noise
                     else:
-                        # Convert single state to sequence of length 1
-                        padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
+                        # Convert single state to sequence of length 1 and add noise
+                        noise = np.random.normal(0, 0.1, s.shape)
+                        s_with_noise = s + noise
+                        padded_s = np.vstack([s_with_noise.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
                     padded_states.append(padded_s)
                 
                 return torch.FloatTensor(padded_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
             else:
-                return torch.FloatTensor(selected_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                # Add noise to non-sequential states
+                noisy_states = [s + np.random.normal(0, 0.1, s.shape) for s in selected_states]
+                return torch.FloatTensor(noisy_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
     def __init__(self, max_trajectories=100):
