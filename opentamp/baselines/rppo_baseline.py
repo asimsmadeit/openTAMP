@@ -2,53 +2,67 @@
 #   Configurable Recurrent PPO baseline
 #   Supports any well-defined environment 
 #
+#   To add custom environment metrics, you can add callbacks to your environment.
+#   These metrics will show up in tensorboard.
+#
+#   class MyEnv(...):
+#       ...
+#       def get_step_metrics(self):
+#           return {'example_metric': self.example_metric()}
+#
+#       def get_episode_metrics(self):
+#           return {
+#               'ex_ep_metric_1': self.ex_ep_metric_1(),
+#               'ex_ep_metric_2': self.ex_ep_metric_2()
+#           }
+#
+#   Example baseline run:
+#   python3 rppo_baseline.py \
+#       --env opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper \
+#       --trial_name my_experiment --num_timesteps 5000000 \
+#       --save_dir saved_baselines
+#
+#   Example gif generation from saved model:
+#   python3 rppo_baseline.py \
+#       --env opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper \
+#       --rollout --trial_name my_experiment \
+#       --num_episodes 20
+#
+#   To view logs in tensorboard dashboard (localhost:6006):
+#   tensorboard --logdir saved_baselines/my_experiment/tensorboard_logs
+#
 
 import os
 import sys 
 import argparse
-import random 
 import datetime 
 import importlib
+import traceback 
 
 from PIL import Image
 import numpy as np
-import gymnasium as gym
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 from sb3_contrib import RecurrentPPO
 
-from stable_baselines3.common.evaluation import evaluate_policy
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecNormalize
-from stable_baselines3.common import results_plotter
 from stable_baselines3.common.callbacks import BaseCallback
-# from opentamp.core import *
-# from opentamp.envs.floorplan_env import FloorplanEnv, FloorplanEnvWrapper
+from stable_baselines3.common.logger import configure
+#from stable_baselines3.common.utils import linear_schedule
+
+def linear_schedule(initial_value):
+    def func(progress_remaining):
+        return progress_remaining * initial_value
+    return func
 
 def save_gif(frames, filename='example_baseline.gif', duration=10):
-    img = [Image.fromarray(frame) for frame in frames]
-    img[0].save(filename, save_all=True, append_images=img[1:], duration=duration, loop=0)
-    print(filename + " saved.")
-
-# TODO multiplot
-def save_plot(title, xlabel, ylabel, filename, values, show=True, figsize=(15, 10)):
-    plt.figure(figsize=figsize)
-
-    # generate x axis
-    timesteps = np.arange(len(values))
-    plt.plot(timesteps, values, label='ylabel', linewidth=2)
-
-    plt.title(title, fontsize=16)
-    plt.xlabel(xlabel)
-    plt.ylabel(ylabel)
-    plt.grid(True, alpha=0.3)
-    plt.legend(fontsize=12)
-
-    plt.savefig(filename, bbox_inches='tight', dpi=300)
-
-    if show:
-        plt.show()
-
-    plt.close()
+    try:
+        img = [Image.fromarray(frame) for frame in frames]
+        img[0].save(filename, save_all=True, append_images=img[1:], duration=duration, loop=0)
+        print(filename + " saved.")
+    except Exception as e:
+        print(f"Error saving {filename}: {e}")
 
 # dynamically import environment class from cmdline argument
 def import_env(path):
@@ -68,119 +82,166 @@ def make_env(env_class):
         return env
     return _init
 
-class TrainingMetricCallback(BaseCallback):
+class TrainingCallback(BaseCallback):
     """
     Hook for custom environment-defined metrics
     """
-    def __init__(self,  model, save_path='', display_metrics=True, verbose=2):
-        super(TrainingMetricCallback, self).__init__(verbose)
+    def __init__(self,  model, save_path='', display_metrics=True, success_checkpoint=1.0, checkpoint_interval=500000, verbose=2):
+        super(TrainingCallback, self).__init__(verbose)
 
-        # to impl in envs: get_step_metrics()
-        # ex: get_step_metrics() -> { 'dist_to_target': 50, 'angle': 0.5 }
-        # can use to visualize subrewards 
-        # compile here via _on_step
-
-        self.reward_history = []
         self.step_metric_histories = {}
         self.episode_metric_histories = {}
-        self.model = model # hack?
+        self.model = model
         self.save_path = save_path
+        self.success_checkpoint = success_checkpoint
+        self.checkpoint_interval = checkpoint_interval
         self.display_metrics = display_metrics
 
-        # check if env has callbacks implemented
-        # for now only takes metrics from one environment
+        self.record_step_metrics = False
+        self.record_episode_metrics = False
+
+        self.last_checkpoint_step = 0
+        self.best_success_rate = -float('inf')
+        self.current_interval_step = 0
+    
+    def _on_training_start(self):
         try:
-            self.get_step_metrics = self.training_env.get_attr('get_step_metrics')[0] 
+            self.training_env.get_attr('get_step_metrics')
             self.record_step_metrics = True
-        except AttributeError as _:
-            self.record_step_metrics = False 
+        except (AttributeError, NotImplementedError) as _:
+            self.record_step_metrics = False
 
         try:
-            self.get_episode_metrics = self.training_env.get_attr('get_episode_metrics')[0] 
+            self.training_env.get_attr('get_episode_metrics')
             self.record_episode_metrics = True
-        except AttributeError as _:
-            self.record_episode_metrics = False 
+        except (AttributeError, NotImplementedError) as e:
+            print(f"can't find episode metrics callback {e}")
+            self.record_episode_metrics = False
 
         print(f"Env has step metrics: {self.record_step_metrics}")
         print(f"Env has episode metrics: {self.record_episode_metrics}")
     
     def _on_step(self):
+        self.current_interval_step += 1
         if self.record_step_metrics:
-            step_metrics = self.get_step_metrics()
+            try:
+                step_metrics_list = self.training_env.get_attr('get_step_metrics')
+                
+                all_step_metrics = [env_fn() for env_fn in step_metrics_list]
+                
+                # Use only the first environment's metrics for simplicity
+                # Could also average across environments or track separately
+                step_metrics = all_step_metrics[0]
 
-            for metric, v in step_metrics.items():
-                if metric in self.step_metric_histories:
-                    self.step_metric_histories[metric].append(v)
-                else:
-                    self.step_metric_histories[metric] = [v]
+                for metric, value in step_metrics.items():
+                    self.logger.record(f"step/{metric}", value)
+
+            except Exception as e:
+                print(f"Error getting step metrics: {e}")
+                traceback.print_exc()
+                self.record_step_metrics = False
+
+        # Checkpoint based on timestep interval
+        if self.current_interval_step >= 500000: # hardcoded for now
+            print("\n\n\nsaving checkpoint model\n\n\n")
+            self._save_checkpoint(reason="interval")
+            self.current_interval_step = 0
 
         return True
 
     def _on_rollout_end(self):
+        print(f"_on_rollout_end {self.record_episode_metrics}")
+
         if self.record_episode_metrics:
-            episode_metrics = self.get_episode_metrics()
+            try:
+                episode_metrics_fns = self.training_env.get_attr('get_episode_metrics')
+                all_episode_metrics = [env_fn() for env_fn in episode_metrics_fns]
+                episode_metrics = all_episode_metrics[0]
 
-            for metric, v in episode_metrics.items():
-                if metric in self.episode_metric_histories:
-                    self.episode_metric_histories[metric].append(v)
-                else:
-                    self.episode_metric_histories[metric] = [v]
+                for metric, value in episode_metrics.items():
+                    self.logger.record(f"episode/{metric}", value)
 
+            except Exception as e:
+                print(f"Error getting episode metrics: {e}")
+                traceback.print_exc()
+                self.record_episode_metrics = False
+
+        success_rate = self.logger.name_to_value.get("rollout/success_rate", None)
+        if success_rate is not None:
+            if success_rate > self.best_success_rate and success_rate >= self.success_checkpoint:
+                print(f"New best success rate {success_rate:.3f} (previous {self.best_success_rate:.3f})")
+                self.best_success_rate = success_rate
+                self._save_checkpoint(reason=f"best_success_rate_{success_rate:.3f}")
+
+    def _save_checkpoint(self, reason=""):
+        if not self.save_path:
+            print("No save_path set; skipping checkpoint save.")
+            return
+
+        os.makedirs(self.save_path, exist_ok=True)
+        checkpoint_name = f"checkpoint_{self.num_timesteps}_steps"
+        if reason:
+            checkpoint_name += f"_{reason.replace(' ', '_')}"
+        save_file = os.path.join(self.save_path, checkpoint_name)
+
+        print(f"Saving model checkpoint at {save_file} (Reason: {reason})")
+        self.model.save(save_file)
+
+def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, num_episodes, success_checkpoint, checkpoint_interval, display_metrics, hyperparams, load=False):
     
-    def _on_training_end(self): 
-        if self.episode_metric_histories:
-            for metric in self.episode_metric_histories.keys():
-                save_plot(
-                    f'{metric} vs. Episode', 'Episode', metric,
-                    os.path.join(self.save_path, f'{metric}.png'), np.array(self.episode_metric_histories[metric]),
-                    show = self.display_metrics 
-                )
-
-        if self.step_metric_histories:
-            for metric in self.step_metric_histories.keys():
-                save_plot(
-                    f'{metric} vs. Timestep', 'Timestep', metric,
-                    os.path.join(self.save_path, f'{metric}.png'), np.array(self.step_metric_histories[metric]),
-                    show = self.display_metrics
-                )
-
-
-def train_baseline(trial_dir, num_envs, env_class, num_timesteps, num_episodes, display_metrics, hyperparams):
-    
-    env = DummyVecEnv([make_env(env_class) for _ in range(num_envs)])
+    env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
     env = VecNormalize(env, norm_obs=True, norm_reward=True)
-    
-    model = RecurrentPPO(hyperparams['policy'], env, verbose=hyperparams['verbose'], 
-                         clip_range=hyperparams['clip_range'], 
-                         batch_size=hyperparams['batch_size'],
-                         #n_steps=hyperparams['n_steps'],
-                         learning_rate=hyperparams['lr'],
-                         ent_coef=hyperparams['ent_coef'], device='auto')
+  
+    tensorboard_log = os.path.join(trial_dir, 'tensorboard_logs')
 
-    callback = TrainingMetricCallback(model, trial_dir, display_metrics)
+
+    if load:
+        model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'))
+    else:
+        model = RecurrentPPO(hyperparams['policy'], env, verbose=hyperparams['verbose'],
+                            #clip_range=hyperparams['clip_range'],
+                            batch_size=hyperparams['batch_size'],
+                            #n_steps=hyperparams['n_steps'],
+                            #learning_rate=hyperparams['lr'],
+                            learning_rate=linear_schedule(3e-4),
+                            #ent_coef=linear_schedule(0.01),
+                            target_kl=0.02,
+                            clip_range=linear_schedule(0.2),
+                            max_grad_norm=0.5,
+                            ent_coef=hyperparams['ent_coef'],
+                            #max_grad_norm=hyperparams['max_grad_norm'],
+                            device='cuda',
+                            tensorboard_log=tensorboard_log)
+
+
+    callback = TrainingCallback(model, trial_dir, success_checkpoint, checkpoint_interval, display_metrics)
 
     print(f"Training with {num_timesteps} total timesteps")
-    model.learn(total_timesteps=num_timesteps, callback=callback)
-    
-    mean_reward = custom_eval(model, env, trial_dir, n_eval_episodes=num_episodes)
-    print(f"Mean reward: {mean_reward}")
-    
+
+    model.set_logger(configure(tensorboard_log, ['stdout', 'tensorboard']))
+
+    model.learn(total_timesteps=num_timesteps, callback=callback, log_interval=1)
     model.save(os.path.join(trial_dir, 'saved_model'))
-    return model, env
+    mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes)
+    print(f"Mean reward: {mean_reward}")
+    env.close()
+    
 
 def load_baseline(trial_dir, num_envs, env_class, num_episodes):
-    env = DummyVecEnv([make_env(env_class) for _ in range(num_envs)])
+    env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
     env = VecNormalize(env, norm_obs=True, norm_reward=True)
 
     model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'))
-    mean_reward = custom_eval(model, env, trial_dir, n_eval_episodes=num_episodes) 
+    mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
     print(f"Mean reward: {mean_reward}")
-    return model, env 
+    env.close()
 
-def custom_eval(model, env, trial_dir, n_eval_episodes):
+def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
     print(f"\n\nRolling out on {n_eval_episodes} episodes.")
     all_rewards = []
     
+    env = DummyVecEnv([make_env(env_class)])
+
     for episode in range(n_eval_episodes):
         obs = env.reset()
         lstm_states = None
@@ -203,8 +264,7 @@ def custom_eval(model, env, trial_dir, n_eval_episodes):
             
             episode_starts = terminateds
             
-            if step % 10 == 0:
-                frames.append(env.envs[0].render())
+            frames.append(env.envs[0].render())
             
             done = terminateds[0]
             step += 1
@@ -219,6 +279,7 @@ def custom_eval(model, env, trial_dir, n_eval_episodes):
             save_gif(frames, filename=os.path.join(episodes_dir, f'episode_{episode}.gif'))
     
     mean_reward = np.mean(all_rewards)
+    env.close()
     return mean_reward
 
 if __name__ == '__main__':
@@ -226,20 +287,24 @@ if __name__ == '__main__':
     # general configuration
     parser.add_argument("--trial_name", nargs='?', default='', type=str, help='Name for trial. Defaults to trial_[datetime]')
     parser.add_argument("--save_dir", nargs='?', default='saved_baselines', type=str, help='Directory to store saved baselines')
-    parser.add_argument("--load", action="store_true", default=False, help="Load existing model")
-    parser.add_argument("--num_episodes", default=1, type=int, help="Number of rollout episodes/saved gifs")
+    parser.add_argument("--load", action="store_true", default=False, help="Load existing model to continue training")
+    parser.add_argument("--rollout", action="store_true", default=False, help="Load existing model to generate rollout gifs")
+    parser.add_argument("--num_episodes", default=20, type=int, help="Number of rollout episodes/saved gifs")
     parser.add_argument("--display_metrics", action="store_true", default=False, help="Show metric plots on training end")
-    parser.add_argument("--env", nargs='?', default='opentamp.envs.example_env.ExampleEnv', type=str, help='Module path for enviroment to use.')
+    parser.add_argument("--env", nargs='?', default='opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper', type=str, help='Module path for enviroment to use.')
     # training configuration. hyperparam defaults match SB3 defaults.
-    parser.add_argument("--num_envs", default=4, type=int, help="Number of environments")
-    parser.add_argument('--num_timesteps', default=1000, type=int, help="Number of training timesteps")
+    parser.add_argument("--success_checkpoint", default=1.0, type=float, help="Rollout success rate to save policy version at")
+    parser.add_argument("--checkpoint_interval", default=500000, type=int, help="Timestep interval to save model checkpoints")
+    parser.add_argument("--num_envs", default=32, type=int, help="Number of environments")
+    parser.add_argument('--num_timesteps', default=100000, type=int, help="Number of training timesteps")
     parser.add_argument('--policy', default='MlpLstmPolicy', type=str, help='RPPO policy to use.')
     parser.add_argument('--verbose', default=2, type=int)
-    parser.add_argument('--clip_range', default=0.2, type=float)
-    parser.add_argument('--batch_size', default=512, type=int)
-    parser.add_argument('--n_steps', default=512, type=int)
+    parser.add_argument('--clip_range', default=0.25, type=float)
+    parser.add_argument('--batch_size', default=2048, type=int)
+    parser.add_argument('--n_steps', default=128, type=int)
     parser.add_argument('--lr', default=3e-4, type=float)
     parser.add_argument('--ent_coef', default=0.05, type=float)
+    parser.add_argument('--max_grad_norm', default=0.5, type=float)
 
     args = parser.parse_args()
 
@@ -255,13 +320,10 @@ if __name__ == '__main__':
     os.makedirs(args.save_dir, exist_ok=True)
     os.makedirs(trial_dir, exist_ok=True)
 
-    #log_dir = os.path.join(trial_dir, 'log')
-    #if not os.path.exists(log_dir):
-    #    os.makedirs(log_dir)
 
-    if args.load:
+    if args.rollout:
         print(f"\n\nLoading saved RPPO baseline for trial {trial_name}")
-        model, env = load_baseline(args.save_dir, args.num_envs, env_class, args.num_episodes)
+        load_baseline(trial_dir, args.num_envs, env_class, args.num_episodes)
     else:
         print(f"\n\nTraining RPPO baseline for trial {trial_name}")
 
@@ -273,6 +335,15 @@ if __name__ == '__main__':
             'batch_size': args.batch_size,
             'n_steps':    args.n_steps,
             'lr':         args.lr,
-            'ent_coef':   args.ent_coef
+            'ent_coef':   args.ent_coef,
+            'max_grad_norm': args.max_grad_norm
         }
-        model, env = train_baseline(trial_dir, args.num_envs, env_class, args.num_timesteps, args.num_episodes, args.display_metrics, hyperparams)
+        train_baseline(
+            trial_name, trial_dir, 
+            args.num_envs, env_class, 
+            args.num_timesteps, args.num_episodes,
+            args.success_checkpoint,
+            args.checkpoint_interval,
+            args.display_metrics, hyperparams, load=args.load
+        )
+    sys.exit(0)
