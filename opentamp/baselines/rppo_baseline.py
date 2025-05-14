@@ -105,21 +105,18 @@ class TrainingCallback(BaseCallback):
         self.current_interval_step = 0
     
     def _on_training_start(self):
-        #try:
-        #    self.training_env.get_attr('get_step_metrics')
-        #    self.record_step_metrics = True
-        # except (AttributeError, NotImplementedError) as _:
-        #    self.record_step_metrics = False
+        try:
+            self.training_env.get_attr('get_step_metrics')
+            self.record_step_metrics = True
+        except (AttributeError, NotImplementedError) as _:
+            self.record_step_metrics = False
 
-        # try:
-        #     self.training_env.get_attr('get_episode_metrics')
-        #     self.record_episode_metrics = True
-        # except (AttributeError, NotImplementedError) as e:
-        #     print(f"can't find episode metrics callback {e}")
-        #     self.record_episode_metrics = False
-
-        self.record_step_metrics = False
-        self.record_episode_metrics = False 
+        try:
+            self.training_env.get_attr('get_episode_metrics')
+            self.record_episode_metrics = True
+        except (AttributeError, NotImplementedError) as e:
+            print(f"can't find episode metrics callback {e}")
+            self.record_episode_metrics = False
 
         print(f"Env has step metrics: {self.record_step_metrics}")
         print(f"Env has episode metrics: {self.record_episode_metrics}")
@@ -204,8 +201,6 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = RecurrentPPO(hyperparams['policy'], env, verbose=hyperparams['verbose'],
                             #clip_range=hyperparams['clip_range'],
                             batch_size=hyperparams['batch_size'],
-                            #n_steps=hyperparams['n_steps'],
-                            #learning_rate=hyperparams['lr'],
                             learning_rate=linear_schedule(3e-4),
                             #ent_coef=linear_schedule(0.01),
                             target_kl=0.02,
