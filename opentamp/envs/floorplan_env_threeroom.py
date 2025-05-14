@@ -16,7 +16,7 @@ from matplotlib.patches import Wedge
 
 from collections import OrderedDict
 
-MOV_INCR = 10
+MOV_INCR = 1
 NUM_OBSTACLES = 1
 OBS_DIM = 4
 ACTION_SCALE = 10
@@ -122,6 +122,10 @@ class FloorplanEnvThreeroom(gym.Env):
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
+    
+    # returns true if entry and exit point is above the wall (approximation to remove collisions)
+    def in_clearance_region(self, pos1, pos2):
+        return (pos1[1] >= 7.0 and pos1[1] <= 9.0) and (pos2[1] >= 7.0 and pos2[1] <= 9.0)
 
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
@@ -205,7 +209,7 @@ class FloorplanEnvThreeroom(gym.Env):
         small_incr = xy_action / MOV_INCR
         is_grasp_this_step = False
         rel_targ_pos = self.target + self.target_offset - self.position
-        for _ in range(10):
+        for _ in range(1):
                 # simply move the object along with the gripper
             # if np.abs(self.position[0] // 1 - (self.position[0] + small_incr[0])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
@@ -231,18 +235,18 @@ class FloorplanEnvThreeroom(gym.Env):
             #             break
             #     else:
             #         break
-            if self.wall_collides_after_action(small_incr, action[2] / (ACTION_SCALE * 10), action[3] / (ACTION_SCALE * 10)):
+            if self.wall_collides_after_action(small_incr, action[2] / (ACTION_SCALE * MOV_INCR), action[3] / (ACTION_SCALE * MOV_INCR)):
                 # Move 5 steps backwards in direction of small_incr when colliding
-                for _ in range(2):
-                    self.position -= small_incr
-                    # Optionally, check for wall collision again and stop if needed
-                    if self.wall_collides_after_action(-small_incr, -action[2] / (ACTION_SCALE * 10), -action[3] / (ACTION_SCALE * 10)):
-                        break
+                # for _ in range(2):
+                #     self.position -= small_incr
+                #     # Optionally, check for wall collision again and stop if needed
+                #     if self.wall_collides_after_action(-small_incr, -action[2] / (ACTION_SCALE * 10), -action[3] / (ACTION_SCALE * 10)):
+                #         break
                 break
             else:
                 self.position += small_incr
-                self.curr_angle += action[2] / (ACTION_SCALE * 10)
-                self.curr_state[3] += action[3] / (ACTION_SCALE * 10)
+                self.curr_angle += action[2] / (ACTION_SCALE * MOV_INCR)
+                self.curr_state[3] += action[3] / (ACTION_SCALE * MOV_INCR)
                 self.postion = np.minimum(self.position, np.array([16.0, 12.0]))
                 self.position = np.maximum(self.postion, np.array([0.0, 4.0]))
                 # if self.is_grasping():
@@ -526,13 +530,11 @@ class FloorplanEnvThreeroom(gym.Env):
                     'max_constraint_violation': self.max_violation}
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
-        for wall in self.walls:
-            if self.in_same_room(self.position, self.position+incr):
-                continue # don't check for collisions if you know you're staying in the same room
-            line1 = LineString([self.position, self.position+incr])
-            line2 = LineString(wall)
-            if line1.intersects(line2): ## NOTE expensive, minimize
-                return True
+        #for wall in self.walls:
+        if self.in_same_room(self.position, self.position+incr):
+            return False # don't check for collisions if you know you're staying in the same room
+        if self.in_clearance_region(self.position, self.position+incr):
+            return False # don't check for collisions if you're in the clearance region
             
         # gripper collision stuff, no longer relevant.
         # self.curr_angle += ang_incr
@@ -550,7 +552,7 @@ class FloorplanEnvThreeroom(gym.Env):
         #             self.curr_angle -= ang_incr
         #             return True
         # self.curr_angle -= ang_incr
-        return False
+        return True
 
     def reset_to_state(self, state):
         self.position = state[:2]
