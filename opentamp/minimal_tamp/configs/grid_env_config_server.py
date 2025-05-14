@@ -624,7 +624,7 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=5):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -711,7 +711,7 @@ class CrossEntropyLSTMNet(nn.Module):
 
 
 class MultimodalGaussianLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, num_modes=5, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, num_modes=5, max_seq_len=5):
         super(MultimodalGaussianLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -722,7 +722,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
             batch_first=True,
             dropout=0.2 if num_layers > 1 else 0
         )
-        
+
         # Layer normalization
         self.output_norm = nn.LayerNorm(hidden_dim)
         
@@ -842,7 +842,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': 'LSTM_taskparam_trial',
+    'trial_name': 'LSTM_taskparam_trial_1layergradclip',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
