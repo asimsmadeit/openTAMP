@@ -198,18 +198,13 @@ class FloorplanEnvThreeroom(gym.Env):
         return inside_gripper and self.curr_state[3] < 0.15
 
     def step(self, action):
-        rot_mat = np.array([[np.cos(self.curr_angle), -np.sin(self.curr_angle)], [np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         self.past_obs = self.compute_observation()
         
-        init_pos = self.position.copy()
-        init_angle = self.curr_angle
         # xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         xy_action = action[:2] / ACTION_SCALE
 
         small_incr = xy_action / MOV_INCR
-        is_grasp_this_step = False
-        rel_targ_pos = self.target + self.target_offset - self.position
-        for _ in range(1):
+        for _ in range(MOV_INCR):
                 # simply move the object along with the gripper
             # if np.abs(self.position[0] // 1 - (self.position[0] + small_incr[0])//1) > 0.001:
             #     square_idx_old = int((self.position[0] // 1) * self.num_columns + (self.position[1] // 1))
@@ -247,8 +242,8 @@ class FloorplanEnvThreeroom(gym.Env):
                 self.position += small_incr
                 self.curr_angle += action[2] / (ACTION_SCALE * MOV_INCR)
                 self.curr_state[3] += action[3] / (ACTION_SCALE * MOV_INCR)
-                self.postion = np.minimum(self.position, np.array([16.0, 12.0]))
-                self.position = np.maximum(self.postion, np.array([0.0, 4.0]))
+                self.position = np.minimum(self.position, np.array([16.0, 12.0]))
+                self.position = np.maximum(self.position, np.array([0.0, 4.0]))
                 # if self.is_grasping():
                 #     # simply move the object along with the gripper
                 #     is_grasp_this_step = True
@@ -275,14 +270,12 @@ class FloorplanEnvThreeroom(gym.Env):
         reward = 0.0
 
         # for obstacle in self.obstacles:
-        if np.linalg.norm(self.position - self.obstacle) < 0.3:
-            constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
-            if constraint_viol > self.max_violation:
-                self.max_violation = constraint_viol
-            self.constraint_viol = True
+        # if np.linalg.norm(self.position - self.obstacle) < 0.3:
+        #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
+        #     if constraint_viol > self.max_violation:
+        #         self.max_violation = constraint_viol
+        #     self.constraint_viol = True
 
-        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        rel_pos = self.target + self.target_offset - self.position
 
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
@@ -291,10 +284,6 @@ class FloorplanEnvThreeroom(gym.Env):
 
         self.t += 1
 
-        rel_pose = self.target - self.position
-
-        angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
-
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
         #     reward += -np.linalg.norm(self.target - self.position)
         # else:
@@ -302,7 +291,6 @@ class FloorplanEnvThreeroom(gym.Env):
         
         # reward += self.compute_skolem_cost()
 
-        rel_pos = self.target + self.target_offset - self.position
 
         reward = self.compute_reward_coverage()
             # reward how far up you point the pointer

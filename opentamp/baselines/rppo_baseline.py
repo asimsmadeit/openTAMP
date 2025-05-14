@@ -105,18 +105,21 @@ class TrainingCallback(BaseCallback):
         self.current_interval_step = 0
     
     def _on_training_start(self):
-        try:
-            self.training_env.get_attr('get_step_metrics')
-            self.record_step_metrics = True
-        except (AttributeError, NotImplementedError) as _:
-            self.record_step_metrics = False
+        #try:
+        #    self.training_env.get_attr('get_step_metrics')
+        #    self.record_step_metrics = True
+        # except (AttributeError, NotImplementedError) as _:
+        #    self.record_step_metrics = False
 
-        try:
-            self.training_env.get_attr('get_episode_metrics')
-            self.record_episode_metrics = True
-        except (AttributeError, NotImplementedError) as e:
-            print(f"can't find episode metrics callback {e}")
-            self.record_episode_metrics = False
+        # try:
+        #     self.training_env.get_attr('get_episode_metrics')
+        #     self.record_episode_metrics = True
+        # except (AttributeError, NotImplementedError) as e:
+        #     print(f"can't find episode metrics callback {e}")
+        #     self.record_episode_metrics = False
+
+        self.record_step_metrics = False
+        self.record_episode_metrics = False 
 
         print(f"Env has step metrics: {self.record_step_metrics}")
         print(f"Env has episode metrics: {self.record_episode_metrics}")
