@@ -658,6 +658,7 @@ class TrainServer():
         """
         # Initial training with existing data
         iter_num = 0
+        iter_num_total = 0
         write_num = 0
         while self.running:
             try:
@@ -675,7 +676,29 @@ class TrainServer():
                     states = states.to(self.device)
                     actions = actions.to(self.device)
 
-                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
+                    # Use cosine scheduling for learning rate if policy name starts with 'hl'
+                    if self.policy_name[:2] == 'hl':
+                        # Cosine annealing schedule
+                        # Start with base learning rate and decrease following cosine curve
+                        # We'll use a cycle of 1000 iterations
+                        import math
+                        cycle_length = 1000
+                        min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
+                        
+                        # Add warmup for 'hl_' prefixed policies
+                        warmup_length = 100  # First 200 iterations are warmup
+                        if iter_num < warmup_length:
+                            # Linear warmup from 10% to 100% of base LR
+                            current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
+                        else:
+                            # Regular cosine annealing after warmup
+                            current_iter = (iter_num_total - warmup_length) % cycle_length
+                            cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
+                            current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            
+                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
+                    else:
+                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
                     
                     # NOTE: violates code contract, should come from the policy classes
                     # Use different loss functions based on policy type
@@ -694,11 +717,15 @@ class TrainServer():
                     # Log metrics to wandb
                     if self.use_wandb:
                         try:
-                            wandb.log({
+                            log_data = {
                                 "loss": loss.item(),
                                 "dataset_size": len(self.shared_dataset),
                                 "iteration": iter_num
-                            })
+                            }
+                            # Also log the learning rate if using cosine scheduling
+                            if self.policy_name[:2] == 'hl':
+                                log_data["learning_rate"] = current_lr
+                            wandb.log(log_data)
                         except Exception as e:
                             print(f"Error logging to wandb: {e}")
 
@@ -787,7 +814,8 @@ class TrainServer():
                 time.sleep(1)
 
             iter_num = (iter_num + 1) % 100
-    
+            iter_num_total += 1
+
     def stop(self):
         """
         Stops the training loop and saves final model weights.

@@ -54,7 +54,7 @@ class SimpleNetMSE(nn.Module):
         return nn.functional.mse_loss(self.forward(x), target)
 
 class SimpleTransformerNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=2):
         super(SimpleTransformerNetCrossEntropy, self).__init__()
         
         # Input projection
@@ -153,7 +153,7 @@ class SimpleTransformerNetMSE(nn.Module):
     
 
 class MultimodalGaussianTransformerNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, num_modes=5, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=2, num_modes=5, max_seq_len=5):
         super(MultimodalGaussianTransformerNet, self).__init__()
         
         # Input projection
@@ -169,8 +169,8 @@ class MultimodalGaussianTransformerNet(nn.Module):
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=hidden_dim,
             nhead=num_heads,
-            dim_feedforward=hidden_dim * 4,
-            dropout=0.2,
+            dim_feedforward=hidden_dim * 2,
+            dropout=0.1,
             batch_first=True,
             norm_first=True  # Apply normalization before each sub-layer
         )
@@ -842,7 +842,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': 'LSTM_taskparam_trial_1layergradclip',
+    'trial_name': 'transformer_taskparam_trial_2layergradclip_cosineschedule',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
@@ -851,9 +851,9 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': CrossEntropyLSTMNet(4, 3),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(4, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(4, 2),
+        'hl': SimpleTransformerNetCrossEntropy(4, 3),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianTransformerNet(4, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianTransformerNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4)
     },
@@ -867,7 +867,7 @@ config = {
     'use_cuda_if_avail': True,
     # Training parameters
     'batch_size': 64,                 # Batch size for training
-    'learning_rate': 1e-3,            # Learning rate for all models
+    'learning_rate': 1e-4,            # Learning rate for all models
     'separate_hl_param': True
 }
 
