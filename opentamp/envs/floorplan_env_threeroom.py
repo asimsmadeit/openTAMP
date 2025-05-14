@@ -243,8 +243,8 @@ class FloorplanEnvThreeroom(gym.Env):
                 self.position += small_incr
                 self.curr_angle += action[2] / (ACTION_SCALE * 10)
                 self.curr_state[3] += action[3] / (ACTION_SCALE * 10)
-                self.postion = np.minimum(self.position, self.high_bound)
-                self.position = np.maximum(self.postion, self.low_bound)
+                self.postion = np.minimum(self.position, np.array([16.0, 12.0]))
+                self.position = np.maximum(self.postion, np.array([0.0, 4.0]))
                 # if self.is_grasping():
                 #     # simply move the object along with the gripper
                 #     is_grasp_this_step = True
@@ -439,7 +439,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.curr_state[4:6] = self.target_offset + self.target
         self.constraint_viol = False
 
-        self.compute_skolem_seq()
+        # self.compute_skolem_seq()
 
         return np.concatenate([self.compute_observation()]), {}
     
@@ -527,27 +527,29 @@ class FloorplanEnvThreeroom(gym.Env):
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
         for wall in self.walls:
+            if self.in_same_room(self.position, self.position+incr):
+                continue # don't check for collisions if you know you're staying in the same room
             line1 = LineString([self.position, self.position+incr])
             line2 = LineString(wall)
-            if line1.intersects(line2):
+            if line1.intersects(line2): ## NOTE expensive, minimize
                 return True
             
-        
-        self.curr_angle += ang_incr
-        grip_endpoints = self.get_gripper_endpoints(grip_incr)
-        grip_lines = [
-            LineString([self.position + incr, self.position + incr + grip_endpoints[0]]), 
-            LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[2]]), 
-            LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[3]]), 
-            LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
-        ]
+        # gripper collision stuff, no longer relevant.
+        # self.curr_angle += ang_incr
+        # grip_endpoints = self.get_gripper_endpoints(grip_incr)
+        # grip_lines = [
+        #     LineString([self.position + incr, self.position + incr + grip_endpoints[0]]), 
+        #     LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[2]]), 
+        #     LineString([self.position + incr + grip_endpoints[1], self.position + incr + grip_endpoints[3]]), 
+        #     LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
+        # ]
 
-        for wall in self.walls:
-            for grip_line in grip_lines:
-                if grip_line.intersects(LineString(wall)):
-                    self.curr_angle -= ang_incr
-                    return True
-        self.curr_angle -= ang_incr
+        # for wall in self.walls:
+        #     for grip_line in grip_lines:
+        #         if grip_line.intersects(LineString(wall)):
+        #             self.curr_angle -= ang_incr
+        #             return True
+        # self.curr_angle -= ang_incr
         return False
 
     def reset_to_state(self, state):
