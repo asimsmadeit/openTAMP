@@ -624,7 +624,7 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=32, num_layers=1, max_seq_len=5):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -711,7 +711,7 @@ class CrossEntropyLSTMNet(nn.Module):
 
 
 class MultimodalGaussianLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, num_modes=5, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=32, num_layers=1, num_modes=5, max_seq_len=5):
         super(MultimodalGaussianLSTMNet, self).__init__()
         
         # LSTM for sequence processing
