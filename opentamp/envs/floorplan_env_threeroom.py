@@ -116,9 +116,9 @@ class FloorplanEnvThreeroom(gym.Env):
         
         rel_dist = self.target - self.position
         if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
-            return np.concatenate([rel_dist, self.position])
+            return np.concatenate([rel_dist, self.position - np.array([8., 8.])])
         else:
-            return np.concatenate([np.array([-10., -10.]), self.position])
+            return np.concatenate([np.array([-10., -10.]), self.position - np.array([8., 8.])])
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
@@ -325,7 +325,7 @@ class FloorplanEnvThreeroom(gym.Env):
         if self.in_same_room(self.position, self.target):
             reward -= np.linalg.norm(self.position - self.target)
         else:
-            reward -= np.linalg.norm(self.position - np.array([8.0, 8.0])) - np.linalg.norm(self.target - np.array([8.0, 8.0]))
+            reward -= np.linalg.norm(self.position - np.array([8.0, 8.0])) + np.linalg.norm(self.target - np.array([8.0, 8.0]))
 
         if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             if not self.has_seen_target:
