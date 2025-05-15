@@ -38,7 +38,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, t
         observation = new_observation
     return observation
 
-def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False):
+def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
     """
     Executes a plan and handles failures through replanning.
     
@@ -66,7 +66,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             - frames: List of rendered frames
     """
     start_act, num_fail = 0, 0
-    plan, final_env = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, label=label) # drop the updated env, need to refine agianst true state
+    plan, final_env = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock) # drop the updated env, need to refine agianst true state
     if separate_hl_param:
         samples, frames = {act: [] for act in acts + ['hl'] + ['hl_param_' + act1 for act1 in acts]}, []
     else:
@@ -144,12 +144,12 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             start_act = act_idx
 
             print('Replanning from failure point in execution monitoring: ', new_abstract_state)
-            plan, _ = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label) # if failed, re-plan from the initial state
+            plan, _ = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock) # if failed, re-plan from the initial state
 
             if plan is None:
                 return None, env, samples, frames
 
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
     """
     Produces and executes a plan for the given problem.
     
@@ -176,4 +176,4 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     """
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx)
     env.pln_ctx = pln_ctx # planning environment for the planner
-    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param)
+    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock)

@@ -37,8 +37,12 @@ class Node:
 
 
 class FDPlanner:
-    def plan(self, ot_objs, prefix=None, label='temp_plan'):
-        plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label=label)
+    def plan(self, ot_objs, prefix=None, label='temp_plan', plan_lock=None):
+        if plan_lock is not None:
+            with plan_lock:
+                plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label=label)
+        else:
+            plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label=label)
         
         if plan_str == Plan.IMPOSSIBLE:
             return None
@@ -161,7 +165,7 @@ def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
             return False
     return same_abstract_state(node.abstract_state, new_abstract_state)
 
-def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan'):
+def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan', plan_lock=None):
     """
     Implements a backtracking search to find a valid plan.
     
@@ -185,9 +189,9 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
     planner = FDPlanner()
     assert init_plan is not None or start_act == 0 # need to specify initial plan for non-zero start_act
     if init_plan is None:
-        plan = planner.plan(ot_objs, label=label)
+        plan = planner.plan(ot_objs, label=label, plan_lock=plan_lock)
     else:
-        plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1])) # TODO: how to do partial plan? use prefix? 
+        plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]), plan_lock=plan_lock) # TODO: how to do partial plan? use prefix? 
     root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], env, custom_plan_logic, epsilon=0.01, start_act=start_act)
     if plan is None:
         print('Plan unsolvable from initial state!')
@@ -212,7 +216,7 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
             new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
             ot_objs.prob_str = new_prob_str
             ot_objs.problem = new_prob
-            revised_plan = planner.plan(ot_objs, prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1])) 
+            revised_plan = planner.plan(ot_objs, prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1]), plan_lock=plan_lock) 
             if revised_plan is None:
                 print('Task plan unsolvable from downstream state: ', new_abstract_state)
             else: # replan from failure point TODO add plan check for whether prefix + current abstract state is used

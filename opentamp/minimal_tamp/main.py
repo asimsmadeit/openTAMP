@@ -348,7 +348,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None):
         """
         Initializes the PlanServer.
         
@@ -367,6 +367,7 @@ class PlanServer():
         self.recur_hl = recur_hl
         self.idx = idx
         self.separate_hl_param = separate_hl_param
+        self.plan_lock = plan_lock
 
     def run(self):
         """
@@ -406,7 +407,8 @@ class PlanServer():
                 init_obs,
                 label='plan_server_'+str(self.idx),
                 recur_hl=self.recur_hl,
-                separate_hl_param=self.separate_hl_param
+                separate_hl_param=self.separate_hl_param, 
+                plan_lock=self.plan_lock
             )
             # populate each training job
             for pol_name, pol_samples in samples.items():
@@ -1026,8 +1028,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     
     # Create data collection server
     plan_servers = []
+    plan_lock = threading.Lock()
     for i in range(num_plan_servers):
-        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i, separate_hl_param=separate_hl_param))
+        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i, separate_hl_param=separate_hl_param, plan_lock=plan_lock))
     
     # Move models to GPU if available and enabled in config
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()

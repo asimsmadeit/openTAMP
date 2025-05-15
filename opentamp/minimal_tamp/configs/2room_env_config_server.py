@@ -901,11 +901,26 @@ class MultimodalGaussianLSTMNet(nn.Module):
         # Expand target to compare with each mode
         target = target.unsqueeze(1).expand(-1, self.num_modes, -1)  # [batch_size, num_modes, output_dim]
         
+        # Clamp log_vars to prevent extremely small variances
+        log_vars = torch.clamp(log_vars, min=-20.0, max=20.0)
+        
         # Compute negative log-likelihood for each mode
         vars = torch.exp(log_vars)
-        exponent = -0.5 * torch.sum((target - means)**2 / vars, dim=2)  # [batch_size, num_modes]
+        # Add small epsilon to variance for numerical stability
+        vars = vars + 1e-8
+        
+        # Compute squared mahalanobis distance (target - mean)^2 / var
+        squared_mahalanobis = (target - means)**2 / vars
+        # Clip extremely large values to prevent overflow
+        squared_mahalanobis = torch.clamp(squared_mahalanobis, max=50.0)
+        exponent = -0.5 * torch.sum(squared_mahalanobis, dim=2)  # [batch_size, num_modes]
+        
         normalizer = -0.5 * torch.sum(log_vars, dim=2)  # [batch_size, num_modes]
-        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi))
+        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi, device=x.device))
+        
+        # Add small epsilon to weights to avoid log(0)
+        weights = weights + 1e-10
+        weights = weights / weights.sum(dim=1, keepdim=True)  # Renormalize
         
         # Weight the log probabilities by the mode weights
         weighted_log_probs = torch.log(weights) + log_probs  # [batch_size, num_modes]
@@ -913,7 +928,13 @@ class MultimodalGaussianLSTMNet(nn.Module):
         # Use log-sum-exp trick for numerical stability
         max_log_probs = torch.max(weighted_log_probs, dim=1, keepdim=True)[0]
         log_sum = max_log_probs + torch.log(torch.sum(
-            torch.exp(weighted_log_probs - max_log_probs), dim=1, keepdim=True))
+            torch.exp(torch.clamp(weighted_log_probs - max_log_probs, min=-50.0)), 
+            dim=1, keepdim=True))
+        
+        # Check for NaN values and replace with a large but finite loss
+        if torch.isnan(log_sum).any():
+            print("Warning: NaN detected in loss calculation")
+            log_sum = torch.where(torch.isnan(log_sum), torch.tensor(-100.0, device=x.device), log_sum)
         
         # Negative log-likelihood
         nll = -torch.mean(log_sum)
