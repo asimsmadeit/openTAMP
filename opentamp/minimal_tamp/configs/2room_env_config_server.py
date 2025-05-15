@@ -515,7 +515,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         self.hidden_dim = hidden_dim
         self.num_modes = num_modes
         self.output_dim = output_dim
-        self.max_seq_len = MAX_SEQ_LEN  # Maximum sequence length to handle
+        self.max_seq_len = 5  # Maximum sequence length to handle
         
         # Feedforward layers for processing sequential input
         self.fc1 = nn.Linear(input_dim * self.max_seq_len, hidden_dim)
@@ -566,8 +566,6 @@ class MultimodalGaussianSequentialNet(nn.Module):
         # Extract means, log variances, and weights
         means = mode_params[:, :, :self.output_dim]  # [batch_size, num_modes, output_dim]
         log_vars = mode_params[:, :, self.output_dim:2*self.output_dim]  # [batch_size, num_modes, output_dim]
-        # Clamp log variances for numerical stability
-        log_vars = torch.clamp(log_vars, min=-10.0, max=2.0)
         weights_logits = mode_params[:, :, -1]  # [batch_size, num_modes]
         
         # Apply softmax to get normalized weights
@@ -630,29 +628,17 @@ class MultimodalGaussianSequentialNet(nn.Module):
         
         # Compute negative log-likelihood for each mode
         vars = torch.exp(log_vars)
-        # Add small epsilon to variance for numerical stability
-        vars = vars + 1e-8
-        
         exponent = -0.5 * torch.sum((target - means)**2 / vars, dim=2)  # [batch_size, num_modes]
         normalizer = -0.5 * torch.sum(log_vars, dim=2)  # [batch_size, num_modes]
-        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi, device=x.device))
+        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi))
         
         # Weight the log probabilities by the mode weights
-        # Add small epsilon to weights to avoid log(0)
-        weights = weights + 1e-10
-        weights = weights / weights.sum(dim=1, keepdim=True)  # Renormalize
         weighted_log_probs = torch.log(weights) + log_probs  # [batch_size, num_modes]
         
         # Use log-sum-exp trick for numerical stability
         max_log_probs = torch.max(weighted_log_probs, dim=1, keepdim=True)[0]
         log_sum = max_log_probs + torch.log(torch.sum(
-            torch.exp(torch.clamp(weighted_log_probs - max_log_probs, min=-50.0)), 
-            dim=1, keepdim=True))
-        
-        # Check for NaN values and replace with a large but finite loss
-        if torch.isnan(log_sum).any():
-            print("Warning: NaN detected in loss calculation")
-            log_sum = torch.where(torch.isnan(log_sum), torch.tensor(-100.0, device=x.device), log_sum)
+            torch.exp(weighted_log_probs - max_log_probs), dim=1, keepdim=True))
         
         # Negative log-likelihood
         nll = -torch.mean(log_sum)
@@ -660,7 +646,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         return nll
 
 class SimpleSequentialNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=MAX_SEQ_LEN):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5):
         super(SimpleSequentialNetCrossEntropy, self).__init__()
         self.input_dim = input_dim
         self.output_dim = output_dim
@@ -701,9 +687,6 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         x = torch.relu(self.fc2(x))
         x = torch.relu(self.fc3(x))
         x = self.fc4(x)
-        
-        # Clamp logits for numerical stability
-        x = torch.clamp(x, min=-20.0, max=20.0)
         
         return x
     
