@@ -688,28 +688,28 @@ class TrainServer():
                     actions = actions.to(self.device)
 
                     # Use cosine scheduling for learning rate if policy name starts with 'hl'
-                    if self.policy_name[:2] == 'hl':
-                        # Cosine annealing schedule
-                        # Start with base learning rate and decrease following cosine curve
-                        # We'll use a cycle of 1000 iterations
-                        import math
-                        cycle_length = 1000
-                        min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
+                    # if self.policy_name[:2] == 'hl':
+                    #     # Cosine annealing schedule
+                    #     # Start with base learning rate and decrease following cosine curve
+                    #     # We'll use a cycle of 1000 iterations
+                    #     import math
+                    #     cycle_length = 1000
+                    #     min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
                         
-                        # Add warmup for 'hl_' prefixed policies
-                        warmup_length = 100  # First 200 iterations are warmup
-                        if iter_num < warmup_length:
-                            # Linear warmup from 10% to 100% of base LR
-                            current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
-                        else:
-                            # Regular cosine annealing after warmup
-                            current_iter = (iter_num_total - warmup_length) % cycle_length
-                            cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
-                            current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                    #     # Add warmup for 'hl_' prefixed policies
+                    #     warmup_length = 100  # First 200 iterations are warmup
+                    #     if iter_num < warmup_length:
+                    #         # Linear warmup from 10% to 100% of base LR
+                    #         current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
+                    #     else:
+                    #         # Regular cosine annealing after warmup
+                    #         current_iter = (iter_num_total - warmup_length) % cycle_length
+                    #         cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
+                    #         current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
                             
-                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
-                    else:
-                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
+                    #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
+                    # else:
+                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
                     
                     # NOTE: violates code contract, should come from the policy classes
                     # Use different loss functions based on policy type
