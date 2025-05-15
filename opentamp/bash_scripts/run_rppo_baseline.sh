@@ -1,32 +1,43 @@
 #!/bin/bash
 # Run the RPPO baseline with the FloorplanEnvThreeroom environment
-
-# Set the trial name
-TRIAL_NAME="init_RL_tworoom_server"
+#!/bin/bash
+# Run the RPPO baseline with the FloorplanEnvThreeroom environment
 
 # Set the environment class
 ENV_CLASS="opentamp.envs.floorplan_env_threeroom.FloorplanEnvThreeroom"
 
 # Set the number of environments, timesteps, and episodes
-NUM_ENVS=128
+NUM_ENVS=4
 NUM_TIMESTEPS=5000000
 NUM_EPISODES=20
 
 # Create the save directory if it doesn't exist
-SAVE_DIR="saved_baselines"
-mkdir -p $SAVE_DIR
+# Number of trials to run
+NUM_TRIALS=3
 
-# Run the RPPO baseline
-python -m opentamp.baselines.rppo_baseline \
-    --trial_name $TRIAL_NAME \
-    --save_dir $SAVE_DIR \
-    --env $ENV_CLASS \
-    --num_envs $NUM_ENVS \
-    --num_timesteps $NUM_TIMESTEPS \
-    --num_episodes $NUM_EPISODES \
-    --display_metrics \
-    --batch_size 64 \
-    --lr 3e-4 \
-    --ent_coef 0.01
+for i in $(seq 1 $NUM_TRIALS); do
+    # Set the trial name with index
+    TRIAL_NAME="debug_AS_2Dactspace_trial_${i}"
+    
+    echo "Starting trial $i of $NUM_TRIALS: $TRIAL_NAME"
+    
+    # Run the RPPO baseline
+    python -m opentamp.baselines.rppo_baseline \
+        --trial_name $TRIAL_NAME \
+        --env $ENV_CLASS \
+        --num_envs $NUM_ENVS \
+        --num_timesteps $NUM_TIMESTEPS \
+        --num_episodes $NUM_EPISODES \
+        --display_metrics \
+        --batch_size 64 \
+        --lr 3e-4 \
+        --ent_coef 0.01
+    
+    echo "RPPO baseline training completed for trial: $TRIAL_NAME"
+    echo "-------------------------------------------"
+    
+    # Optional: add a short delay between runs
+    sleep 2
+done
 
-echo "RPPO baseline training completed for trial: $TRIAL_NAME" 
+echo "All $NUM_TRIALS RPPO baseline trials completed"
