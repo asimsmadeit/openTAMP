@@ -977,14 +977,14 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 30 * 60,      # seconds
-    'time_before_rollout': 55 * 60,    # seconds
+    'time_before_train': 20 * 60,      # seconds
+    'time_before_rollout': 45 * 60,    # seconds
     'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,
     # Training parameters
     'batch_size': 64,                 # Batch size for training
-    'learning_rate': 1e-5,            # Learning rate for all models
+    'learning_rate': 1e-4,            # Learning rate for all models
     'separate_hl_param': True
 }
 
