@@ -1157,8 +1157,14 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             rollout_thread.join()
 
     # Run final rollouts with the trained model
+    stats_dicts = []
     for i in range(num_rollouts):
-        rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+        _, _, _, _, stats_dict = rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+        stats_dicts.append(stats_dict)
+
+    # Save stats_dicts to a JSON file
+    with open(os.path.join(trial_path, 'stats_dicts.json'), 'w') as f:
+        json.dump(stats_dicts, f)
 
 
 if __name__ == "__main__":

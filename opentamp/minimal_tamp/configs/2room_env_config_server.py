@@ -931,15 +931,13 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogicTwoRoom,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleSequentialNetCrossEntropy(4, 5),
+        'hl': SimpleSequentialNetCrossEntropy(4, 4),
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
         'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_navigate_center': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_enter_other_room': MultimodalGaussianSequentialNet(4, 2),
+        'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(4, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
         'navigate_to_target': SimpleNetMSE(6, 4),
-        'navigate_center': SimpleNetMSE(6, 4),
-        'enter_other_room': SimpleNetMSE(6, 4)
+        'navigate_to_other_room': SimpleNetMSE(6, 4),
     },
     # Experiment control parameters
     'num_plan_servers': 8,

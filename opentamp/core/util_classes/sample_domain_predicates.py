@@ -15,7 +15,7 @@ import time
 import traceback
 import torch
 
-dmove = 0.5
+dmove = 1.0
 
 class IsMP(ExprPredicate):
 
