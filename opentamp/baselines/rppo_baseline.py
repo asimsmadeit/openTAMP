@@ -41,6 +41,7 @@ import traceback
 
 from PIL import Image
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from sb3_contrib import RecurrentPPO
@@ -141,11 +142,13 @@ class TrainingCallback(BaseCallback):
                 traceback.print_exc()
                 self.record_step_metrics = False
 
-        # Checkpoint based on timestep interval
-        if self.current_interval_step >= 500000: # hardcoded for now
+        # Checkpoint based on timestep interval - THIS IS BROKEN WITH SubprocVecEnv!!
+        if self.current_interval_step >= 5000: # hardcoded for now
             print("\n\n\nsaving checkpoint model\n\n\n")
             self._save_checkpoint(reason="interval")
             self.current_interval_step = 0
+            
+            # rollout with model, n envs 
 
         return True
 
@@ -201,6 +204,8 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = RecurrentPPO(hyperparams['policy'], env, verbose=hyperparams['verbose'],
                             #clip_range=hyperparams['clip_range'],
                             batch_size=hyperparams['batch_size'],
+                            #n_steps=hyperparams['n_steps'],
+                            #learning_rate=hyperparams['lr'],
                             learning_rate=linear_schedule(3e-4),
                             #ent_coef=linear_schedule(0.01),
                             target_kl=0.02,
@@ -230,44 +235,87 @@ def load_baseline(trial_dir, num_envs, env_class, num_episodes):
     env = VecNormalize(env, norm_obs=True, norm_reward=True)
 
     model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'))
-    mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
-    print(f"Mean reward: {mean_reward}")
+    rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
+    print(f"Mean episode return: {rollout_stats['mean_total_reward']}")
     env.close()
 
 def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
     print(f"\n\nRolling out on {n_eval_episodes} episodes.")
-    all_rewards = []
     
     env = DummyVecEnv([make_env(env_class)])
+    has_episode_metrics = hasattr(env.envs[0], 'get_episode_metrics') 
+
+    rollout_stats = {
+        'episode_mean_rewards': [],
+        'episode_total_rewards': [],    
+        'episode_successes': [],
+    }
+    records = [] # for CSV
+    custom_metrics = {}
+
+    # collect:
+    #   ep mean reward
+    #   ep total reward
+    #   grasp success rate
 
     for episode in range(n_eval_episodes):
         obs = env.reset()
         lstm_states = None
         episode_starts = np.ones((env.num_envs,), dtype=bool)
         done = False
-        episode_reward = 0
         frames = []
         step = 0
-        
+
+        step_rewards = []
+        total_reward = 0
+        is_success = False
+
         while not done:
             action, lstm_states = model.predict(
                 obs, 
                 state=lstm_states, 
-                episode_start=episode_starts, 
-                deterministic=True
+                episode_start=episode_starts 
             )
             
-            obs, rewards, terminateds, _ = env.step(action)
-            episode_reward += rewards[0]
+            obs, rewards, terminateds, info = env.step(action)
+            done = terminateds[0]
+            total_reward += rewards[0]
+            step_rewards.append(rewards[0])
+            if done and info[0].get('is_success', False):
+                is_success = True 
             
             episode_starts = terminateds
             
             frames.append(env.envs[0].render())
             
-            done = terminateds[0]
             step += 1
         
-        all_rewards.append(episode_reward)
+        rollout_stats['episode_successes'].append(is_success)
+        rollout_stats['episode_mean_rewards'].append(total_reward/step)
+        rollout_stats['episode_total_rewards'].append(total_reward)
+
+        ep_custom_metrics = {}
+        if has_episode_metrics:
+            try:
+                ep_custom_metrics = env.get_attr('get_episode_metrics')[0]()
+                for k, v in ep_custom_metrics.items():
+                    custom_metrics.setdefault(k, []).append(v)
+            except Exception as _:
+                breakpoint()
+                has_episode_metrics = False
+
+
+
+        record = {
+            'episode': episode,
+            'total_reward': total_reward,
+            'mean_reward': total_reward / step if step > 0 else 0.0,
+            'success': is_success
+        }
+        if has_episode_metrics:
+            record.update(ep_custom_metrics)
+        records.append(record)
+
         
         if frames:
             episodes_dir = os.path.join(trial_dir, 'episodes')
@@ -275,10 +323,25 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
                 os.makedirs(episodes_dir)
             
             save_gif(frames, filename=os.path.join(episodes_dir, f'episode_{episode}.gif'))
-    
-    mean_reward = np.mean(all_rewards)
+
+    if n_eval_episodes > 0:
+        summary = {
+            'episode': 'summary',
+            'total_reward': sum(rollout_stats['episode_total_rewards']) / n_eval_episodes, 
+            'mean_reward': sum(rollout_stats['episode_mean_rewards']) / n_eval_episodes,
+            'success': sum(rollout_stats['episode_successes']) / n_eval_episodes
+        }
+        for k, vals in custom_metrics.items():
+            summary[k] = sum(vals) / len(vals) if vals else 0.0
+
+        records.append(summary)
+
+        df = pd.DataFrame(records)
+        csv_path = os.path.join(trial_dir, "rollout_stats.csv")
+        df.to_csv(csv_path, index=False) 
+
     env.close()
-    return mean_reward
+    return rollout_stats
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
@@ -316,6 +379,9 @@ if __name__ == '__main__':
 
     trial_dir = os.path.join(args.save_dir, trial_name)
     os.makedirs(args.save_dir, exist_ok=True)
+    if os.path.exists(trial_dir) and not args.rollout:
+        print("Trial directory already exists! Aborting.")
+        sys.exit(1)
     os.makedirs(trial_dir, exist_ok=True)
 
 
