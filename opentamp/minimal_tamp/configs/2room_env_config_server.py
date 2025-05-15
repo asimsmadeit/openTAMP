@@ -7,7 +7,7 @@ import torch
 import math
 import numpy as np
 
-MAX_SEQ_LEN = 10
+MAX_SEQ_LEN = 5
 
 class SimpleNetCrossEntropy(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
