@@ -327,10 +327,12 @@ class FloorplanEnvThreeroom(gym.Env):
         else:
             reward -= np.linalg.norm(self.position - np.array([8.0, 8.0])) + np.linalg.norm(self.target - np.array([8.0, 8.0]))
 
+        explore_bonus = 1.0
+
         if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             if not self.has_seen_target:
                 # give a one-time bonus for first location, for unseen targets, and clear out remaning explore locs
-                reward += 10.0 * len(self.explore_locations)
+                reward += explore_bonus * len(self.explore_locations)
                 self.explore_locations = []
             self.has_seen_target = True
         
@@ -338,7 +340,7 @@ class FloorplanEnvThreeroom(gym.Env):
         if not self.has_seen_target:
             for i, loc in enumerate(self.explore_locations):
                 if self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 2.0:
-                    reward += 10.0
+                    reward += explore_bonus
                     to_delete_indices.append(i)
         
         # Delete in reverse order to avoid index shifting problems
