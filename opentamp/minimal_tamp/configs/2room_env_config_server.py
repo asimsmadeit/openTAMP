@@ -970,9 +970,9 @@ config = {
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
         'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
         'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(4, 2),
-        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
-        'navigate_to_target': SimpleNetMSE(6, 4),
-        'navigate_to_other_room': SimpleNetMSE(6, 4),
+        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 2),
+        'navigate_to_target': SimpleNetMSE(6, 2),
+        'navigate_to_other_room': SimpleNetMSE(6, 2),
     },
     # Experiment control parameters
     'num_plan_servers': 8,
