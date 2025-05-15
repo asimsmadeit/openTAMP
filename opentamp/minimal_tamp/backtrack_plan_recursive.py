@@ -246,6 +246,21 @@ def mod_problem_with_env(problem_file, env_plan_attrs):
             if (obj['name'], attr) in env_plan_attrs:
                 obj[attr] = env_plan_attrs[(obj['name'], attr)]
 
+    ## TODO modify initial facts in the problem
+    room = ''
+    if env_plan_attrs[('rob', 'pose')][0] < 8.0:
+        room = 'room1'
+    else:
+        room = 'room2'
+
+    problem_file['init_preds'].extend(
+        [
+            {'type': 'RobotInRoom', 'args': ['rob', room]}, 
+            {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
+            {'type': 'VantageInRoom', 'args': ['vantage', room]}
+        ]
+    )
+
 
 def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
     """

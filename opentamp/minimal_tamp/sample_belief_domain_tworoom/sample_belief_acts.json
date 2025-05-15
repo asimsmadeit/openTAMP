@@ -1,0 +1,165 @@
+{
+    "navigate_to_vantage_and_observe": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?vantage", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "VantageInRoom",
+                "args": ["?vantage", "?room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [19, 19]
+            }
+        ]
+    },
+    "navigate_to_target": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?room", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?target", "?room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "navigate_center": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?other_room", "Room"] 
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "AtCenterPosition",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            }
+        ]
+    },
+    "enter_other_room": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?other_room", "Room"],
+            ["?vantage", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "AtCenterPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "VantageInRoom",
+                "args": ["?vantage", "?other_room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [2, 19]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "~AtCenterPosition",
+                "args": ["?robot"],
+                "active_timesteps": [19, 19]
+            }
+        ]
+    }
+}

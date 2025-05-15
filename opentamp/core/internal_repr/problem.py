@@ -6,7 +6,7 @@ class Problem(object):
     and a set of goal predicates (which must hold true in the goal state). Each time an LL search node
     is spawned from the associated HL search node, this initial state is used to initialize parameter trajectories.
     """
-    def __init__(self, init_state, goal_preds, env, check_consistent=True, start_action=0, sess=None):
+    def __init__(self, init_state, goal_preds, env, check_consistent=False, start_action=0, sess=None):
         if not init_state.is_concrete():
             raise ProblemConfigException("Initial state is not concrete. Have all non-symbol parameters been instantiated with a value?")
         if check_consistent and not init_state.is_consistent():

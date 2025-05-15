@@ -129,7 +129,43 @@ class NavEnv(ParticleFilterEnv):
         curr_loc = plan.params['rob'].pose[:, plan_ts]
         if np.linalg.norm(np.array([-10., -10.]) - obs) < 0.1:
             # unseen
-            if np.linalg.norm(abstract_particle - curr_loc) < 1.0:
+            if np.linalg.norm(abstract_particle - curr_loc) < 2.0:
+                return 0.0 # unseen and close
+            else:
+                return 1.0 # unseen and far
+        else:
+            # seen
+            v = 0.001  # variance
+            # Using numpy's multivariate_normal.pdf function to compute likelihood
+            cov_matrix = np.eye(2) * v  # 2x2 covariance matrix with v on diagonal
+            likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
+            return likelihood
+
+
+class NavEnvTworoom(ParticleFilterEnv):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None):
+        self.trajectory = trajectory
+        super(NavEnvTworoom, self).__init__(x0, belief_dict=belief_dict, batched=False)
+
+    def get_plan_attrs(self):
+        return {
+            ('rob', 'pose'): self.state[:2],
+            ('start', 'value'): self.state[2:4],
+            ('ml_targ', 'value'): self.state[4:6]
+        }
+
+    def get_state_inds(self):
+        return {
+            ('rob', 'pose'): np.arange(2),
+            ('start', 'value'): np.arange(2,4),
+            ('ml_targ', 'value'): np.arange(4,6)
+        }
+    
+    def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
+        curr_loc = plan.params['rob'].pose[:, plan_ts]
+        if np.linalg.norm(np.array([-10., -10.]) - obs) < 0.1:
+            # unseen
+            if np.linalg.norm(abstract_particle - curr_loc) < 2.0:
                 return 0.0 # unseen and close
             else:
                 return 1.0 # unseen and far

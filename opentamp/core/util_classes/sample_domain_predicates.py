@@ -228,3 +228,94 @@ class RobotNearTarget(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
+class RobotInRoom(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.room) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.room, [("low_bound", np.array([0, 1], dtype=np.int_)), 
+                          ("high_bound", np.array([0, 1], dtype=np.int_))])]
+        )
+
+        A = np.array([[-1, 0, 1, 0, 0, 0], [0, -1, 0, 1, 0, 0], [1, 0, 0, 0, -1, 0], [0, 1, 0, 0, 0, -1]])
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((4, 1)) # output of fcn should be zero
+        e = LEqExpr(dummy_expr, val)
+        super(RobotInRoom, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class VantageInRoom(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.vantage, self.room) = params
+        attr_inds = OrderedDict(
+            [(self.vantage, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.room, [("low_bound", np.array([0, 1], dtype=np.int_)), 
+                          ("high_bound", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((4, 6))
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((4, 1)) # output of fcn should be zero
+        e = LEqExpr(dummy_expr, val)
+        super(VantageInRoom, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class TargetInRoom(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target, self.room) = params
+        attr_inds = OrderedDict(
+            [(self.target, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.room, [("low_bound", np.array([0, 1], dtype=np.int_)), 
+                          ("high_bound", np.array([0, 1], dtype=np.int_))])]
+        )
+
+        A = np.zeros((4, 6))
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((4, 1)) # output of fcn should be zero
+        e = LEqExpr(dummy_expr, val)
+        super(TargetInRoom, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class AtCenterPosition(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict([(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])])
+        
+        A = np.array([[1, 0], [0, 1]])      
+        b = np.zeros((2, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.array([[8.0], [8.0]]) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(AtCenterPosition, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )

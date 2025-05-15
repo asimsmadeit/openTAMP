@@ -11,8 +11,10 @@ import copy
 import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
-from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE
+from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 import pickle
+
+MAX_POLICY_HORIZON = 20
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -57,7 +59,6 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     states = [env.get_state()]
     observations = []
     actions = []
-    max_num_acts = 10
     act_hor = 20
     init_states = []
     act_per_ts = ["Initial State"]
@@ -77,7 +78,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             loaded_models[pol_name].eval()  # Set to evaluation mode
     
     # Rollout using the learned model
-    for _ in range(max_num_acts):
+    for _ in range(MAX_POLICY_HORIZON):
         # Convert observation to tensor for model input
         hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
         if BACKWARD_SAMPLE:
@@ -90,9 +91,9 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             # Stack all initial states into a single tensor for hierarchical decision making
             if recur_hl:
                 if BACKWARD_SAMPLE:
-                    stacked_states = np.vstack(init_states[:5])
+                    stacked_states = np.vstack(init_states[:BUFFER_SIZE])
                 else:
-                    stacked_states = np.vstack(init_states[-5:])
+                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
@@ -129,10 +130,6 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
 
             # Update observation
             observation = next_observation
-            
-            if done:
-                print("HL Action Finished")
-                break
 
     stats_dict = env.compute_stats_dict()
 
@@ -282,7 +279,7 @@ class ThreadSafeDataset(Dataset):
                         # Add noise to the non-padded part
                         seq_len, feat_dim = s.shape
                         noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s + noise
+                        s_with_noise = s # deactivate noise for now
                         
                         # Pad sequence to max_seq_len
                         pad_size = max_seq_len - seq_len
@@ -294,7 +291,7 @@ class ThreadSafeDataset(Dataset):
                     else:
                         # Convert single state to sequence of length 1 and add noise
                         noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s + noise
+                        s_with_noise = s
                         padded_s = np.vstack([s_with_noise.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
                     padded_states.append(padded_s)
                 
@@ -395,7 +392,7 @@ class PlanServer():
             else:
                 init_obs = env.reset()[0]
 
-            pln_ctx = self.config['pln_ctx_cls'](x0=env.get_state(), belief_dict=OrderedDict({'rob': np.random.uniform(low=[0.0, 0.0], high=[5.0, 5.0], size=(5000, 2))}), trajectory=trajectory)
+            pln_ctx = self.config['pln_ctx_cls'](x0=env.get_state(), belief_dict=OrderedDict({'rob': np.random.uniform(low=[0.0, 4.0], high=[16.0, 12.0], size=(5000, 2))}), trajectory=trajectory)
        
             plan, pln_ctx, samples, frames = produce_plan(
                 self.config['domain_file'], 
@@ -772,7 +769,7 @@ class TrainServer():
                 continue
             
             # Save model weights and sample datapoints periodically in a thread-safe way
-            if iter_num % 100 == 0:
+            if iter_num % 100 == 0 and len(self.shared_dataset) > 100:
                 try:
                     with self.model_lock:
                         temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
@@ -984,7 +981,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     if plan_only:
         belief_dict = OrderedDict()
-        belief_dict["rob"] = np.random.uniform(low=[0.0, 0.0], high=[5.0, 5.0], size=(5000, 2))
+        belief_dict["rob"] = np.random.uniform(low=[0.0, 4.0], high=[16.0, 12.0], size=(5000, 2))
         env = config['sim_cls']()
         init_obs = env.reset()[0]
         pln_ctx = config['pln_ctx_cls'](x0=env.get_state(), belief_dict=belief_dict, trajectory=None)

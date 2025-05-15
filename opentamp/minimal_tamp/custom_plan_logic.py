@@ -1,4 +1,4 @@
-from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
+from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum, gather_custom_fail_state_at_anum
 from opentamp.pma.custom_solvers.toy_solver import ToySolver
 from opentamp.minimal_tamp.env import NavEnv
 import numpy as np
@@ -49,9 +49,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         ts = op.active_timesteps
         ll_solver = ToySolver()
 
-        ## for pred in op.preds:
-        ##     optimize_prompt_for_pred(pred)
-
         # ensure current context is loaded for env objects
         for pred in op.preds:
             pred['pred'].env = env
@@ -59,7 +56,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         if False and len(env.trajectory) > ts[1]:
             plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - env.trajectory[ts[1]][:2], axis=1)), :]
         else:
-            # Sample 10 random particles
+            # Sample 100 random particles
             random_indices = np.random.choice(len(env.belief_dict['rob']), size=100, replace=False)
             random_particles = env.belief_dict['rob'][random_indices]
             
@@ -85,7 +82,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 plan.params['vantage'].value[:, 0] = plan.params['rob'].pose[:,0]
             else:
                 plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
-        
+
         plan.state_inds = env.get_state_inds() # to populate the solver
 
         # if env.trajectory and len(env.trajectory) > ts[1]:
@@ -131,3 +128,145 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         new_env = NavEnv(x0, belief_dict=copy.deepcopy(belief_dict), trajectory=env.trajectory)
         
         return new_env
+    
+class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
+    def __init__(self):
+        super().__init__()
+        self.i = 1
+
+    def should_propose_same_room(self, curr_room, beliefs):
+        if curr_room == 1:
+            # Check if 80% of belief samples are in room 1 (x < 8)
+            samples_in_room1 = np.sum(beliefs[:, 0] < 8)
+            return (samples_in_room1 / len(beliefs)) >= 0.2
+        else:
+            # Check if 80% of belief samples are in room 2 (x > 8)
+            samples_in_room2 = np.sum(beliefs[:, 0] > 8)
+            return (samples_in_room2 / len(beliefs)) >= 0.2
+        
+    def gen_additional_failure_preds(self, plan, act_num, env, current_room_num):
+        if current_room_num == 1:
+            current_room_param = plan.params['room1']
+            other_room_param = plan.params['room2']
+        else:
+            current_room_param = plan.params['room2']
+            other_room_param = plan.params['room1']
+
+        vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+                    name="vpred%d" % self.i,
+                    params=[plan.params['vantage'], other_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'VantageInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+            
+        negated_vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+                    name="nvpred%d" % self.i,
+                    params=[plan.params['vantage'], current_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'VantageInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+
+        room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                    name="rpred%d" % self.i,
+                    params=[plan.params['ml_targ'],other_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'TargetInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+
+        negated_room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                    name="nrpred%d" % self.i,
+                    params=[plan.params['ml_targ'],current_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'TargetInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+            
+        self.i += 1
+
+        preds = [vantage_pred, room_pred]
+        negated_preds = [negated_vantage_pred, negated_room_pred]
+        dict_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': False} for pred in preds]
+        dict_negated_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': True} for pred in negated_preds]
+        all_dict_preds = dict_preds + dict_negated_preds
+
+        return all_dict_preds
+
+    def refine_op(self, plan, env, a_num):
+        op = plan.actions[a_num]
+        ts = op.active_timesteps
+        ll_solver = ToySolver()
+
+        current_room = 1 if plan.params['rob'].pose[0, ts[0]] < 8 else 2
+
+        # ensure current context is loaded for env objects
+        for pred in op.preds:
+            pred['pred'].env = env
+
+        if False and len(env.trajectory) > ts[1]:
+            plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - env.trajectory[ts[1]][:2], axis=1)), :]
+        else:
+            # Sample 100 random particles
+            random_indices = np.random.choice(len(env.belief_dict['rob']), size=100, replace=False)
+            random_particles = env.belief_dict['rob'][random_indices]
+            
+            # Find the densest region among these particles
+            densest_particle_idx = None
+            max_density = -1
+            density_threshold = 1.0
+
+            if self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] < 8) if current_room == 1 else (env.belief_dict['rob'][:, 0] > 8)
+                ]
+            else:
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] > 8) if current_room == 1 else (env.belief_dict['rob'][:, 0] < 8)
+                ]
+            
+            for i, particle in enumerate(room_particles):
+                # Calculate density by counting nearby particles
+                distances = np.linalg.norm(room_particles - particle, axis=1)
+                nearby_count = np.sum(distances < density_threshold)  # Count particles within distance 1.0
+                
+                if nearby_count > max_density:
+                    max_density = nearby_count
+                    densest_particle_idx = i
+            
+            # Set ml_targ to the densest particle in the same room as the robot
+            plan.params['ml_targ'].value[:, 0] = room_particles[densest_particle_idx]
+
+
+        if op.name == 'navigate_to_vantage_and_observe':
+            if a_num == 0:
+                plan.params['vantage'].value[:, 0] = plan.params['rob'].pose[:,0]
+            else:
+                plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
+        
+        plan.state_inds = env.get_state_inds() # to populate the solver
+
+        # if env.trajectory and len(env.trajectory) > ts[1]:
+            # init_traj = np.array(env.trajectory)
+        # else:
+        init_traj = []
+
+        success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
+
+        # enforce the language model predicates
+        success = success and len(op.get_failed_preds(priority=4)) == 0 
+
+        fail_info = 'successful refinement found'
+
+        if not success:
+            # logic to add failure information in current action --> can customize this
+            fail_info = gather_failure_state_at_anum(plan, a_num)
+            if not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
+
+        return success, fail_info
