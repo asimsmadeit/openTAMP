@@ -269,6 +269,9 @@ class FloorplanEnvThreeroom(gym.Env):
 
         reward = 0.0
 
+        if np.linalg.norm(self.target - self.position) < self.closest_distance:
+            self.closest_distance = np.linalg.norm(self.target - self.position)
+
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
         #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
@@ -305,7 +308,8 @@ class FloorplanEnvThreeroom(gym.Env):
     
     def get_step_metrics(self):
         return {'dist_to_target_step': np.linalg.norm(self.position - self.target),
-                'has_seen_target_step': 1.0 if self.has_seen_target else 0.0}
+                'has_seen_target_step': 1.0 if self.has_seen_target else 0.0,
+                'min_dist': self.closest_distance}
 
     def compute_reward_coverage(self):
         """
@@ -432,6 +436,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.curr_state[3] = 0.2
         self.curr_state[4:6] = self.target_offset + self.target
         self.constraint_viol = False
+        self.closest_distance = np.linalg.norm(self.target - self.position)
 
         # self.compute_skolem_seq()
 
@@ -517,6 +522,7 @@ class FloorplanEnvThreeroom(gym.Env):
     
     def compute_stats_dict(self):
         return {'dist_to_targ': np.linalg.norm(self.target - self.position),
+                'min_dist': self.closest_distance,
                     'max_constraint_violation': self.max_violation}
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
@@ -557,6 +563,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.curr_angle = state[2]
         self.max_violation = 0.0
         self.vel = 0.0
+        self.closest_distance = np.linalg.norm(self.target - self.position)
         observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         return np.concatenate([observation])
