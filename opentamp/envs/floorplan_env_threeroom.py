@@ -45,7 +45,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.start_state = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-10.0,-10.0, -np.pi*5, -0.08/3 * 100]), high=np.array([10.0, 10.0, np.pi*5, 0.08/3 * 100]), shape=(4,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-ACTION_SCALE,-ACTION_SCALE]), high=np.array([ACTION_SCALE,ACTION_SCALE]), shape=(2,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
@@ -201,7 +201,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.past_obs = self.compute_observation()
         
         # xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
-        xy_action = action[:2] / ACTION_SCALE
+        xy_action = action / ACTION_SCALE
 
         small_incr = xy_action / MOV_INCR
         for _ in range(MOV_INCR):
@@ -230,7 +230,7 @@ class FloorplanEnvThreeroom(gym.Env):
             #             break
             #     else:
             #         break
-            if self.wall_collides_after_action(small_incr, action[2] / (ACTION_SCALE * MOV_INCR), action[3] / (ACTION_SCALE * MOV_INCR)):
+            if self.wall_collides_after_action(small_incr, 0., 0.):
                 # Move 5 steps backwards in direction of small_incr when colliding
                 # for _ in range(2):
                 #     self.position -= small_incr
@@ -240,8 +240,6 @@ class FloorplanEnvThreeroom(gym.Env):
                 break
             else:
                 self.position += small_incr
-                self.curr_angle += action[2] / (ACTION_SCALE * MOV_INCR)
-                self.curr_state[3] += action[3] / (ACTION_SCALE * MOV_INCR)
                 self.position = np.minimum(self.position, np.array([16.0, 12.0]))
                 self.position = np.maximum(self.position, np.array([0.0, 4.0]))
                 # if self.is_grasping():
@@ -264,7 +262,6 @@ class FloorplanEnvThreeroom(gym.Env):
         self.curr_state[:2] = self.position
         self.curr_state[2] = self.curr_angle
         self.curr_state[4:6] = self.target_offset + self.target
-        self.curr_state[3] = np.clip(self.curr_state[3], 0.12, 0.2)
         self.curr_angle = self.curr_state[2]
 
         reward = 0.0
@@ -320,7 +317,7 @@ class FloorplanEnvThreeroom(gym.Env):
         based on distance to target. Otherwise, it gets a negative reward based on the sum of distances
         from the agent to the center point (8.0, 8.0) and from the target to that same point.
         
-        The agent gets a bonus of 10.0 for each exploration location it visits (within 2.0 distance)
+        The agent gets a bonus of 1.0 for each exploration location it visits (within 2.0 distance)
         in the same room, and these locations are then removed from the exploration list.
         
         If the agent gets close enough to the target (within 2.0) and in the same room, it marks

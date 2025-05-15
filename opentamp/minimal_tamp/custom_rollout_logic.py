@@ -78,7 +78,7 @@ class AbstractCustomRolloutLogic:
 class SimpleNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def get_action_from_plan_act_at_t(self, plan, act_num, t):
         base_action = plan.params['rob'].pose[:,t+1] - plan.params['rob'].pose[:,t]
-        return np.concatenate([base_action * 100, np.zeros(2,)])
+        return np.concatenate([base_action * 10])
     
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
         return plan.params['rob'].pose[:, plan.actions[act_num].active_timesteps[1]]  # return the pose robot is navigating to 

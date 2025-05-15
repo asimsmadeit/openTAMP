@@ -1,6 +1,7 @@
 from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_state_with_failure, get_problem_from_abs_state
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
+
 BACKWARD_SAMPLE = True  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 5
 
@@ -17,7 +18,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, t
         plan: The Plan object containing the action
         env: The simulation environment
         custom_rollout_logic: Domain-specific execution logic
-        act_idx: The index of the action in the plan
+        act_idx: The index of the action in the pla@n
         init_observation: Initial observation
         task_param: Task parameters for the action
         sample_arr: Array to store collected samples
