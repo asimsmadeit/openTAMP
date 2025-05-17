@@ -61,6 +61,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     actions = []
     act_hor = 20
     init_states = []
+    hl_param_per_ts = [np.array([0.0, 0.0])]
     act_per_ts = ["Initial State"]
     
     # Load the trained model
@@ -127,6 +128,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             states.append(env.get_state())
             actions.append(action)
             act_per_ts.append(acts[hl_action])
+            hl_param_per_ts.append(hl_param)
 
             # Update observation
             observation = next_observation
@@ -134,7 +136,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     stats_dict = env.compute_stats_dict()
 
     if animate_path:
-        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts)
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts)
 
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
@@ -145,7 +147,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     else:
         return observations, actions, states, is_success, stats_dict
 
-def save_gif(frames, animate_path, idx, act_per_ts=[]):
+def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[]):
     # Save the rollout as a GIF
     print("Saving rollout animation...")
     from matplotlib.animation import FuncAnimation
@@ -156,7 +158,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[]):
         ax.clear()
         ax.imshow(frames[frame_idx])
         if len(act_per_ts) > 0:
-            ax.set_title(f"Step {frame_idx}, Action {act_per_ts[frame_idx]}")
+            ax.set_title(f"Step {frame_idx}, Action {act_per_ts[frame_idx]}, HL Param {hl_param_per_ts[frame_idx]}")
         else:
             ax.set_title(f"Step {frame_idx}")
         ax.axis('off')
@@ -622,7 +624,7 @@ class TrainServer():
     4. Saves sample datapoints for analysis
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, learning_rate=0.001):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None):
         """
         Initializes the TrainServer.
         
@@ -643,7 +645,7 @@ class TrainServer():
         self.running = True
         self.project_name = project_name
         self.use_wandb = False
-        self.learning_rate = learning_rate
+        self.learning_rate = model.lr
         
         # Move model to GPU if available
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1054,8 +1056,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             policy,
             model_save_path=trial_path + "/weights",
             project_name=trial_name,
-            model_lock=model_locks[policy],
-            learning_rate=learning_rate
+            model_lock=model_locks[policy]
         )
         model_training_servers.append(model_training_server)
 
