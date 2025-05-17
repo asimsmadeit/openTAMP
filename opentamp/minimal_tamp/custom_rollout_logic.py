@@ -89,7 +89,11 @@ class SimpleNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         return np.concatenate([abs_dest_pose_in_room])
     
     def postproc_obs(self, obs, task_param):
-        return np.concatenate([obs, task_param - obs[:2] + np.array([8., 8.])])
+        if obs[0] <= 0.0:
+            return np.concatenate([obs, task_param - obs[:2] + np.array([8., 8.])])
+        else:
+            # add offset to take into account the fact that the hl_param predicts in-room abs poses
+            return np.concatenate([obs, task_param - obs[:2] + np.array([16., 8.])])
     
     def compute_obs(self, targ_pose, rob_pose):
         if np.linalg.norm(targ_pose - rob_pose) < 2.0:
