@@ -58,7 +58,7 @@ class AbstractCustomRolloutLogic:
         """
         raise NotImplementedError("Subclasses must implement this method")
     
-    def postproc_obs(self, obs, task_param):
+    def postproc_obs(self, obs, task_param, task_name):
         """
         Processes observations with task parameters, to return combined state representation.
         
@@ -82,19 +82,23 @@ class SimpleNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
         abs_dest_pose_overall = plan.params['rob'].pose[:, plan.actions[act_num].active_timesteps[1]]  # return the pose robot is navigating to 
-        if abs_dest_pose_overall[0] <= 8.0:
+        if abs_dest_pose_overall[0] <= 8.0 or plan.actions[act_num].name == "navigate_to_other_room":
             abs_dest_pose_in_room = abs_dest_pose_overall
         else:
             abs_dest_pose_in_room = abs_dest_pose_overall - np.array([8., 0.])
         return np.concatenate([abs_dest_pose_in_room])
     
-    def postproc_obs(self, obs, task_param):
-        if obs[0] <= 0.0:
+    def postproc_obs(self, obs, task_param, task_name):
+        if task_name == "navigate_to_other_room":
+            # no adjustment in second room, task param was predicting room crossing
             return np.concatenate([obs, task_param - obs[:2] + np.array([8., 8.])])
         else:
-            # add offset to take into account the fact that the hl_param predicts in-room abs poses
-            return np.concatenate([obs, task_param - obs[:2] + np.array([16., 8.])])
-    
+            if obs[0] <= 0.0:
+                return np.concatenate([obs, task_param - obs[:2] + np.array([8., 8.])])
+            else:
+                # add offset to take into account the fact that the hl_param predicts in-room abs poses
+                return np.concatenate([obs, task_param - obs[:2] + np.array([16., 8.])])
+        
     def compute_obs(self, targ_pose, rob_pose):
         if np.linalg.norm(targ_pose - rob_pose) < 2.0:
             return targ_pose

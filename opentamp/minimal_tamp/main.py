@@ -111,7 +111,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             break
 
         for _ in range(act_hor):
-            ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param)
+            ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
             ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
             
             with torch.no_grad():

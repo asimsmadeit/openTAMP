@@ -34,7 +34,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, t
         new_observation, reward, done, truncated, info = env.step(action)
         frame = env.render()
         frames_arr.append(frame)
-        prostproc_obs = custom_rollout_logic.postproc_obs(observation, task_param)
+        prostproc_obs = custom_rollout_logic.postproc_obs(observation, task_param, plan.actions[act_idx].name)
         sample_arr.append((prostproc_obs, action))
         observation = new_observation
     return observation
