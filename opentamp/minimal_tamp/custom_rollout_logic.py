@@ -81,10 +81,15 @@ class SimpleNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         return np.concatenate([base_action * 10])
     
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
-        return plan.params['rob'].pose[:, plan.actions[act_num].active_timesteps[1]]  # return the pose robot is navigating to 
+        abs_dest_pose_overall = plan.params['rob'].pose[:, plan.actions[act_num].active_timesteps[1]]  # return the pose robot is navigating to 
+        if abs_dest_pose_overall[0] <= 8.0:
+            abs_dest_pose_in_room = abs_dest_pose_overall
+        else:
+            abs_dest_pose_in_room = abs_dest_pose_overall - np.array([8., 0.])
+        return np.concatenate([abs_dest_pose_in_room])
     
     def postproc_obs(self, obs, task_param):
-        return np.concatenate([obs, task_param - obs[2:]])
+        return np.concatenate([obs, task_param - obs[:2] + np.array([8., 8.])])
     
     def compute_obs(self, targ_pose, rob_pose):
         if np.linalg.norm(targ_pose - rob_pose) < 2.0:

@@ -114,11 +114,21 @@ class FloorplanEnvThreeroom(gym.Env):
             # else:
             #     obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
         
+        obs_arr = [self.position - np.array([8., 8.])]
         rel_dist = self.target - self.position
-        if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
-            return np.concatenate([rel_dist, self.position - np.array([8., 8.])])
+
+        # add observation of whether in same room as target
+        if self.position[0] <= 8.0:
+            obs_arr.append(self.position)
         else:
-            return np.concatenate([np.array([-10., -10.]), self.position - np.array([8., 8.])])
+            obs_arr.append(self.position - np.array([8., 0.]))
+
+        if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
+            obs_arr.append(rel_dist)
+        else:
+            obs_arr.append(np.array([-10., -10.]))
+
+        return np.concatenate(obs_arr)
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)

@@ -510,7 +510,7 @@ class MultimodalGaussianNet(nn.Module):
         return nll
 
 class MultimodalGaussianSequentialNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=5, lr=1e-5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=5, lr=1e-4):
         super(MultimodalGaussianSequentialNet, self).__init__()
         self.input_dim = input_dim
         self.hidden_dim = hidden_dim
@@ -523,9 +523,6 @@ class MultimodalGaussianSequentialNet(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc5 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc6 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc7 = nn.Linear(hidden_dim, hidden_dim)
         
         # For multimodal Gaussian output
         # Each mode has: mean (output_dim), log_variance (output_dim), and weight (1)
@@ -560,9 +557,6 @@ class MultimodalGaussianSequentialNet(nn.Module):
         x = torch.relu(self.fc2(x))
         x = torch.relu(self.fc3(x))
         x = torch.relu(self.fc4(x))
-        x = torch.relu(self.fc5(x))
-        x = torch.relu(self.fc6(x))
-        x = torch.relu(self.fc7(x))
         
         # Project to multimodal Gaussian parameters
         mode_params = self.mode_params(x)  # [batch_size, num_modes * (2*output_dim + 1)]
@@ -655,7 +649,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         return nll
 
 class SimpleSequentialNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5, lr=1e-5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5, lr=1e-4):
         super(SimpleSequentialNetCrossEntropy, self).__init__()
         self.input_dim = input_dim
         self.output_dim = output_dim
@@ -667,11 +661,7 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         self.fc1 = nn.Linear(input_dim * max_seq_len, hidden_dim)
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc4 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc5 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc6 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc7 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc8 = nn.Linear(hidden_dim, output_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
         
     def forward(self, x, is_sequential=True):
         # Handle sequential input
@@ -954,7 +944,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_largetaskpred_seplr',
+    'trial_name': '2room_env_trial_largetaskpred_seplr_inroomobs',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
@@ -963,13 +953,13 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogicTwoRoom,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': SimpleSequentialNetCrossEntropy(4, 4),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(4, 2),
-        'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(4, 2),
-        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 2),
-        'navigate_to_target': SimpleNetMSE(6, 2),
-        'navigate_to_other_room': SimpleNetMSE(6, 2),
+        'hl': SimpleSequentialNetCrossEntropy(6, 4),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(6, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(6, 2),
+        'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(6, 2),
+        'navigate_to_vantage_and_observe': SimpleNetMSE(8, 2),
+        'navigate_to_target': SimpleNetMSE(8, 2),
+        'navigate_to_other_room': SimpleNetMSE(8, 2),
     },
     # Experiment control parameters
     'num_plan_servers': 8,
