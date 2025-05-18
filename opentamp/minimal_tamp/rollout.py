@@ -2,7 +2,7 @@ from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files,
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
-BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
+BACKWARD_SAMPLE = True  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 5
 
 def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, task_param, sample_arr, frames_arr, separate_hl_param=False):
