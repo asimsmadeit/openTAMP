@@ -944,7 +944,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_inroomobs_LSTM',
+    'trial_name': '2room_env_trial_inroomobs_plotrun_trial1',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
@@ -953,10 +953,10 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogicTwoRoom,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
     'model_dict': {
-        'hl': CrossEntropyLSTMNet(6, 4),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(6, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(6, 2),
-        'hl_param_navigate_to_other_room': MultimodalGaussianLSTMNet(6, 2),
+        'hl': SimpleSequentialNetCrossEntropy(6, 4),
+        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(6, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(6, 2),
+        'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(6, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(8, 2),
         'navigate_to_target': SimpleNetMSE(8, 2),
         'navigate_to_other_room': SimpleNetMSE(8, 2),
