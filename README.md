@@ -279,3 +279,15 @@ It is sometimes useful to be able to place breakpoints within `sco-py` code to i
 
 You can now place breakpoints within `sco-py` code! Be sure to revert `pyproject.toml` when you make a pull request.
 
+## NetHack Environment
+
+OpenTAMP now includes a simple wrapper around the
+[NetHack Learning Environment](https://github.com/facebookresearch/nle) for
+experiments with symbolic planning in the roguelike game NetHack. The class
+`NetHackEnv` resides in `opentamp/envs/nethack_env.py` and exposes the standard
+Gymnasium interface. To use it you must install the optional `nle` dependency
+(`poetry install` will handle this automatically). The wrapper also provides a
+utility method `get_symbolic_inventory` that converts the inventory portion of
+an NLE observation into item class labels, which can be useful when constructing
+symbolic planners.
+
