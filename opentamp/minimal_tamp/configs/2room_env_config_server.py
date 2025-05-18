@@ -510,7 +510,7 @@ class MultimodalGaussianNet(nn.Module):
         return nll
 
 class MultimodalGaussianSequentialNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=5, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=256, num_modes=5, lr=1e-5):
         super(MultimodalGaussianSequentialNet, self).__init__()
         self.input_dim = input_dim
         self.hidden_dim = hidden_dim
@@ -523,6 +523,10 @@ class MultimodalGaussianSequentialNet(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc5 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc6 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc7 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc8 = nn.Linear(hidden_dim, hidden_dim)
         
         # For multimodal Gaussian output
         # Each mode has: mean (output_dim), log_variance (output_dim), and weight (1)
@@ -530,48 +534,52 @@ class MultimodalGaussianSequentialNet(nn.Module):
         self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
         
     def forward(self, x, is_sequential=True, dict_output=False):
-        # Handle sequential input
+        # handle sequential input
         if is_sequential and len(x.shape) > 2:
-            # For sequential data, flatten the sequence dimension
+            # for sequential data, flatten the sequence dimension
             batch_size, seq_len, feat_dim = x.shape
             
-            # Pad or truncate sequence to max_seq_len
+            # pad or truncate sequence to max_seq_len
             if seq_len < self.max_seq_len:
-                # Pad with zeros
+                # pad with zeros
                 padding = torch.zeros((batch_size, self.max_seq_len - seq_len, feat_dim), device=x.device)
                 x = torch.cat([x, padding], dim=1)
             elif seq_len > self.max_seq_len:
-                # Truncate to max_seq_len (take the most recent observations)
+                # truncate to max_seq_len (take the most recent observations)
                 x = x[:, -self.max_seq_len:, :]
             
-            # Flatten the sequence dimension
-            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+            # flatten the sequence dimension
+            x = x.reshape(batch_size, -1)  # shape: [batch_size, max_seq_len * feat_dim]
         elif not is_sequential and len(x.shape) == 2:
-            # Single observation, repeat it to fill the sequence
+            # single observation, repeat it to fill the sequence
             batch_size, feat_dim = x.shape
             x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
-            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+            x = x.reshape(batch_size, -1)  # shape: [batch_size, max_seq_len * feat_dim]
         
-        # Apply feedforward layers
+        # apply feedforward layers
         x = torch.relu(self.fc1(x))
         x = torch.relu(self.fc2(x))
         x = torch.relu(self.fc3(x))
         x = torch.relu(self.fc4(x))
+        x = torch.relu(self.fc5(x))
+        x = torch.relu(self.fc6(x))
+        x = torch.relu(self.fc7(x))
+        x = torch.relu(self.fc8(x))
         
-        # Project to multimodal Gaussian parameters
+        # project to multimodal gaussian parameters
         mode_params = self.mode_params(x)  # [batch_size, num_modes * (2*output_dim + 1)]
         
         batch_size = x.shape[0]
         
-        # Reshape to separate the modes and their parameters
+        # reshape to separate the modes and their parameters
         mode_params = mode_params.view(batch_size, self.num_modes, 2 * self.output_dim + 1)
         
-        # Extract means, log variances, and weights
+        # extract means, log variances, and weights
         means = mode_params[:, :, :self.output_dim]  # [batch_size, num_modes, output_dim]
         log_vars = mode_params[:, :, self.output_dim:2*self.output_dim]  # [batch_size, num_modes, output_dim]
         weights_logits = mode_params[:, :, -1]  # [batch_size, num_modes]
         
-        # Apply softmax to get normalized weights
+        # apply softmax to get normalized weights
         weights = torch.softmax(weights_logits, dim=1)  # [batch_size, num_modes]
         
         if dict_output:
@@ -586,7 +594,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
             selected_means = means[batch_indices, mode_idx]  # [batch_size, output_dim]
             selected_vars = torch.exp(log_vars[batch_indices, mode_idx])  # [batch_size, output_dim]
             
-            epsilon = torch.randn_like(selected_means)  # Standard normal noise
+            epsilon = torch.randn_like(selected_means)  # standard normal noise
             samples = selected_means + torch.sqrt(selected_vars) * epsilon  # [batch_size, output_dim]
             return samples
     
@@ -649,7 +657,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         return nll
 
 class SimpleSequentialNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=256, max_seq_len=5, lr=1e-5):
         super(SimpleSequentialNetCrossEntropy, self).__init__()
         self.input_dim = input_dim
         self.output_dim = output_dim
@@ -657,11 +665,15 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         self.max_seq_len = max_seq_len
         self.lr = lr
         
-        # Feedforward layers for processing sequential input
+        # 8-layer feedforward network with 256 hidden units
         self.fc1 = nn.Linear(input_dim * max_seq_len, hidden_dim)
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
-        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.fc4 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc5 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc6 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc7 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc8 = nn.Linear(hidden_dim, output_dim)
         
     def forward(self, x, is_sequential=True):
         # Handle sequential input
@@ -686,11 +698,15 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
             x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
             x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
         
-        # Apply feedforward layers
+        # Apply 8 feedforward layers
         x = torch.relu(self.fc1(x))
         x = torch.relu(self.fc2(x))
         x = torch.relu(self.fc3(x))
-        x = self.fc4(x)
+        x = torch.relu(self.fc4(x))
+        x = torch.relu(self.fc5(x))
+        x = torch.relu(self.fc6(x))
+        x = torch.relu(self.fc7(x))
+        x = self.fc8(x)
         
         return x
     
@@ -944,7 +960,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_largetaskpred_seplr_inroomobs',
+    'trial_name': '2room_env_trial_largetaskpred_seplr_inroomobs_largehl',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
@@ -971,7 +987,7 @@ config = {
     'use_cuda_if_avail': True,
     # Training parameters
     'batch_size': 64,                 # Batch size for training
-    'learning_rate': 1e-4,            # Learning rate for all models
+    'learning_rate': 1e-4,            # Learning rate for all models -- deprecated, uses self.lr for models instead
     'separate_hl_param': True
 }
 
