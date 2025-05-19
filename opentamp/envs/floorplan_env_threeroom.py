@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 4
+OBS_DIM = 6
 ACTION_SCALE = 10
 
 class FloorplanEnvThreeroom(gym.Env):
@@ -334,10 +334,11 @@ class FloorplanEnvThreeroom(gym.Env):
         the target as seen, which stops the exploration bonuses.
         """
         reward = 0.
-        if self.in_same_room(self.position, self.target):
+        # threshold explore distance to 2.0, otherwise just reward exploring particles 
+        if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             reward -= np.linalg.norm(self.position - self.target)
         else:
-            reward -= np.linalg.norm(self.position - np.array([8.0, 8.0])) + np.linalg.norm(self.target - np.array([8.0, 8.0]))
+            reward -= 2.0
 
         explore_bonus = 1.0
 
