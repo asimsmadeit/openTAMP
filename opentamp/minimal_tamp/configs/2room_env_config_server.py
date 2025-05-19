@@ -702,6 +702,60 @@ class SimpleSequentialNetCrossEntropy(nn.Module):
         target = target.long()
         return nn.functional.cross_entropy(logits, target)
 
+
+class SimpleSequentialNetMSE(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=MAX_SEQ_LEN, lr=1e-4):
+        super(SimpleSequentialNetMSE, self).__init__()
+        self.input_dim = input_dim
+        self.output_dim = output_dim
+        self.hidden_dim = hidden_dim
+        self.max_seq_len = max_seq_len
+        self.lr = lr
+        
+        # 4-layer feedforward network with 128 hidden units
+        self.fc1 = nn.Linear(input_dim * max_seq_len, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        
+    def forward(self, x, is_sequential=True):
+        # Handle sequential input
+        if is_sequential and len(x.shape) > 2:
+            # For sequential data, process the sequence
+            batch_size, seq_len, feat_dim = x.shape
+            
+            # Pad or truncate sequence to max_seq_len
+            if seq_len < self.max_seq_len:
+                # Pad with zeros
+                padding = torch.zeros((batch_size, self.max_seq_len - seq_len, feat_dim), device=x.device)
+                x = torch.cat([x, padding], dim=1)
+            elif seq_len > self.max_seq_len:
+                # Truncate to max_seq_len (take the most recent observations)
+                x = x[:, -self.max_seq_len:, :]
+            
+            # Flatten the sequence dimension
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        elif not is_sequential and len(x.shape) == 2:
+            # Single observation, repeat it to fill the sequence
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
+            x = x.reshape(batch_size, -1)  # Shape: [batch_size, max_seq_len * feat_dim]
+        
+        # Apply 4 feedforward layers
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        x = self.fc4(x)
+        
+        return x
+    
+    def predict_as_continuous(self, x, is_sequential=True):
+        return self.forward(x, is_sequential)
+    
+    def loss_function(self, x, target, is_sequential=True):
+        predictions = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(predictions, target)
+
 class CrossEntropyLSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=256, num_layers=1, max_seq_len=5, lr=1e-4):
         super(CrossEntropyLSTMNet, self).__init__()
@@ -944,7 +998,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_inroomobs_20seq_2mode',
+    'trial_name': '2room_env_trial_inroomobs_20seq_2mode_deterministictarg',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
@@ -955,7 +1009,7 @@ config = {
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(6, 4),
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(6, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(6, 2),
+        'hl_param_navigate_to_target': SimpleSequentialNetMSE(6, 2),
         'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(6, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(8, 2),
         'navigate_to_target': SimpleNetMSE(8, 2),
