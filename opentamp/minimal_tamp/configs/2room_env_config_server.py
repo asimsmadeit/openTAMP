@@ -510,7 +510,7 @@ class MultimodalGaussianNet(nn.Module):
         return nll
 
 class MultimodalGaussianSequentialNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=5, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=2, lr=1e-4):
         super(MultimodalGaussianSequentialNet, self).__init__()
         self.input_dim = input_dim
         self.hidden_dim = hidden_dim
@@ -944,7 +944,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_inroomobs_plotrun_trial1',
+    'trial_name': '2room_env_trial_inroomobs_20seq_2mode',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
