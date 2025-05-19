@@ -7,7 +7,7 @@ import torch
 import math
 import numpy as np
 
-MAX_SEQ_LEN = 5
+MAX_SEQ_LEN = 20
 
 class SimpleNetCrossEntropy(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
@@ -516,7 +516,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         self.hidden_dim = hidden_dim
         self.num_modes = num_modes
         self.output_dim = output_dim
-        self.max_seq_len = 5  # Maximum sequence length to handle
+        self.max_seq_len = MAX_SEQ_LEN  # Maximum sequence length to handle
         self.lr = lr
         # Feedforward layers for processing sequential input
         self.fc1 = nn.Linear(input_dim * self.max_seq_len, hidden_dim)
@@ -647,7 +647,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         return nll
 
 class SimpleSequentialNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=5, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=MAX_SEQ_LEN, lr=1e-4):
         super(SimpleSequentialNetCrossEntropy, self).__init__()
         self.input_dim = input_dim
         self.output_dim = output_dim
