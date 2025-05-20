@@ -52,6 +52,8 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.logger import configure
 #from stable_baselines3.common.utils import linear_schedule
 
+DETERMINISTIC_ROLLOUT = True
+
 def linear_schedule(initial_value):
     def func(progress_remaining):
         return progress_remaining * initial_value
@@ -206,12 +208,13 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
                             batch_size=hyperparams['batch_size'],
                             #n_steps=hyperparams['n_steps'],
                             #learning_rate=hyperparams['lr'],
-                            learning_rate=linear_schedule(3e-4),
+                            learning_rate=linear_schedule(hyperparams['lr']),
                             #ent_coef=linear_schedule(0.01),
-                            target_kl=0.02,
-                            clip_range=linear_schedule(0.2),
-                            max_grad_norm=0.5,
                             ent_coef=hyperparams['ent_coef'],
+                            target_kl=0.02,
+                            clip_range=0.1,
+                            max_grad_norm=0.5,
+                            #max_grad_norm=hyperparams['max_grad_norm'],
                             #max_grad_norm=hyperparams['max_grad_norm'],
                             device='cuda',
                             tensorboard_log=tensorboard_log)
@@ -275,7 +278,8 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
             action, lstm_states = model.predict(
                 obs, 
                 state=lstm_states, 
-                episode_start=episode_starts 
+                episode_start=episode_starts,
+                deterministic=DETERMINISTIC_ROLLOUT
             )
             
             obs, rewards, terminateds, info = env.step(action)
