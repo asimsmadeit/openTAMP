@@ -234,7 +234,7 @@ def load_baseline(trial_dir, num_envs, env_class, num_episodes):
     env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
     env = VecNormalize(env, norm_obs=True, norm_reward=True)
 
-    model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'))
+    model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'), map_location='cpu')
     rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
     print(f"Mean episode return: {rollout_stats['mean_total_reward']}")
     env.close()
@@ -269,6 +269,7 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
         step_rewards = []
         total_reward = 0
         is_success = False
+        ep_custom_metrics = {}
 
         while not done:
             action, lstm_states = model.predict(
@@ -278,6 +279,16 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
             )
             
             obs, rewards, terminateds, info = env.step(action)
+
+            if has_episode_metrics and not terminateds[0]:
+                try:
+                    ep_custom_metrics = env.get_attr('get_episode_metrics')[0]()
+                    for k, v in ep_custom_metrics.items():
+                        custom_metrics.setdefault(k, []).append(v)
+                except Exception as _:
+                    breakpoint()
+                    has_episode_metrics = False
+
             done = terminateds[0]
             total_reward += rewards[0]
             step_rewards.append(rewards[0])
@@ -293,18 +304,6 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
         rollout_stats['episode_successes'].append(is_success)
         rollout_stats['episode_mean_rewards'].append(total_reward/step)
         rollout_stats['episode_total_rewards'].append(total_reward)
-
-        ep_custom_metrics = {}
-        if has_episode_metrics:
-            try:
-                ep_custom_metrics = env.get_attr('get_episode_metrics')[0]()
-                for k, v in ep_custom_metrics.items():
-                    custom_metrics.setdefault(k, []).append(v)
-            except Exception as _:
-                breakpoint()
-                has_episode_metrics = False
-
-
 
         record = {
             'episode': episode,

@@ -340,7 +340,7 @@ class FloorplanEnvThreeroom(gym.Env):
         else:
             reward -= 2.0
 
-        explore_bonus = 1.0
+        explore_bonus = 10.0
 
         if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             if not self.has_seen_target:
