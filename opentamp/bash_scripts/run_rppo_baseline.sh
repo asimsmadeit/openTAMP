@@ -4,10 +4,10 @@
 # Run the RPPO baseline with the FloorplanEnvThreeroom environment
 
 # Set the environment class
-ENV_CLASS="opentamp.envs.floorplan_env_threeroom.FloorplanEnvThreeroom"
+ENV_CLASS="opentamp.envs.floorplan_env_oneroom.FloorplanEnvOneroom"
 
 # Set the number of environments, timesteps, and episodes
-NUM_ENVS=4
+NUM_ENVS=64
 NUM_TIMESTEPS=5000000
 NUM_EPISODES=20
 
@@ -17,7 +17,7 @@ NUM_TRIALS=3
 
 for i in $(seq 1 $NUM_TRIALS); do
     # Set the trial name with index
-    TRIAL_NAME="debug_AS_2Dactspace_trial_${i}"
+    TRIAL_NAME="oneroom_rppo_search_trial_${i}"
     
     echo "Starting trial $i of $NUM_TRIALS: $TRIAL_NAME"
     
@@ -29,9 +29,9 @@ for i in $(seq 1 $NUM_TRIALS); do
         --num_timesteps $NUM_TIMESTEPS \
         --num_episodes $NUM_EPISODES \
         --display_metrics \
-        --batch_size 64 \
-        --lr 3e-4 \
-        --ent_coef 0.01
+        --batch_size 4096 \
+        --lr 1e-4 \
+        --ent_coef 0.1
     
     echo "RPPO baseline training completed for trial: $TRIAL_NAME"
     echo "-------------------------------------------"
