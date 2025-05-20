@@ -248,6 +248,7 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
     print(f"\n\nRolling out on {n_eval_episodes} episodes.")
     
     env = DummyVecEnv([make_env(env_class)])
+    env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
     has_episode_metrics = hasattr(env.envs[0], 'get_episode_metrics') 
 
     rollout_stats = {
