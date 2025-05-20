@@ -510,7 +510,7 @@ class MultimodalGaussianNet(nn.Module):
         return nll
 
 class MultimodalGaussianSequentialNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=2, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_modes=2, lr=1e-5):
         super(MultimodalGaussianSequentialNet, self).__init__()
         self.input_dim = input_dim
         self.hidden_dim = hidden_dim
@@ -647,7 +647,7 @@ class MultimodalGaussianSequentialNet(nn.Module):
         return nll
 
 class SimpleSequentialNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=MAX_SEQ_LEN, lr=1e-4):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, max_seq_len=MAX_SEQ_LEN, lr=1e-5):
         super(SimpleSequentialNetCrossEntropy, self).__init__()
         self.input_dim = input_dim
         self.output_dim = output_dim
@@ -998,7 +998,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 config = {
-    'trial_name': '2room_env_trial_inroomobs_20seq_2mode_deterministictarg',
+    'trial_name': '2room_env_trial_inroomobs_20seq_2mode_longrun_240',
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
@@ -1009,7 +1009,7 @@ config = {
     'model_dict': {
         'hl': SimpleSequentialNetCrossEntropy(6, 4),
         'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianSequentialNet(6, 2),
-        'hl_param_navigate_to_target': SimpleSequentialNetMSE(6, 2),
+        'hl_param_navigate_to_target': MultimodalGaussianSequentialNet(6, 2),
         'hl_param_navigate_to_other_room': MultimodalGaussianSequentialNet(6, 2),
         'navigate_to_vantage_and_observe': SimpleNetMSE(8, 2),
         'navigate_to_target': SimpleNetMSE(8, 2),
@@ -1018,9 +1018,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 20 * 60,      # seconds
-    'time_before_rollout': 45 * 60,    # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 120 * 60,      # seconds
+    'time_before_rollout': 210 * 60,    # seconds
+    'total_run_time': 240 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,
     # Training parameters
