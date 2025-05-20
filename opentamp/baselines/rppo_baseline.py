@@ -228,6 +228,8 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
 
     model.learn(total_timesteps=num_timesteps, callback=callback, log_interval=1)
     model.save(os.path.join(trial_dir, 'saved_model'))
+    env.save(os.path.join(trial_dir, 'saved_env_state.pkl'))
+
     mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes)
     print(f"Mean reward: {mean_reward}")
     env.close()
@@ -235,8 +237,8 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
 
 def load_baseline(trial_dir, num_envs, env_class, num_episodes):
     env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
-    env = VecNormalize(env, norm_obs=True, norm_reward=True)
-
+    env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
+    
     model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'), map_location='cpu')
     rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
     print(f"Mean episode return: {rollout_stats['mean_total_reward']}")
@@ -318,7 +320,6 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
         if has_episode_metrics:
             record.update(ep_custom_metrics)
         records.append(record)
-
         
         if frames:
             episodes_dir = os.path.join(trial_dir, 'episodes')
