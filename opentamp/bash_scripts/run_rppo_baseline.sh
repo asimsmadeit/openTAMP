@@ -13,11 +13,11 @@ NUM_EPISODES=20
 
 # Create the save directory if it doesn't exist
 # Number of trials to run
-NUM_TRIALS=3
+NUM_TRIALS=1
 
 for i in $(seq 1 $NUM_TRIALS); do
     # Set the trial name with index
-    TRIAL_NAME="oneroom_rppo_search_trial_${i}"
+    TRIAL_NAME="oneroom_nonrecurrent_ppo_search_trial_${i}"
     
     echo "Starting trial $i of $NUM_TRIALS: $TRIAL_NAME"
     
@@ -28,16 +28,18 @@ for i in $(seq 1 $NUM_TRIALS); do
         --num_envs $NUM_ENVS \
         --num_timesteps $NUM_TIMESTEPS \
         --num_episodes $NUM_EPISODES \
+	    --policy MlpPolicy \
+        --non_recurrent \
         --display_metrics \
         --batch_size 4096 \
-        --lr 1e-4 \
+        --lr 5e-5 \
         --ent_coef 0.1
     
-    echo "RPPO baseline training completed for trial: $TRIAL_NAME"
+    echo "RL baseline training completed for trial: $TRIAL_NAME"
     echo "-------------------------------------------"
     
     # Optional: add a short delay between runs
     sleep 2
 done
 
-echo "All $NUM_TRIALS RPPO baseline trials completed"
+echo "All $NUM_TRIALS RL baseline trials completed"

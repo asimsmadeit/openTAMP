@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 6
+OBS_DIM = 15
 ACTION_SCALE = 10
 
 class FloorplanEnvOneroom(gym.Env):
@@ -124,6 +124,8 @@ class FloorplanEnvOneroom(gym.Env):
             obs_arr.append(rel_dist)
         else:
             obs_arr.append(np.array([-10., -10.]))
+
+        obs_arr.append(np.array([1. if self.seen_explore_locations[i] else 0. for i in range(len(self.explore_locations))]))
 
         return np.concatenate(obs_arr)
 
@@ -287,6 +289,8 @@ class FloorplanEnvOneroom(gym.Env):
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
+        reward = self.compute_reward_coverage()
+
         observation = self.compute_observation()
 
         self.t += 1
@@ -299,7 +303,6 @@ class FloorplanEnvOneroom(gym.Env):
         # reward += self.compute_skolem_cost()
 
 
-        reward = self.compute_reward_coverage()
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
@@ -342,20 +345,14 @@ class FloorplanEnvOneroom(gym.Env):
         if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             if not self.has_seen_target:
                 # give a one-time bonus for first location, for unseen targets, and clear out remaning explore locs
-                reward += explore_bonus * len(self.explore_locations)
-                self.explore_locations = []
+                reward += explore_bonus * (len(self.explore_locations) - sum(self.seen_explore_locations))
+                self.seen_explore_locations = [True for i in range(len(self.explore_locations))]
             self.has_seen_target = True
         
-        to_delete_indices = []
-        if not self.has_seen_target:
-            for i, loc in enumerate(self.explore_locations):
-                if self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 2.0:
-                    reward += explore_bonus
-                    to_delete_indices.append(i)
-        
-        # Delete in reverse order to avoid index shifting problems
-        for i in sorted(to_delete_indices, reverse=True):
-            del self.explore_locations[i]
+        for i, loc in enumerate(self.explore_locations):
+            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0 and not self.seen_explore_locations[i]):
+                reward += explore_bonus
+                self.seen_explore_locations[i] = True
         
         return reward  
     
@@ -425,13 +422,17 @@ class FloorplanEnvOneroom(gym.Env):
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
 
-        self.explore_locations = []
-        while len(self.explore_locations) < 10:
-            loc = np.random.rand(2,)
-            loc[0] = loc[0] * 8.0  # x between 0 and 8
-            loc[1] = loc[1] * 8.0  # y between 0 and 8
-            if np.linalg.norm(loc - self.position, ord=np.inf) > 2.0:
-                self.explore_locations.append(loc)
+        self.explore_locations = [np.array([2.,2.]), np.array([2.,4.]), np.array([2.,6.]),
+                                  np.array([4.,2.]), np.array([4.,4.]), np.array([4.,6.]),
+                                  np.array([6.,2.]), np.array([6.,4.]), np.array([6.,6.])]
+        
+        self.seen_explore_locations = [False for i in range(len(self.explore_locations))]
+        # while len(self.explore_locations) < 10:
+        #     loc = np.random.rand(2,)
+        #     loc[0] = loc[0] * 8.0  # x between 0 and 8
+        #     loc[1] = loc[1] * 8.0  # y between 0 and 8
+        #     if np.linalg.norm(loc - self.position, ord=np.inf) > 2.0:
+        #         self.explore_locations.append(loc)
         self.has_seen_target = False
 
         self.curr_angle = 0.0

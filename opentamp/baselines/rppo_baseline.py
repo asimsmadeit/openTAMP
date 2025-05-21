@@ -45,6 +45,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from sb3_contrib import RecurrentPPO
+from stable_baselines3 import PPO  # Add import for regular PPO
 
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecNormalize
@@ -52,7 +53,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.logger import configure
 #from stable_baselines3.common.utils import linear_schedule
 
-DETERMINISTIC_ROLLOUT = True
+DETERMINISTIC_ROLLOUT = False
 
 def linear_schedule(initial_value):
     def func(progress_remaining):
@@ -199,26 +200,28 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
   
     tensorboard_log = os.path.join(trial_dir, 'tensorboard_logs')
 
-
+    # Determine which algorithm to use
+    model_class = PPO if hyperparams.get('non_recurrent', False) else RecurrentPPO
+    
     if load:
-        model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'))
+        model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
-        model = RecurrentPPO(hyperparams['policy'], env, verbose=hyperparams['verbose'],
-                            #clip_range=hyperparams['clip_range'],
-                            batch_size=hyperparams['batch_size'],
-                            #n_steps=hyperparams['n_steps'],
-                            #learning_rate=hyperparams['lr'],
-                            learning_rate=linear_schedule(hyperparams['lr']),
-                            #ent_coef=linear_schedule(0.01),
-                            ent_coef=hyperparams['ent_coef'],
-                            target_kl=0.02,
-                            clip_range=0.1,
-                            max_grad_norm=0.5,
-                            #max_grad_norm=hyperparams['max_grad_norm'],
-                            #max_grad_norm=hyperparams['max_grad_norm'],
-                            device='cuda',
-                            tensorboard_log=tensorboard_log)
-
+        # Common parameters for both PPO and RecurrentPPO
+        model_params = {
+            'policy': hyperparams['policy'],
+            'env': env,
+            'verbose': hyperparams['verbose'],
+            'batch_size': hyperparams['batch_size'],
+            'learning_rate': linear_schedule(hyperparams['lr']),
+            'ent_coef': hyperparams['ent_coef'],
+            'target_kl': 0.02,
+            'clip_range': 0.1,
+            'max_grad_norm': 0.5,
+            'device': 'cuda',
+            'tensorboard_log': tensorboard_log
+        }
+        
+        model = model_class(**model_params)
 
     callback = TrainingCallback(model, trial_dir, success_checkpoint, checkpoint_interval, display_metrics)
 
@@ -234,12 +237,17 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
     print(f"Mean reward: {mean_reward}")
     env.close()
     
-
-def load_baseline(trial_dir, num_envs, env_class, num_episodes):
+def load_baseline(trial_dir, num_envs, env_class, num_episodes, non_recurrent=False):
     env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
     env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
     
-    model = RecurrentPPO.load(os.path.join(trial_dir, 'saved_model'), map_location='cpu')
+    # Check if the model is RecurrentPPO or regular PPO by examining the saved model
+    model_path = os.path.join(trial_dir, 'saved_model')
+    if non_recurrent:
+        model = PPO.load(model_path, map_location='cpu')
+    else:
+        model = RecurrentPPO.load(model_path, map_location='cpu')
+    
     rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
     print(f"Mean episode return: {rollout_stats['mean_total_reward']}")
     env.close()
@@ -259,14 +267,12 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
     records = [] # for CSV
     custom_metrics = {}
 
-    # collect:
-    #   ep mean reward
-    #   ep total reward
-    #   grasp success rate
+    # Check if model is recurrent
+    is_recurrent = isinstance(model, RecurrentPPO)
 
     for episode in range(n_eval_episodes):
         obs = env.reset()
-        lstm_states = None
+        lstm_states = None if is_recurrent else None
         episode_starts = np.ones((env.num_envs,), dtype=bool)
         done = False
         frames = []
@@ -278,12 +284,18 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
         ep_custom_metrics = {}
 
         while not done:
-            action, lstm_states = model.predict(
-                obs, 
-                state=lstm_states, 
-                episode_start=episode_starts,
-                deterministic=DETERMINISTIC_ROLLOUT
-            )
+            if is_recurrent:
+                action, lstm_states = model.predict(
+                    obs, 
+                    state=lstm_states, 
+                    episode_start=episode_starts,
+                    deterministic=DETERMINISTIC_ROLLOUT
+                )
+            else:
+                action, _ = model.predict(
+                    obs,
+                    deterministic=DETERMINISTIC_ROLLOUT
+                )
             
             obs, rewards, terminateds, info = env.step(action)
 
@@ -364,6 +376,7 @@ if __name__ == '__main__':
     parser.add_argument("--num_envs", default=32, type=int, help="Number of environments")
     parser.add_argument('--num_timesteps', default=100000, type=int, help="Number of training timesteps")
     parser.add_argument('--policy', default='MlpLstmPolicy', type=str, help='RPPO policy to use.')
+    parser.add_argument('--non_recurrent', action="store_true", default=False, help="Use regular PPO instead of RecurrentPPO")
     parser.add_argument('--verbose', default=2, type=int)
     parser.add_argument('--clip_range', default=0.25, type=float)
     parser.add_argument('--batch_size', default=2048, type=int)
@@ -392,9 +405,9 @@ if __name__ == '__main__':
 
     if args.rollout:
         print(f"\n\nLoading saved RPPO baseline for trial {trial_name}")
-        load_baseline(trial_dir, args.num_envs, env_class, args.num_episodes)
+        load_baseline(trial_dir, args.num_envs, env_class, args.num_episodes, args.non_recurrent)
     else:
-        print(f"\n\nTraining RPPO baseline for trial {trial_name}")
+        print(f"\n\nTraining {'PPO' if args.non_recurrent else 'RecurrentPPO'} baseline for trial {trial_name}")
 
         # SB3 RecurrentPPO hyperparams
         hyperparams = {
@@ -405,7 +418,8 @@ if __name__ == '__main__':
             'n_steps':    args.n_steps,
             'lr':         args.lr,
             'ent_coef':   args.ent_coef,
-            'max_grad_norm': args.max_grad_norm
+            'max_grad_norm': args.max_grad_norm,
+            'non_recurrent': args.non_recurrent
         }
         train_baseline(
             trial_name, trial_dir, 
