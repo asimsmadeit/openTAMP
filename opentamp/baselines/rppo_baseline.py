@@ -214,6 +214,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'batch_size': hyperparams['batch_size'],
             'learning_rate': linear_schedule(hyperparams['lr']),
             'ent_coef': hyperparams['ent_coef'],
+            'policy_kwargs': [dict(pi=[128, 128, 128, 128], vf=[128, 128, 128, 128])],
             'target_kl': 0.02,
             'clip_range': 0.1,
             'max_grad_norm': 0.5,
