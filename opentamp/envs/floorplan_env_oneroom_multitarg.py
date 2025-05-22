@@ -61,6 +61,10 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         self.skolem_idx = None
         pygame.init()
 
+    ## fully observed test -- see if, provided targ idx + all targs, can navigate to the correct targ
+    def compute_fullobs_observation(self):
+        return np.concatenate([targ - self.position for targ in self.targets] + [self.true_targ])
+
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
         # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
@@ -300,9 +304,9 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
-        reward = self.compute_reward_coverage()
+        reward = self.compute_reward_fullobs()
 
-        observation = self.compute_observation()
+        observation = self.compute_fullobs_observation()
 
         self.t += 1
 
@@ -329,6 +333,9 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         return {'dist_to_target_step': np.linalg.norm(self.position - self.targets[self.true_targ]),
                 'has_seen_target_step': 1.0 if self.has_seen_targets[self.true_targ] else 0.0,
                 'min_dist': self.closest_distance}
+    
+    def compute_reward_fullobs(self):
+        return np.linalg.norm(self.targets[self.true_targ] - self.position)
 
     def compute_reward_coverage(self):
         """
