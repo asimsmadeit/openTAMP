@@ -133,7 +133,10 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
                 obs_arr.append(np.array([-10., -10.]))
 
         # give index of true target if the oracle has been seen in the episode, else give uninformative -1, and to start, provide oracle position
-        obs_arr.append(self.oracle - self.position)
+        if self.has_seen_oracle:
+            obs_arr.append(self.oracle - self.position)
+        else:
+            obs_arr.append(np.array([-10., -10.]))
 
         if self.has_seen_oracle:
             obs_arr.append([self.true_targ])
@@ -304,9 +307,9 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
-        reward = self.compute_reward_fullobs()
+        reward = self.compute_reward_coverage()
 
-        observation = self.compute_fullobs_observation()
+        observation = self.compute_observation()
 
         self.t += 1
 
@@ -359,10 +362,6 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
             reward -= 12.0 # approx maximal possible distance
 
         explore_bonus = 50.0
-
-        # add penalty, before having seen the oracle, for oracle distance
-        if not self.has_seen_oracle:
-            reward -= np.linalg.norm(self.oracle - self.position)
 
         # only update seen_targets to true once seen the oracle, bonus to seeing the oracle
         if np.linalg.norm(self.oracle - self.position) < 2.0:
