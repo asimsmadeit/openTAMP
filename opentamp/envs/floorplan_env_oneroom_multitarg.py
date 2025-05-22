@@ -346,19 +346,22 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         """
         reward = 0.
         # threshold explore distance to 2.0, otherwise just reward exploring particles 
-        if self.in_same_room(self.position, self.targets[self.true_targ]) and np.linalg.norm(self.position - self.targets[self.true_targ]) < 2.0:
+        if self.has_seen_targets[self.true_targ] and self.has_seen_oracle:
             reward -= np.linalg.norm(self.position - self.targets[self.true_targ])
         else:
-            reward -= 2.0
+            reward -= 12.0 # approx maximal possible distance
 
-        explore_bonus = 10.0
+        explore_bonus = 50.0
+
+        # add penalty, before having seen the oracle, for oracle distance
+        if not self.has_seen_oracle:
+            reward -= np.linalg.norm(self.oracle - self.position)
 
         # only update seen_targets to true once seen the oracle, bonus to seeing the oracle
         if np.linalg.norm(self.oracle - self.position) < 2.0:
             if not self.has_seen_oracle:
-                reward += 50.0
+                reward += 100.0
             self.has_seen_oracle = True
-
 
         # only update seen_targets to true once seen the oracle
         for i in range(len(self.targets)):
