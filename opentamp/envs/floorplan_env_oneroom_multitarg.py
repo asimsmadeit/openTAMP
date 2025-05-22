@@ -63,7 +63,7 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
 
     ## fully observed test -- see if, provided targ idx + all targs, can navigate to the correct targ
     def compute_fullobs_observation(self):
-        return np.concatenate([targ - self.position for targ in self.targets] + [self.true_targ])
+        return np.concatenate([targ - self.position for targ in self.targets] + [np.array([self.true_targ])])
 
     def compute_observation(self):
         # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
