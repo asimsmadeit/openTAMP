@@ -289,9 +289,6 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
         if np.linalg.norm(self.targets[self.true_targ] - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.targets[self.true_targ] - self.position)
 
-        if np.linalg.norm(self.oracle - self.position) < 2.0:
-            self.has_seen_oracle = True
-
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
         #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
@@ -356,8 +353,16 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
 
         explore_bonus = 10.0
 
+        # only update seen_targets to true once seen the oracle, bonus to seeing the oracle
+        if np.linalg.norm(self.oracle - self.position) < 2.0:
+            if not self.has_seen_oracle:
+                reward += 50.0
+            self.has_seen_oracle = True
+
+
+        # only update seen_targets to true once seen the oracle
         for i in range(len(self.targets)):
-            if self.in_same_room(self.position, self.targets[i]) and np.linalg.norm(self.position - self.targets[i]) < 2.0:
+            if (self.in_same_room(self.position, self.targets[i]) and np.linalg.norm(self.position - self.targets[i]) < 2.0) and self.has_seen_oracle:
                 if not self.has_seen_targets[i] and i == self.true_targ:
                     # give a one-time bonus for seeing the true target, for unseen targets, and clear out remaning explore locs
                     reward += explore_bonus * (len(self.explore_locations) - sum(self.seen_explore_locations))
