@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 20
+OBS_DIM = 7
 ACTION_SCALE = 10
 
 class FloorplanEnvOneroomMultitarg(gym.Env):
