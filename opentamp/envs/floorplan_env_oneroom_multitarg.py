@@ -370,7 +370,8 @@ class FloorplanEnvOneroomMultitarg(gym.Env):
                 self.has_seen_targets[i] = True
         
         for i, loc in enumerate(self.explore_locations):
-            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0 and not self.seen_explore_locations[i]):
+            # only give explore bonus if oracle has been seen
+            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0) and (not self.seen_explore_locations[i] and self.has_seen_oracle):
                 reward += explore_bonus
                 self.seen_explore_locations[i] = True
         
