@@ -446,6 +446,7 @@ class FloorplanEnvThreeroom(gym.Env):
         door_rand = random.random() * 7.0
         self.door_center = np.array([8.0, 4.5 + door_rand])
         self.walls[-2:] = [(np.array([8.0, 4.0]), self.door_center - np.array([0.0, 0.5])), (self.door_center + np.array([0.0, 0.5]), np.array([8.0, 12.0]))]
+        self.has_seen_door = False
 
         self.curr_angle = 0.0
         self.init_angle = 0.0
