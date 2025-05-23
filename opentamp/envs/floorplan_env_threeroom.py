@@ -143,7 +143,8 @@ class FloorplanEnvThreeroom(gym.Env):
     
     # returns true if entry and exit point is above the wall (approximation to remove collisions)
     def in_clearance_region(self, pos1, pos2):
-        return (pos1[1] >= 7.5 and pos1[1] <= 8.5) and (pos2[1] >= 7.5 and pos2[1] <= 8.5)
+        return (pos1[1] >= self.door_center[1] - 0.5 and pos1[1] <= self.door_center[1] + 0.5) \
+            and (pos2[1] >= self.door_center[1] - 0.5 and pos2[1] <= self.door_center[1] + 0.5)
 
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
