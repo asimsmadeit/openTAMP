@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 24
+OBS_DIM = 26
 ACTION_SCALE = 10
 
 class FloorplanEnvThreeroom(gym.Env):
@@ -35,8 +35,8 @@ class FloorplanEnvThreeroom(gym.Env):
             # Right wall (x=16)
             (np.array([16.0, 4.0]), np.array([16.0, 12.0])),
             # Middle wall at x=8
-            (np.array([8.0, 4.0]), np.array([8.0, 7.0])),
-            (np.array([8.0, 9.0]), np.array([8.0, 12.0])),
+            (np.array([8.0, 4.0]), np.array([8.0, 7.5])),
+            (np.array([8.0, 8.5]), np.array([8.0, 12.0])),
         ]
         self.locations = []
         self.obstacles = []
@@ -45,6 +45,7 @@ class FloorplanEnvThreeroom(gym.Env):
         self.start_state = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
+        self.door_center = np.array([8.0, 8.0])
         self.action_space = spaces.Box(low=np.array([-ACTION_SCALE,-ACTION_SCALE]), high=np.array([ACTION_SCALE,ACTION_SCALE]), shape=(2,), dtype='float32')
         self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
@@ -123,8 +124,13 @@ class FloorplanEnvThreeroom(gym.Env):
         else:
             obs_arr.append(self.position - np.array([8., 0.]))
 
-        if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
+        if self.has_seen_target:
             obs_arr.append(rel_dist)
+        else:
+            obs_arr.append(np.array([-10., -10.]))
+
+        if self.has_seen_door:
+            obs_arr.append(self.position - self.door_center)
         else:
             obs_arr.append(np.array([-10., -10.]))
 
@@ -137,7 +143,7 @@ class FloorplanEnvThreeroom(gym.Env):
     
     # returns true if entry and exit point is above the wall (approximation to remove collisions)
     def in_clearance_region(self, pos1, pos2):
-        return (pos1[1] >= 7.0 and pos1[1] <= 9.0) and (pos2[1] >= 7.0 and pos2[1] <= 9.0)
+        return (pos1[1] >= 7.5 and pos1[1] <= 8.5) and (pos2[1] >= 7.5 and pos2[1] <= 8.5)
 
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
@@ -292,7 +298,6 @@ class FloorplanEnvThreeroom(gym.Env):
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
-        observation = self.compute_observation()
 
         self.t += 1
 
@@ -305,6 +310,9 @@ class FloorplanEnvThreeroom(gym.Env):
 
 
         reward = self.compute_reward_coverage()
+
+        observation = self.compute_observation()
+
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
@@ -337,10 +345,14 @@ class FloorplanEnvThreeroom(gym.Env):
         """
         reward = 0.
         # threshold explore distance to 2.0, otherwise just reward exploring particles 
-        if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
+        if self.has_seen_target:
             reward -= np.linalg.norm(self.position - self.target)
         else:
-            reward -= 2.0
+            reward -= 12.0
+
+        if np.linalg.norm(self.position - self.door_center) < 2.0 and not self.has_seen_door:
+            reward += 10.0
+            self.has_seen_door = True
 
         explore_bonus = 10.0
 
@@ -430,6 +442,10 @@ class FloorplanEnvThreeroom(gym.Env):
         
         self.seen_explore_locations = [False for i in range(len(self.explore_locations))]
         self.has_seen_target = False
+
+        door_rand = random.random() * 7.0
+        self.door_center = np.array([8.0, 4.5 + door_rand])
+        self.walls[-2:] = [(np.array([8.0, 4.0]), self.door_center - np.array([0.0, 0.5])), (self.door_center + np.array([0.0, 0.5]), np.array([8.0, 12.0]))]
 
         self.curr_angle = 0.0
         self.init_angle = 0.0
