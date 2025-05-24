@@ -458,8 +458,6 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
             target_rooms.append(target_room)
             rooms.remove(target_room)
 
-        print(f"Infodesk room: {infodesk_room}")
-        print(f"Target rooms: {target_rooms}")
         
         self.infodesk = self.randomly_spawn_in_room(infodesk_room)
         self.targets = [self.randomly_spawn_in_room(target_rooms[i]) for i in range(len(self.targets))]
