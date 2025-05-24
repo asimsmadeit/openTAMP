@@ -323,7 +323,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         for i, targ in enumerate(self.targets):
             # if selected a target
-            if self.in_same_room(self.position, targ) and np.linalg.norm(self.position - targ) < 0.5:
+            if self.in_same_room(self.position, targ) and np.linalg.norm(self.position - targ) < 1.0:
                 if not self.has_seen_infodesk or i != self.true_targ:
                     reward -= 20000.0 # worse than whole episode reward not seeing target -- got the wrong target
                 else:
