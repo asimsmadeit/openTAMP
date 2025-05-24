@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 47
+OBS_DIM = 31
 ACTION_SCALE = 10
 
 class FloorplanEnvMultiroomInfodesk(gym.Env):
@@ -74,8 +74,6 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         return np.concatenate([targ - self.position for targ in self.targets] + [np.array([self.true_targ])])
 
     def compute_observation(self):
-        # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         # obs_arr = [rot_mat @ (self.position - np.array([2.5,2.0])), rot_mat @ (self.position - np.array([2.5,3.0])), np.array([self.curr_state[3]])]
         # # obs_arr = []
         # angles = np.arange(0, (33/16)*np.pi, np.pi/8)
@@ -147,7 +145,6 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
             obs_arr.append([-1.])
 
         obs_arr.append(np.array([1. if self.seen_explore_locations_targs[i] else 0. for i in range(len(self.explore_locations_targs))]))
-        obs_arr.append(np.array([1. if self.seen_explore_locations_infodesk[i] else 0. for i in range(len(self.explore_locations_infodesk))]))
         return np.concatenate(obs_arr)
     
     def get_room_idx(self, pos):
@@ -302,8 +299,10 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         reward = 0.0
 
-        if np.linalg.norm(self.targets[self.true_targ] - self.position) < self.closest_distance:
-            self.closest_distance = np.linalg.norm(self.targets[self.true_targ] - self.position)
+        room_aware_dist = np.linalg.norm(self.targets[self.true_targ] - self.position) if self.in_same_room(self.position, self.targets[self.true_targ]) else 6 * np.sqrt(2)
+
+        if room_aware_dist < self.closest_distance:
+            self.closest_distance = room_aware_dist
 
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
@@ -320,6 +319,16 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         observation = self.compute_observation()
 
+        done = self.t == 999 # happens before the increment
+
+        for i, targ in enumerate(self.targets):
+            # if selected a target
+            if self.in_same_room(self.position, targ) and np.linalg.norm(self.position - targ) < 0.5:
+                if not self.has_seen_infodesk or i != self.true_targ:
+                    reward -= 20000.0 # worse than whole episode reward not seeing target -- got the wrong target
+                else:
+                    reward += 20000.0 # saw the right target, and visited the infodesk first
+                done = True # finish when target is seen
         self.t += 1
 
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
@@ -334,15 +343,17 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
+        return np.concatenate([observation]), reward, done, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
    
     def get_episode_metrics(self):
-        return {'dist_to_target': np.linalg.norm(self.position - self.targets[self.true_targ]),
+        room_aware_dist = np.linalg.norm(self.targets[self.true_targ] - self.position) if self.in_same_room(self.position, self.targets[self.true_targ]) else 6 * np.sqrt(2)
+        return {'dist_to_target': room_aware_dist,
                 'has_seen_target': 1.0 if self.has_seen_targets[self.true_targ] else 0.0,
                 'min_dist': self.closest_distance}
     
     def get_step_metrics(self):
-        return {'dist_to_target_step': np.linalg.norm(self.position - self.targets[self.true_targ]),
+        room_aware_dist = np.linalg.norm(self.targets[self.true_targ] - self.position) if self.in_same_room(self.position, self.targets[self.true_targ]) else 6 * np.sqrt(2)
+        return {'dist_to_target_step': room_aware_dist,
                 'has_seen_target_step': 1.0 if self.has_seen_targets[self.true_targ] else 0.0,
                 'min_dist': self.closest_distance}
     
@@ -372,34 +383,40 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         explore_bonus = 50.0
 
-        # update viewmesh for infodesk
+        for targ in self.targets:
+            if self.in_same_room(targ, self.position) and np.linalg.norm(targ - self.position) < 2.0:
+                if not self.has_seen_infodesk:
+                    reward += np.linalg.norm(self.position - self.infodesk) - 2.0
+
+        # update infodesk
         if np.linalg.norm(self.infodesk - self.position) < 2.0 and self.in_same_room(self.position, self.infodesk):
             if not self.has_seen_infodesk:
-                reward += explore_bonus * (len(self.explore_locations_infodesk) - sum(self.seen_explore_locations_infodesk))
-                self.seen_explore_locations_infodesk = [True for i in range(len(self.explore_locations_infodesk))]
+                reward += 100.0
+                if self.owed_reward:
+                    # now made certain about target location, saw it before, give full explore bonus
+                    reward += explore_bonus * (len(self.explore_locations_infodesk) - sum(self.seen_explore_locations_infodesk))
+                    self.seen_explore_locations_infodesk = [True for i in range(len(self.explore_locations_infodesk))]
             self.has_seen_infodesk = True
 
         # only update seen_targets to true once seen the infodesk
         for i in range(len(self.targets)):
-            if (self.in_same_room(self.position, self.targets[i]) and np.linalg.norm(self.position - self.targets[i]) < 2.0) and self.has_seen_infodesk:
+            if (self.in_same_room(self.position, self.targets[i]) and np.linalg.norm(self.position - self.targets[i]) < 2.0):
                 if not self.has_seen_targets[i] and i == self.true_targ:
-                    # give a one-time bonus for seeing the true target, for unseen targets, and clear out remaning explore locs
-                    reward += explore_bonus * (len(self.explore_locations_targs) - sum(self.seen_explore_locations_targs))
-                    self.seen_explore_locations_targs = [True for i in range(len(self.explore_locations_targs))]
+                    if self.has_seen_infodesk:
+                        # give a one-time bonus for seeing the true target, for unseen targets, and clear out remaning explore locs
+                        reward += explore_bonus * (len(self.explore_locations_targs) - sum(self.seen_explore_locations_targs))
+                        self.seen_explore_locations_targs = [True for i in range(len(self.explore_locations_targs))]
+                    else:
+                        self.owed_reward = True # defer the reward until infodesk is seen, so that the agent doesn't stop exploring until it knows where the object is
                 self.has_seen_targets[i] = True
-
-        for i, loc in enumerate(self.explore_locations_infodesk):
-            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0) and not self.seen_explore_locations_infodesk[i]:
-                reward += explore_bonus
-                self.seen_explore_locations_infodesk[i] = True
         
         for i, loc in enumerate(self.explore_locations_targs):
             # only give explore bonus if infodesk has been seen
-            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0) and (not self.seen_explore_locations_targs[i] and self.has_seen_infodesk):
+            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0) and not self.seen_explore_locations_targs[i]:
                 reward += explore_bonus
                 self.seen_explore_locations_targs[i] = True
         
-        return reward  
+        return reward
     
     def compute_skolem_cost(self):
         # hit all subgoals
@@ -521,6 +538,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         self.has_seen_targets = [False for i in range(len(self.targets))]
         
         self.has_seen_infodesk = False
+        self.owed_reward = False
 
         self.curr_angle = 0.0
         self.init_angle = 0.0
