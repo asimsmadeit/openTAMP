@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 31
+OBS_DIM = 47
 ACTION_SCALE = 10
 
 class FloorplanEnvMultiroomInfodesk(gym.Env):
@@ -147,7 +147,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
             obs_arr.append([-1.])
 
         obs_arr.append(np.array([1. if self.seen_explore_locations_targs[i] else 0. for i in range(len(self.explore_locations_targs))]))
-
+        obs_arr.append(np.array([1. if self.seen_explore_locations_infodesk[i] else 0. for i in range(len(self.explore_locations_infodesk))]))
         return np.concatenate(obs_arr)
     
     def get_room_idx(self, pos):
@@ -368,14 +368,15 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         if self.has_seen_targets[self.true_targ] and self.has_seen_infodesk:
             reward -= np.linalg.norm(self.position - self.targets[self.true_targ])
         else:
-            reward -= 12.0 # approx maximal possible distance
+            reward -= 18.0 # approx maximal possible distance
 
         explore_bonus = 50.0
 
-        # only update seen_targets to true once seen the infodesk, bonus to seeing the infodesk
-        if np.linalg.norm(self.infodesk - self.position) < 2.0:
+        # update viewmesh for infodesk
+        if np.linalg.norm(self.infodesk - self.position) < 2.0 and self.in_same_room(self.position, self.infodesk):
             if not self.has_seen_infodesk:
-                reward += 100.0
+                reward += explore_bonus * (len(self.explore_locations_infodesk) - sum(self.seen_explore_locations_infodesk))
+                self.seen_explore_locations_infodesk = [True for i in range(len(self.explore_locations_infodesk))]
             self.has_seen_infodesk = True
 
         # only update seen_targets to true once seen the infodesk
@@ -386,6 +387,11 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
                     reward += explore_bonus * (len(self.explore_locations_targs) - sum(self.seen_explore_locations_targs))
                     self.seen_explore_locations_targs = [True for i in range(len(self.explore_locations_targs))]
                 self.has_seen_targets[i] = True
+
+        for i, loc in enumerate(self.explore_locations_infodesk):
+            if (self.in_same_room(self.position, loc) and np.linalg.norm(self.position - loc) < 1.0) and not self.seen_explore_locations_infodesk[i]:
+                reward += explore_bonus
+                self.seen_explore_locations_infodesk[i] = True
         
         for i, loc in enumerate(self.explore_locations_targs):
             # only give explore bonus if infodesk has been seen
