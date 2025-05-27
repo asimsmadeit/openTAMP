@@ -35,13 +35,13 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
             # Right wall (x=8)
             (np.array([12.0, 0.0]), np.array([12.0, 12.0])),
             # Middle cross
-            (np.array([3.5, 6.0]), np.array([8.5, 6.0])),
-            (np.array([6.0, 3.5]), np.array([6.0, 8.5])),
+            (np.array([4.0, 6.0]), np.array([8.0, 6.0])),
+            (np.array([6.0, 4.0]), np.array([6.0, 8.0])),
             # wall edges 
-            (np.array([0.0, 6.0]), np.array([2.5, 6.0])),
-            (np.array([9.5, 6.0]), np.array([12.0, 6.0])),
-            (np.array([6.0, 0.0]), np.array([6.0, 2.5])),
-            (np.array([6.0, 9.5]), np.array([6.0, 12.0])),
+            (np.array([0.0, 6.0]), np.array([2.0, 6.0])),
+            (np.array([10.0, 6.0]), np.array([12.0, 6.0])),
+            (np.array([6.0, 0.0]), np.array([6.0, 2.0])),
+            (np.array([6.0, 10.0]), np.array([6.0, 12.0])),
         ]
         self.locations = []
         self.obstacles = []
@@ -647,7 +647,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * (232/8)  # Radius of 2 in game units
+        circle_radius = 2 * (232/12)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
@@ -686,11 +686,12 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         #     LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
         # ]
 
+        # regions around the doors that permit passage through it
         boxes = [
-            (np.array([5.0, 2.5]), np.array([7.0, 3.5])),
-            (np.array([8.5, 5.0]), np.array([9.5, 7.0])),
-            (np.array([5.0, 8.5]), np.array([7.0, 9.5])),
-            (np.array([2.5, 5.0]), np.array([3.5, 7.0])),
+            (np.array([5.0, 2.0]), np.array([7.0, 4.0])),
+            (np.array([8.0, 5.0]), np.array([10.0, 7.0])),
+            (np.array([5.0, 8.0]), np.array([7.0, 10.0])),
+            (np.array([2.0, 5.0]), np.array([4.0, 7.0])),
         ]
 
         for box in boxes:
