@@ -160,6 +160,20 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
     def in_same_room(self, pos1, pos2):
         return self.get_room_idx(pos1) == self.get_room_idx(pos2)
     
+    def get_door_connect(self, pos1, pos2):
+        doors = [np.array([6.0, 3.0]), np.array([9.0, 6.0]), np.array([6.0, 9.0]), np.array([9.0, 3.0])]
+        room_idx1 = self.get_room_idx(pos1)
+        room_idx2 = self.get_room_idx(pos2)
+
+        # need to switch room indices to get the modulo logic working 
+        if room_idx1 == 2 or room_idx1 == 3:
+            room_idx1 = 2 if room_idx1 == 3 else 3
+        if room_idx2 == 2 or room_idx2 == 3:
+            room_idx2 = 2 if room_idx2 == 3 else 3
+
+        room_zero_doors = [[], [0], [0,1], [3]]
+        return [doors[(i + room_idx1) % 4] for i in room_zero_doors[room_idx2]]
+    
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         rel_pos = self.target + self.target_offset - self.position
@@ -235,6 +249,9 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         
         # xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         xy_action = action / ACTION_SCALE
+        if self.has_achieved_target:
+            # make the goal a sink state
+            xy_action = np.array([0.0, 0.0])
 
         small_incr = xy_action / MOV_INCR
         for _ in range(MOV_INCR):
@@ -323,12 +340,11 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         for i, targ in enumerate(self.targets):
             # if selected a target
-            if self.in_same_room(self.position, targ) and np.linalg.norm(self.position - targ) < 1.0:
+            if self.in_same_room(self.position, targ) and np.linalg.norm(self.position - targ) < 0.5:
                 if not self.has_seen_infodesk or i != self.true_targ:
-                    reward -= 20000.0 # worse than whole episode reward not seeing target -- got the wrong target
+                    done = True # ep done only when wrong target / too early -- otherwise, get sweet sweet sink state reward
                 else:
-                    reward += 20000.0 # saw the right target, and visited the infodesk first
-                done = True # finish when target is seen
+                    self.has_achieved_target = True
         self.t += 1
 
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
@@ -359,6 +375,22 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
     
     def compute_reward_fullobs(self):
         return np.linalg.norm(self.targets[self.true_targ] - self.position)
+    
+    def compute_path_dist(self, pos1, pos2):
+        door_list = self.get_door_connect(pos1, pos2)
+        if len(door_list) == 0:
+            return np.linalg.norm(pos1 - pos2)
+        elif len(door_list) == 1:
+            return np.linalg.norm(pos1 - door_list[0]) + np.linalg.norm(door_list[0] - pos2)
+        else:
+            return np.linalg.norm(pos1 - door_list[0]) + np.linalg.norm(door_list[0] - door_list[1]) + np.linalg.norm(door_list[1] - pos2)
+    
+    def near_door(self, pos):
+        doors = [np.array([6.0, 3.0]), np.array([9.0, 6.0]), np.array([6.0, 9.0]), np.array([9.0, 3.0])]
+        for door in doors:
+            if np.linalg.norm(pos - door) < 1.0:
+                return True
+        return False
 
     def compute_reward_coverage(self):
         """
@@ -375,18 +407,19 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         the target as seen, which stops the exploration bonuses.
         """
         reward = 0.
+
         # threshold explore distance to 2.0, otherwise just reward exploring particles 
         if self.has_seen_targets[self.true_targ] and self.has_seen_infodesk:
-            reward -= np.linalg.norm(self.position - self.targets[self.true_targ])
-        else:
-            reward -= 18.0 # approx maximal possible distance
+            dist_to_target = self.compute_path_dist(self.position, self.targets[self.true_targ])
+            reward += 22.0 - dist_to_target
 
         explore_bonus = 50.0
 
-        for targ in self.targets:
-            if self.in_same_room(targ, self.position) and np.linalg.norm(targ - self.position) < 2.0:
-                if not self.has_seen_infodesk:
-                    reward += np.linalg.norm(self.position - self.infodesk) - 2.0
+        for i, targ in enumerate(self.targets):
+            if (self.in_same_room(targ, self.position) or self.near_door(self.position)) and np.linalg.norm(targ - self.position) < 1.5:
+                if not self.has_seen_infodesk or i != self.true_targ:
+                    # avoidance penalty for preemptively being too close to the target
+                    reward += (np.linalg.norm(self.position - self.infodesk) - 1.5) * 10.0
 
         # update infodesk
         if np.linalg.norm(self.infodesk - self.position) < 2.0 and self.in_same_room(self.position, self.infodesk):
@@ -528,6 +561,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         
         self.seen_explore_locations_targs = [False for i in range(len(self.explore_locations_targs))]
         self.seen_explore_locations_infodesk = [False for i in range(len(self.explore_locations_infodesk))]
+        self.has_achieved_target = False
 
         # while len(self.explore_locations) < 10:
         #     loc = np.random.rand(2,)
@@ -603,7 +637,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
 
         cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
         arc_center = pixel_position  # Center of the cone (at the blue circle)
-        arc_radius = 2 * (232/8)  # Radius of the arc for the cone effect
+        arc_radius = 2 * (232/12)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -679,7 +713,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         return np.concatenate([self.position, self.start_state, self.target_offset+self.targets[self.true_targ]])
 
     def is_success(self):
-        return bool(np.linalg.norm(self.position - self.targets[self.true_targ]) < 0.3)
+        return bool(np.linalg.norm(self.position - self.targets[self.true_targ]) < 0.5 and self.has_seen_infodesk)
 
 # class FloorplanEnvWrapper(FloorplanEnv):
     # def reset_to_state(self, state, render=False):
