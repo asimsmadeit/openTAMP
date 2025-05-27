@@ -411,7 +411,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         # threshold explore distance to 2.0, otherwise just reward exploring particles 
         if self.has_seen_targets[self.true_targ] and self.has_seen_infodesk:
             dist_to_target = self.compute_path_dist(self.position, self.targets[self.true_targ])
-            reward += 22.0 - dist_to_target
+            reward += 22.0 - dist_to_target - min(np.log(dist_to_target / 22.0), np.log(0.5 / 22.0)) # add log term to encourage precision
 
         explore_bonus = 50.0
 
@@ -431,7 +431,7 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
                     self.seen_explore_locations_infodesk = [True for i in range(len(self.explore_locations_infodesk))]
             self.has_seen_infodesk = True
 
-        # only update seen_targets to true once seen the infodesk
+        # update to true once seen the infodesk 
         for i in range(len(self.targets)):
             if (self.in_same_room(self.position, self.targets[i]) and np.linalg.norm(self.position - self.targets[i]) < 2.0):
                 if not self.has_seen_targets[i] and i == self.true_targ:
@@ -686,10 +686,18 @@ class FloorplanEnvMultiroomInfodesk(gym.Env):
         #     LineString([self.position + incr + grip_endpoints[2], self.position + grip_endpoints[4]])
         # ]
 
-        for wall in self.walls:
-            if LineString([self.position, self.position + incr]).intersects(LineString(wall)):
-                return True
-        return False
+        boxes = [
+            (np.array([5.0, 2.5]), np.array([7.0, 3.5])),
+            (np.array([8.5, 5.0]), np.array([9.5, 7.0])),
+            (np.array([5.0, 8.5]), np.array([7.0, 9.5])),
+            (np.array([2.5, 5.0]), np.array([3.5, 7.0])),
+        ]
+
+        for box in boxes:
+            if (box[0] <= self.position).all() and (self.position <= box[1]).all() and (box[0] <= self.position + incr).all() and (self.position + incr <= box[1]).all():
+                return False
+
+        return True
 
     def reset_to_state(self, state):
         self.position = state[:2]
