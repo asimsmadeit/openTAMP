@@ -39,7 +39,7 @@ class FloorplanEnvOneroom(gym.Env):
         self.obstacles = []
         self.position = np.array([0.0, 0.0])
         self.target = np.array([0.0,0.0])
-        self.start_state = np.array([0.0,0.0])
+        self.midpoint = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
         self.action_space = spaces.Box(low=np.array([-ACTION_SCALE,-ACTION_SCALE]), high=np.array([ACTION_SCALE,ACTION_SCALE]), shape=(2,), dtype='float32')
@@ -57,75 +57,30 @@ class FloorplanEnvOneroom(gym.Env):
         self.t = 0
         self.skolem_seq = []
         self.skolem_idx = None
+        self.has_seen_midpoint = False
         pygame.init()
 
     def compute_observation(self):
-        # rotation_matrix = np.array([[np.cos(self.curr_angle), np.sin(self.curr_angle)], [-np.sin(self.curr_angle), np.cos(self.curr_angle)]])
-        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        # obs_arr = [rot_mat @ (self.position - np.array([2.5,2.0])), rot_mat @ (self.position - np.array([2.5,3.0])), np.array([self.curr_state[3]])]
-        # # obs_arr = []
-        # angles = np.arange(0, (33/16)*np.pi, np.pi/8)
-        # # for i in range(len(angles)-1):
-        #     # min_dist = 4.0
-        #     # for obs in self.obstacles:
+        # obs_arr = [self.position - np.array([8., 8.])]
+        # rel_dist = self.target - self.position
 
-        # corners = [np.array([0.0, 0.0]), np.array([0.0, 5.0]), np.array([5.0, 0.0]), np.array([5.0, 5.0])]
-        # for corner in corners:
-        #     rel_pose = corner - self.position
-        #     obs_arr.append(rot_mat @ rel_pose)
+        # # add observation of whether in same room as target
+        # if self.position[0] <= 8.0:
+        #     obs_arr.append(self.position)
+        # else:
+        #     obs_arr.append(self.position - np.array([8., 0.]))
 
-        # rel_pose = (self.target + self.target_offset) - self.position
-
-        # angle_diff = (np.arctan2(rel_pose[1], rel_pose[0]) - self.curr_angle) % (2 * np.pi)
-        
-        # in_viewcone = False
-        # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
-        #     in_viewcone = True
-        #     for wall in self.walls:
-        #         if LineString([self.position, self.position + rel_pose]).intersects(LineString(wall)):
-        #             in_viewcone = False
-        #             break
-        #     if in_viewcone:
-        #         obs_arr.append(rot_mat @ rel_pose) ## give target pose in relative frame...
-        #         rel_pose_grip = (rot_mat @ rel_pose) - np.array([0.4,0.0])
-        #         obs_arr.append(rel_pose_grip)
-        
-        # if not in_viewcone:
-        #     obs_arr.append(np.array([-10., -10., -10., -10.]))
-
-
-        # rel_obs_pose = self.obstacle - self.position
-        # angle_diff_obs = (np.arctan2(rel_obs_pose[1], rel_obs_pose[0]) - self.curr_angle) % (2 * np.pi)
-
-        # # if np.linalg.norm(rel_obs_pose) < 2.0 and (angle_diff_obs < np.pi/4 or angle_diff_obs > 7/4 * np.pi):
-        # obs_arr.append(rel_obs_pose)
+        # if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
+        #     obs_arr.append(rel_dist)
         # else:
         #     obs_arr.append(np.array([-10., -10.]))
 
-            # rel_angle = (np.arctan2(rel_pose[1], rel_pose[0])) % (2*np.pi)
-            # if angles[i] <= rel_angle and rel_angle < angles[i+1]:
-            #     if np.linalg.norm(rel_pose) < min_dist:
-            #         min_dist = np.linalg.norm(rel_pose)
-            # if min_dist < 4.0:
-            #     obs_arr.append(np.array([min_dist]))
-            # else:
-            #     obs_arr.append(np.array([10.0]))  ## clearly distinct no-read
-        
-        obs_arr = [self.position - np.array([8., 8.])]
-        rel_dist = self.target - self.position
-
-        # add observation of whether in same room as target
-        if self.position[0] <= 8.0:
-            obs_arr.append(self.position)
-        else:
-            obs_arr.append(self.position - np.array([8., 0.]))
-
-        if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
-            obs_arr.append(rel_dist)
+        # obs_arr.append(np.array([1. if self.seen_explore_locations[i] else 0. for i in range(len(self.explore_locations))]))
+        obs_arr = [self.position]
+        if np.linalg.norm(self.position - self.target) < 2.0:
+            obs_arr.append(self.position - self.target)
         else:
             obs_arr.append(np.array([-10., -10.]))
-
-        obs_arr.append(np.array([1. if self.seen_explore_locations[i] else 0. for i in range(len(self.explore_locations))]))
 
         return np.concatenate(obs_arr)
 
@@ -275,6 +230,9 @@ class FloorplanEnvOneroom(gym.Env):
 
         reward = 0.0
 
+        if np.linalg.norm(self.position - self.midpoint) < 0.3:
+            self.has_seen_midpoint = True
+
         if np.linalg.norm(self.target - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.target - self.position)
 
@@ -289,7 +247,9 @@ class FloorplanEnvOneroom(gym.Env):
         # if np.linalg.norm(self.position - self.obstacle) < 0.7:
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
-        reward = self.compute_reward_coverage()
+        # reward = self.compute_reward_coverage()
+
+        reward = 0.0
 
         observation = self.compute_observation()
 
@@ -301,7 +261,6 @@ class FloorplanEnvOneroom(gym.Env):
         #     reward += -2.@0
         
         # reward += self.compute_skolem_cost()
-
 
             # reward how far up you point the pointer
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
@@ -406,12 +365,16 @@ class FloorplanEnvOneroom(gym.Env):
         rand2 = np.random.rand(2,)
         rand2[0] = rand2[0] * 8.0  # x between 0 and 8
         rand2[1] = rand2[1] * 8.0  # y between 0 and 8
+
+        rand_mid = np.random.rand(2,)
+        rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
+        rand_mid[1] = rand_mid[1] * 8.0  # y between 0 and 8
         
         self.max_violation = 0.0
         self.position = rand1
-        self.start_state = self.position.copy()
         self.target = rand2
         self.target_offset = np.array([0.0,0.0])
+        self.midpoint = rand_mid
         self.obstacle = np.random.rand(2,) * 5.0
         self.has_grasped = False
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
@@ -444,6 +407,7 @@ class FloorplanEnvOneroom(gym.Env):
         self.curr_state[4:6] = self.target_offset + self.target
         self.constraint_viol = False
         self.closest_distance = np.linalg.norm(self.target - self.position)
+        self.has_seen_midpoint = False
 
         # self.compute_skolem_seq()
 
@@ -463,6 +427,7 @@ class FloorplanEnvOneroom(gym.Env):
         red = (255, 0, 0)
         green = (0, 255, 0)
         blue = (0, 0, 255)
+        orange = (255, 165, 0)
         yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
 
         # Fill background
@@ -473,10 +438,12 @@ class FloorplanEnvOneroom(gym.Env):
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset))
         pixel_position = tuple(self.get_pixel_position(self.position))
+        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint))
         circle_positions = {
             "red": pixel_obstacle,
             "green": pixel_target,
-            "blue": pixel_position
+            "blue": pixel_position,
+            "orange": pixel_midpoint
         }
 
         for wall in self.walls:
@@ -484,8 +451,8 @@ class FloorplanEnvOneroom(gym.Env):
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
-
 
         # grip_endpoints = self.get_gripper_endpoints()
         # pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)
@@ -559,24 +526,25 @@ class FloorplanEnvOneroom(gym.Env):
 
     def reset_to_state(self, state):
         self.position = state[:2]
-        self.start_state = state[2:4]
-        self.target = state[4:6]
+        self.target = state[2:4]
+        self.midpoint = state[4:6]
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.curr_state[:2] = self.position
         self.curr_state[3] = state[3]
         self.constraint_viol = False
         self.t = 0
-        self.target_offset = state[4:6] - self.target
+        self.target_offset = state[2:4] - self.target
         self.curr_angle = state[2]
         self.max_violation = 0.0
         self.vel = 0.0
         self.closest_distance = np.linalg.norm(self.target - self.position)
         observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        self.has_seen_midpoint = False
         return np.concatenate([observation])
     
     def get_state(self):
-        return np.concatenate([self.position, self.start_state, self.target])
+        return np.concatenate([self.position, self.target, self.midpoint])
 
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)

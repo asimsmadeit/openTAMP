@@ -4,7 +4,7 @@
         "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
     },
     "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
-    "types": ["Robot", "Target"],
+    "types": ["Robot", "Midpoint", "Target"],
     "type_attrs": {
         "Robot": {
             "pose": "Vector2d", 
@@ -12,10 +12,14 @@
         },
         "Target": {
             "value": "Vector2d"
+        },
+        "Midpoint": {
+            "value": "Vector2d"
         }
     },
     "predicates": {
         "IsMP": ["Robot"],
+        "RobotAtMidpoint": ["Robot", "Midpoint"],
         "RobotAtTarget": ["Robot", "Target"],
         "IsStationary": ["Robot"],
         "ParagraphExplainsThesis": ["Robot"]

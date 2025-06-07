@@ -9,6 +9,11 @@
             "name": "targ",
             "type": "Target",
             "value": [1.0, 1.0]
+        },
+        {
+            "name": "mid",
+            "type": "Midpoint",
+            "value": [0.0, 0.0]
         }
     ],
     "init_preds": [

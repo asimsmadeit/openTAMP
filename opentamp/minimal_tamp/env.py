@@ -107,23 +107,29 @@ class SampleBeliefEnv(ParticleFilterEnv):
     
 
 class NavEnv(ParticleFilterEnv):
-    def __init__(self, x0=None, belief_dict=None, trajectory=None):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None):
         self.trajectory = trajectory
+        self.model_save_path = model_save_path
+        self.acts = acts
+        self.config = config
+        self.model_locks = model_locks
+        self.device = device
         super(NavEnv, self).__init__(x0, belief_dict=belief_dict, batched=False)
 
     def get_plan_attrs(self):
         return {
             ('rob', 'pose'): self.state[:2],
-            ('start', 'value'): self.state[2:4],
-            ('ml_targ', 'value'): self.state[4:6]
+            ('ml_targ', 'value'): self.state[2:4]
         }
 
     def get_state_inds(self):
         return {
             ('rob', 'pose'): np.arange(2),
-            ('start', 'value'): np.arange(2,4),
-            ('ml_targ', 'value'): np.arange(4,6)
+            ('ml_targ', 'value'): np.arange(2,4)
         }
+    
+    def get_state_from_state_inds(self, state_inds):
+        return np.concatenate([self.state[state_inds['rob', 'pose']], self.state[state_inds['targ', 'value']], self.state[state_inds['mid', 'value']]])
     
     def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
         curr_loc = plan.params['rob'].pose[:, plan_ts]
@@ -140,6 +146,26 @@ class NavEnv(ParticleFilterEnv):
             cov_matrix = np.eye(2) * v  # 2x2 covariance matrix with v on diagonal
             likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
             return likelihood
+        
+    def populate_problem_file(self, problem_file):
+        for obj in problem_file['init_objs']:
+            for attr, _ in obj.items():
+                if (obj['name'], attr) in self.plan_attrs:
+                    obj[attr] = self.plan_attrs[(obj['name'], attr)]
+
+        # NOTE: this is modifying problem file init facts
+        # room = ''
+    # if env_plan_attrs[('rob', 'pose')][0] < 8.0:
+    #     room = 'room1'
+    # else:
+    #     room = 'room2'
+
+    # problem_file['init_preds'].extend(
+    #     [
+    #         {'type': 'RobotInRoom', 'args': ['rob', room]}, 
+    #         {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
+    #         {'type': 'VantageInRoom', 'args': ['vantage', room]}
+    #     ]
 
 
 class NavEnvTworoom(ParticleFilterEnv):

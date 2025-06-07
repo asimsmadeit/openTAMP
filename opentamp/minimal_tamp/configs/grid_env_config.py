@@ -1,11 +1,12 @@
-from opentamp.envs.floorplan_env import FloorplanEnv
+from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
 from opentamp.minimal_tamp.env import NavEnv
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
-from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogic
+from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom
 import torch.nn as nn
 import torch
 import math
 import numpy as np
+from collections import OrderedDict
 
 class SimpleNetCrossEntropy(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
@@ -14,6 +15,7 @@ class SimpleNetCrossEntropy(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.lr = 1e-4
         
     def forward(self, x):
         x = torch.relu(self.fc1(x))
@@ -38,6 +40,7 @@ class SimpleNetMSE(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.lr = 1e-4
 
     def forward(self, x):
         x = torch.relu(self.fc1(x))
@@ -755,7 +758,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=5):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=200):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -775,6 +778,8 @@ class CrossEntropyLSTMNet(nn.Module):
         
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
+
+        self.lr = 1e-4
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -830,28 +835,113 @@ class CrossEntropyLSTMNet(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 
+class MSELSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=2, max_seq_len=200):
+        super(MSELSTMNet, self).__init__()
+        
+        # LSTM for sequence processing
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.2 if num_layers > 1 else 0
+        )
+        
+        # Layer normalization
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # Output projection
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        
+        # For handling non-sequential inputs
+        self.max_seq_len = max_seq_len
+
+        self.lr = 1e-4
+        
+    def forward(self, x, is_sequential=True):
+        # Handle input shape
+        if len(x.shape) == 2 and not is_sequential:
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
+        elif len(x.shape) == 2:
+            x = x.unsqueeze(1)  # Add sequence dimension
+            
+        # Apply LSTM
+        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        
+        # Take the last output
+        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        
+        # Apply layer normalization
+        x = self.output_norm(x)
+        
+        # Project to output dimension
+        x = self.output_projection(x)  # [batch_size, output_dim]
+        
+        return x
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        """
+        Make a discrete prediction by selecting the class with highest value.
+        
+        Args:
+            x: Input tensor
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            Discrete prediction
+        """
+        outputs = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(outputs, dim=1)
+        return predicted_class
+    
+    def loss_function(self, x, target, is_sequential=True):
+        """
+        Compute MSE loss for regression.
+        
+        Args:
+            x: Input tensor
+            target: Target tensor (continuous values)
+            is_sequential: Whether input is sequential
+            
+        Returns:
+            MSE loss
+        """
+        outputs = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(outputs, target)
+
+
+def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+    belief_dict = OrderedDict()
+    belief_dict["rob"] = np.random.uniform(low=[0.0, 0.0], high=[8.0, 8.0], size=(5000, 2))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+
+
 config = {
-    'trial_name': 'sample_grid',
+    'trial_name': 'sample_grid_belief',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
-    'sim_cls': FloorplanEnv,
-    'pln_ctx_cls': NavEnv,
+    'sim_cls': FloorplanEnvOneroom,
+    'pln_ctx_method': get_plan_ctx,
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
-    'custom_rollout_logic_cls': SimpleNavCustomRolloutLogic,
+    'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': CrossEntropyLSTMNet(4, 3),
-        'hl_param_navigate_to_vantage_and_observe': MultimodalGaussianLSTMNet(4, 2),
-        'hl_param_navigate_to_target': MultimodalGaussianLSTMNet(4, 2),
-        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 4),
-        'navigate_to_target': SimpleNetMSE(6, 4)
+        'hl': CrossEntropyLSTMNet(4, 2),
+        'hl_param_navigate_to_vantage_and_observe': MSELSTMNet(4, 2),
+        'hl_param_navigate_to_target': MSELSTMNet(4, 2),
+        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 2),
+        'navigate_to_target': SimpleNetMSE(6, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 1 * 60,      # seconds
-    'time_before_rollout': 2 * 60,    # seconds
-    'total_run_time': 5 * 60,         # seconds
+    'time_before_train': 5 * 60,      # seconds
+    'time_before_rollout': 10 * 60,    # seconds
+    'total_run_time': 30 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters

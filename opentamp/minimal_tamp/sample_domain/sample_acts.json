@@ -1,14 +1,15 @@
 {
-    "navigate": {
+    "navigate_targ": {
         "params": [
             ["?robot", "Robot"],
-            ["?target", "Target"]
+            ["?target", "Target"],
+            ["?midpoint", "Midpoint"]
         ],
         "horizon": 20,
         "pre": [
             {
-                "type": "IsStationary",
-                "args": ["?robot"],
+                "type": "RobotAtMidpoint",
+                "args": ["?robot", "?midpoint"],
                 "active_timesteps": [0, 0]
             }
         ],
@@ -22,32 +23,28 @@
                 "type": "RobotAtTarget",
                 "args": ["?robot", "?target"],
                 "active_timesteps": [19, 19]
-            },
-            {
-                "type": "ParagraphExplainsThesis",
-                "args": ["?robot"],
-                "active_timesteps": [19, 19]
             }
         ]
     },
-    "prep_navigate": {
+    "navigate_mid": {
         "params": [
             ["?robot", "Robot"],
-            ["?target", "Target"]
+            ["?midpoint", "Midpoint"]
         ],
         "horizon": 20,
-        "pre": [],
+        "pre": [
+        ],
         "eff": [
             {
-                "type": "IsStationary",
+                "type": "IsMP",
                 "args": ["?robot"],
-                "active_timesteps": [0, 19]
+                "active_timesteps": [0, 18]
             },
             {
-                "type": "~IsMP",
-                "args": ["?robot"],
-                "active_timesteps": [19, 18]
+                "type": "RobotAtMidpoint",
+                "args": ["?robot", "?midpoint"],
+                "active_timesteps": [19, 19]
             }
         ]
-    }
+    }  
 }

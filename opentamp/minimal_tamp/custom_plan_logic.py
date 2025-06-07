@@ -3,6 +3,9 @@ from opentamp.pma.custom_solvers.toy_solver import ToySolver
 from opentamp.minimal_tamp.env import NavEnv
 import numpy as np
 import copy
+import torch
+import os
+
 class AbstractCustomPlanLogic:
     def __init__(self):
         pass
@@ -53,9 +56,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         for pred in op.preds:
             pred['pred'].env = env
 
-        if False and len(env.trajectory) > ts[1]:
-            plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - env.trajectory[ts[1]][:2], axis=1)), :]
-        else:
+        if not env.trajectory:
             # Sample 100 random particles
             random_indices = np.random.choice(len(env.belief_dict['rob']), size=100, replace=False)
             random_particles = env.belief_dict['rob'][random_indices]
@@ -64,18 +65,56 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             densest_particle_idx = None
             max_density = -1
             density_threshold = 1.0
-            
+
             for i, particle in enumerate(random_particles):
                 # Calculate density by counting nearby particles
-                distances = np.linalg.norm(env.belief_dict['rob'] - particle, axis=1)
+                distances = np.linalg.norm(random_particles - particle, axis=1)
                 nearby_count = np.sum(distances < density_threshold)  # Count particles within distance 1.0
                 
                 if nearby_count > max_density:
                     max_density = nearby_count
                     densest_particle_idx = i
             
-            # Set ml_targ to the densest particle
+            # Set ml_targ to the densest particle in the same room as the robot
             plan.params['ml_targ'].value[:, 0] = random_particles[densest_particle_idx]
+
+
+        plan.state_inds = env.get_state_inds() # to populate the solver
+
+        init_traj = []
+        if env.trajectory:
+            loaded_models = {}
+
+            act_lst = [op.name, "hl_param_" + op.name]
+            for a in act_lst:
+                with env.model_locks[a]:
+                    loaded_models[a] = copy.deepcopy(env.config['model_dict'][a]) # copy the original model 
+                    loaded_models[a].load_state_dict(torch.load(os.path.join(env.model_save_path, f"{a}_model.pt"), map_location=env.device))
+                    loaded_models[a].to(env.device) # just do CPU loaded for now
+                    loaded_models[a].eval()  # Set to evaluation mode
+
+            
+            curr_state = env.get_state_from_state_inds(env.get_state_inds())
+            tmp_sim = env.config['sim_cls']()
+            custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+            obs = tmp_sim.reset_to_state(curr_state)
+            init_traj.extend(env.trajectory[:ts[0]])
+            init_traj.append(curr_state)
+
+            for t in range(op.active_timesteps[0], op.active_timesteps[1]):
+                with torch.no_grad():
+                    hl_obs_tensor = torch.FloatTensor(obs).unsqueeze(0).to(env.device)
+                    hl_pred = loaded_models['hl_param_' + op.name](hl_obs_tensor)
+                    ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
+                    act = loaded_models[op.name](ll_obs)
+                    obs = tmp_sim.step(act)
+                    init_traj.append(tmp_sim.get_state())
+
+            init_traj = np.array(init_traj)
+
+            # selects nearest particle as ml-targ
+            plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - init_traj[-1][:2], axis=1)), :2]
+
 
         if op.name == 'navigate_to_vantage_and_observe':
             if a_num == 0:
@@ -83,12 +122,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             else:
                 plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
 
-        plan.state_inds = env.get_state_inds() # to populate the solver
-
-        # if env.trajectory and len(env.trajectory) > ts[1]:
-            # init_traj = np.array(env.trajectory)
-        # else:
-        init_traj = []
 
         success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
 

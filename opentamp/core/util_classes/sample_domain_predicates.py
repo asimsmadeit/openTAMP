@@ -34,6 +34,19 @@ class IsMP(ExprPredicate):
        e = LEqExpr(AffExpr(A, b), np.ones((4, 1)) * dmove)
        super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
+class RobotAtMidpoint(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.midpoint) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.midpoint, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.array([[1, 0, -1, 0],
+                      [0, 1, 0, -1]])
+        b = np.zeros((2, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((2, 1)))
+        super(RobotAtMidpoint, self).__init__(name, e, attr_inds, params, expected_param_types, debug=debug, priority=-1)
+
 class RobotAtTarget(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         # NOTE: Below line is for debugging purposes only, should be commented out

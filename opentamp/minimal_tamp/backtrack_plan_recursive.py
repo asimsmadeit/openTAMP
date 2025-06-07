@@ -251,19 +251,19 @@ def mod_problem_with_env(problem_file, env_plan_attrs):
                 obj[attr] = env_plan_attrs[(obj['name'], attr)]
 
     ## TODO modify initial facts in the problem
-    room = ''
-    if env_plan_attrs[('rob', 'pose')][0] < 8.0:
-        room = 'room1'
-    else:
-        room = 'room2'
+    # room = ''
+    # if env_plan_attrs[('rob', 'pose')][0] < 8.0:
+    #     room = 'room1'
+    # else:
+    #     room = 'room2'
 
-    problem_file['init_preds'].extend(
-        [
-            {'type': 'RobotInRoom', 'args': ['rob', room]}, 
-            {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
-            {'type': 'VantageInRoom', 'args': ['vantage', room]}
-        ]
-    )
+    # problem_file['init_preds'].extend(
+    #     [
+    #         {'type': 'RobotInRoom', 'args': ['rob', room]}, 
+    #         {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
+    #         {'type': 'VantageInRoom', 'args': ['vantage', room]}
+    #     ]
+
 
 
 def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
@@ -295,7 +295,9 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
     
-    mod_problem_with_env(problem_file, env.plan_attrs)
+    # mod_problem_with_env(problem_file, env.plan_attrs)
+
+    env.populate_problem_file(problem_file)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
     problem = ParseProblemConfig.parse(problem_file, domain)

@@ -14,11 +14,6 @@
             "name": "vantage",
             "type": "Vantage",
             "value": [1.0, 1.0]
-        },
-        {
-            "name": "start",
-            "type": "Start",
-            "value": [0.0, 0.0]
         }
     ],
     "init_preds": [

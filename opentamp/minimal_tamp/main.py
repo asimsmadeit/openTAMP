@@ -15,8 +15,140 @@ from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_
 import pickle
 
 MAX_POLICY_HORIZON = 20
+MAX_POLICY_TIMESTEP = 200
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
+
+def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
+    """
+    Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
+    
+    This function:
+    1. Loads trained models
+    2. Executes the hierarchical policy
+    3. Renders and saves frames
+    4. Computes success statistics
+    
+    Args:
+        config: Configuration dictionary
+        model_save_path: Path to saved model weights
+        acts: List of available action types
+        idx: Rollout index (default: 0)
+        animate_path: Path to save animation (default: None)
+        recur_hl: Whether to use recurrent high-level policy (default: False)
+        return_frames: Whether to return rendered frames (default: False)
+        model_locks: Dictionary of locks for each model
+        
+    Returns:
+        tuple: (observations, actions, states, is_success, stats_dict, frames)
+            - observations: List of observations
+            - actions: List of actions
+            - states: List of environment states
+            - is_success: Whether the rollout was successful
+            - stats_dict: Dictionary of statistics
+            - frames: List of rendered frames (if return_frames is True)
+    """
+    custom_rollout_logic = config['custom_rollout_logic_cls']()
+    env = config['sim_cls']()
+    observation, _ = env.reset()
+
+    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda else "cpu")
+    
+    # Initialize variables for rollout
+    frames = [env.render()]
+    states = [env.get_state()]
+    observations = []
+    actions = []
+    act_hor = 20
+    init_states = []
+    hl_param_per_ts = [np.array([0.0, 0.0])]
+    act_per_ts = ["Initial State"]
+    
+    # Load the trained model
+
+    loaded_models = {}
+
+    if separate_hl_param:
+        act_names = acts + ['hl'] + ['hl_param_' + act for act in acts]
+    else:
+        act_names = acts + ['hl', 'hl_param']
+
+    for pol_name in act_names:
+        lock = model_locks[pol_name] if model_locks else threading.Lock()
+        with lock:
+            loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
+            loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
+            loaded_models[pol_name].to(device)
+            loaded_models[pol_name].eval()  # Set to evaluation mode
+    
+    # Rollout using the learned model
+    for _ in range(MAX_POLICY_TIMESTEP):
+        # Convert observation to tensor for model input
+        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+        if BACKWARD_SAMPLE:
+            init_states.insert(0, observation.copy())
+        else:
+            init_states.append(observation.copy())
+
+        # Get action from model # TODO make hierarchical
+        with torch.no_grad():
+            # Stack all initial states into a single tensor for hierarchical decision making
+            if recur_hl:
+                if BACKWARD_SAMPLE:
+                    stacked_states = np.vstack(init_states[:BUFFER_SIZE])
+                else:
+                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
+                hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
+            else:
+                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
+            if separate_hl_param:
+                if hl_action < len(acts):
+                    hl_param = loaded_models['hl_param_' + acts[hl_action]](hl_obs_tensor).squeeze().cpu().numpy()
+            else:
+                hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
+        
+        if hl_action == len(acts):
+            print("Predicted Termination Action")
+            # break # NOTE: no longer breaking
+
+        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
+        ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
+        
+        with torch.no_grad():
+            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
+    
+        # Take step in environment
+        next_observation, reward, done, truncated, info = env.step(action)
+        
+        # Render and save frame
+        frame = env.render()
+        frames.append(frame)
+        observations.append(ll_obs)
+        # Store state and action
+        states.append(env.get_state())
+        actions.append(action)
+        act_per_ts.append(acts[hl_action])
+        hl_param_per_ts.append(hl_param)
+
+        # Update observation
+        observation = next_observation
+
+    stats_dict = env.compute_stats_dict()
+
+    if animate_path:
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts)
+
+    is_success = env.is_success()
+    stats_dict['is_success'] = is_success
+    stats_dict['num_steps'] = len(frames)
+    
+    if return_frames:
+        return observations, actions, states, is_success, stats_dict, frames
+    else:
+        return observations, actions, states, is_success, stats_dict
 
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
     """
@@ -54,7 +186,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda else "cpu")
     
-    # Initialize variables for rollout
+    # Initialize variables for oollout
     frames = [env.render()]
     states = [env.get_state()]
     observations = []
@@ -177,6 +309,7 @@ class ThreadSafeDataset(Dataset):
         self.is_sequence = False
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
+
     def __len__(self):
         with self.data_lock:
             return len(self.states)
@@ -350,7 +483,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None):
         """
         Initializes the PlanServer.
         
@@ -370,6 +503,8 @@ class PlanServer():
         self.idx = idx
         self.separate_hl_param = separate_hl_param
         self.plan_lock = plan_lock
+        self.model_locks = model_locks
+        self.model_save_path = model_save_path
 
     def run(self):
         """
@@ -384,8 +519,8 @@ class PlanServer():
             # Check if there's a trajectory to use
             trajectory = None
             r = random.random()
-            # if self.trajectory_dataset is not None and r < 0.1:
-            #     trajectory = self.trajectory_dataset.get_trajectory()
+            if self.trajectory_dataset is not None:
+                trajectory = self.trajectory_dataset.get_trajectory()
             
             env = self.config['sim_cls']()
 
@@ -395,8 +530,8 @@ class PlanServer():
             else:
                 init_obs = env.reset()[0]
 
-            pln_ctx = self.config['pln_ctx_cls'](x0=env.get_state(), belief_dict=OrderedDict({'rob': np.random.uniform(low=[0.0, 4.0], high=[16.0, 12.0], size=(5000, 2))}), trajectory=trajectory)
-       
+            pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, model_locks=self.model_locks)
+
             plan, pln_ctx, samples, frames = produce_plan(
                 self.config['domain_file'], 
                 self.config['acts_file'], 
@@ -410,7 +545,7 @@ class PlanServer():
                 label='plan_server_'+str(self.idx),
                 recur_hl=self.recur_hl,
                 separate_hl_param=self.separate_hl_param, 
-                plan_lock=self.plan_lock
+                plan_lock=self.plan_lock,
             )
             # populate each training job
             for pol_name, pol_samples in samples.items():
@@ -490,7 +625,7 @@ class RolloutServer():
                 animate_path = self.gifs_dir if save_gif else None
                 
                 # Run the rollout
-                observations, actions, states, is_success, stats_dict, frames = rollout_policy(
+                observations, actions, states, is_success, stats_dict, frames = rollout_policy_hlrepredict(
                     self.config, 
                     self.model_save_path, 
                     self.acts, 
@@ -502,7 +637,7 @@ class RolloutServer():
                     separate_hl_param=self.separate_hl_param
                 )
                 
-                # Store the trajectory if we have a dataset
+                # Store the trajectory if we have a dataset, and if the rollout was unsuccessful
                 if (self.trajectory_dataset is not None and states is not None) and not is_success:
                     self.trajectory_dataset.add_trajectory(states)
                 
@@ -897,7 +1032,7 @@ class TrainServer():
 
 def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     """
-    Main function to run the TAMP system.
+    Main function to run the imitated TAMP system.
     
     This function:
     1. Loads the configuration
@@ -919,7 +1054,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     time_before_train = config.get('time_before_train', 1 * 60)  # seconds
     time_before_rollout = config.get('time_before_rollout', 2 * 60)  # seconds
     total_run_time = config.get('total_run_time', 5 * 60)  # seconds
-    recur_hl = config.get('recur_hl', True)
+    recur_hl = config.get('recur_hl', False)
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
     batch_size = config.get('batch_size', 64)
@@ -957,10 +1092,18 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         os.makedirs(rollout_gif_path, exist_ok=True)
         
         print(f"Running {num_rollouts} rollouts using loaded policy...")
+        stats_dicts = []
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
-            rollout_policy(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
-            
+            _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+            stats_dicts.append(stats_dict)
+
+        # Save stats_dicts to a JSON file
+        with open(os.path.join(checkpoint_path, 'stats_dicts.json'), 'w') as f:
+            json.dump(stats_dicts, f)
+
+        print('Wrote stats_dicts to ', os.path.join(checkpoint_path, 'stats_dicts.json'))
+
         print("Rollouts complete.")
         return
 
@@ -984,11 +1127,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     print(f"Created trial directory at: {trial_path}")
 
     if plan_only:
-        belief_dict = OrderedDict()
-        belief_dict["rob"] = np.random.uniform(low=[0.0, 4.0], high=[16.0, 12.0], size=(5000, 2))
         env = config['sim_cls']()
         init_obs = env.reset()[0]
-        pln_ctx = config['pln_ctx_cls'](x0=env.get_state(), belief_dict=belief_dict, trajectory=None)
+        pln_ctx = config['pln_ctx_method'](env)
         plan, plan_ctx, samples, frames = produce_plan(
             config['domain_file'], 
             config['acts_file'], 
@@ -1028,11 +1169,25 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     for policy in shared_datasets:
         sample_queues[policy] = queue.Queue()
     
-    # Create data collection server
-    plan_servers = []
+    # Create locks for all models
     plan_lock = threading.Lock()
+    model_locks = {k: threading.Lock() for k in config['model_dict']}
+
+    plan_servers = []
+
     for i in range(num_plan_servers):
-        plan_servers.append(PlanServer(config, acts, shared_datasets, trajectory_dataset, recur_hl=recur_hl, idx=i, separate_hl_param=separate_hl_param, plan_lock=plan_lock))
+        plan_servers.append(PlanServer(
+            config,
+            acts,
+            shared_datasets,
+            trajectory_dataset,
+            recur_hl=recur_hl,
+            idx=i,
+            separate_hl_param=separate_hl_param,
+            plan_lock=plan_lock,
+            model_locks=model_locks,
+            model_save_path=trial_path + "/weights"
+        ))
     
     # Move models to GPU if available and enabled in config
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
@@ -1042,9 +1197,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     for policy, model in config['model_dict'].items():
         print(f"Moving model for policy {policy} to device {device}")
         model.to(device)
-
-    # After config/model_dict is loaded:
-    model_locks = {k: threading.Lock() for k in config['model_dict']}
 
     # Create model training server
     model_training_servers = []
@@ -1163,13 +1315,14 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Run final rollouts with the trained model
     stats_dicts = []
     for i in range(num_rollouts):
-        _, _, _, _, stats_dict = rollout_policy(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+        _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
         stats_dicts.append(stats_dict)
 
     # Save stats_dicts to a JSON file
     with open(os.path.join(trial_path, 'stats_dicts.json'), 'w') as f:
         json.dump(stats_dicts, f)
 
+    print('Wrote stats_dicts to ', os.path.join(trial_path, 'stats_dicts.json'))
 
 if __name__ == "__main__":
     import argparse
