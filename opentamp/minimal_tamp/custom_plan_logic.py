@@ -58,26 +58,38 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         if not env.trajectory:
             # Sample 100 random particles
-            random_indices = np.random.choice(len(env.belief_dict['rob']), size=100, replace=False)
-            random_particles = env.belief_dict['rob'][random_indices]
+            particles = env.belief_dict['rob']
+            robot_pos = env.state[:2]  # Current robot position
             
-            # Find the densest region among these particles
-            densest_particle_idx = None
-            max_density = -1
-            density_threshold = 1.0
-
-            for i, particle in enumerate(random_particles):
-                # Calculate density by counting nearby particles
-                distances = np.linalg.norm(random_particles - particle, axis=1)
-                nearby_count = np.sum(distances < density_threshold)  # Count particles within distance 1.0
+            # Find the nearest particle with more than 100 samples within radius 2
+            # Calculate density for all particles
+            particle_densities = []
+            density_threshold = 2.0
+            
+            for i, particle in enumerate(particles):
+                # Calculate density by counting nearby particles within radius 2
+                distances = np.linalg.norm(particles - particle, axis=1)
+                nearby_count = np.sum(distances < density_threshold)
+                particle_densities.append((nearby_count, i, particle))
+            
+            # Sort by density (descending) and take top 10
+            particle_densities.sort(key=lambda x: x[0], reverse=True)
+            top_100_densest = particle_densities[:100]
+            
+            # Set ml_targ to closest among top 100 densest particles to current robot pose
+            if len(top_100_densest) > 0:
+                closest_particle = None
+                min_distance = float('inf')
                 
-                if nearby_count > max_density:
-                    max_density = nearby_count
-                    densest_particle_idx = i
-            
-            # Set ml_targ to the densest particle in the same room as the robot
-            plan.params['ml_targ'].value[:, 0] = random_particles[densest_particle_idx]
-
+                for density, idx, particle in top_100_densest:
+                    distance_to_robot = np.linalg.norm(particle - robot_pos)
+                    if distance_to_robot < min_distance:
+                        min_distance = distance_to_robot
+                        closest_particle = particle
+                
+                plan.params['ml_targ'].value[:, 0] = closest_particle
+            else:
+                plan.params['ml_targ'].value[:, 0] = robot_pos
 
         plan.state_inds = env.get_state_inds() # to populate the solver
 
@@ -93,27 +105,55 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     loaded_models[a].to(env.device) # just do CPU loaded for now
                     loaded_models[a].eval()  # Set to evaluation mode
 
-            
-            curr_state = env.get_state_from_state_inds(env.get_state_inds())
+            curr_state = env.state.copy()
             tmp_sim = env.config['sim_cls']()
             custom_rollout_logic = env.config['custom_rollout_logic_cls']()
             obs = tmp_sim.reset_to_state(curr_state)
             init_traj.extend(env.trajectory[:ts[0]])
             init_traj.append(curr_state)
+            obs_hist = np.array(env.obs_hist + [obs])
 
-            for t in range(op.active_timesteps[0], op.active_timesteps[1]):
+            for _ in range(op.active_timesteps[0], op.active_timesteps[1]):
                 with torch.no_grad():
                     hl_obs_tensor = torch.FloatTensor(obs).unsqueeze(0).to(env.device)
                     hl_pred = loaded_models['hl_param_' + op.name](hl_obs_tensor)
                     ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
                     act = loaded_models[op.name](ll_obs)
-                    obs = tmp_sim.step(act)
+                    obs, _, _, _ = tmp_sim.step(act)
                     init_traj.append(tmp_sim.get_state())
+                    obs_hist.append(obs)
 
             init_traj = np.array(init_traj)
 
-            # selects nearest particle as ml-targ
-            plan.params['ml_targ'].value[:, 0] = env.belief_dict['rob'][np.argmin(np.linalg.norm(env.belief_dict['rob'] - init_traj[-1][:2], axis=1)), :2]
+            # selects nearest particle with sufficient density as ml-targ
+            particles = env.belief_dict['rob']
+            robot_pos = init_traj[-1][:2]
+            
+            # Find top 10 densest particles
+            densities = []
+            for i, particle in enumerate(particles):
+                distances = np.linalg.norm(particles - particle, axis=1)
+                nearby_count = np.sum(distances < 2.0)
+                densities.append((nearby_count, i, particle))
+            
+            # Sort by density and take top 10
+            top_100_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:100]
+            
+            if top_100_densest:
+                # Among top 10 densest particles, select the nearest to robot position
+                min_distance = float('inf')
+                closest_particle = None
+                
+                for density, idx, particle in top_100_densest:
+                    distance_to_robot = np.linalg.norm(particle - robot_pos)
+                    if distance_to_robot < min_distance:
+                        min_distance = distance_to_robot
+                        closest_particle = particle
+                
+                plan.params['ml_targ'].value[:, 0] = closest_particle[:2]
+            else:
+                # Fallback: select nearest particle regardless of density
+                plan.params['ml_targ'].value[:, 0] = particles[np.argmin(np.linalg.norm(particles - robot_pos, axis=1)), :2]
 
 
         if op.name == 'navigate_to_vantage_and_observe':
@@ -146,7 +186,26 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
     def env_step(self, env, plan, a_num):
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
+
+        sim_cls = env.config['sim_cls']()
+        custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        new_obs_hist = []
+        sim_cls.reset_to_state(x0)
+        
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
+            new_obs, _, _, _, _ = sim_cls.step(act)
+            new_obs_hist.append(new_obs)
+
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
+
+        # update visitation grid
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            for i in range(4):
+                for j in range(4):
+                    if np.linalg.norm(np.array([i, j]) * 2.0 + np.array([1., 1.]) - plan.params['rob'].pose[:, t], ord=np.inf) < 1.0:
+                        x0[6 + i * 4 + j] = 1.
+
         #response_hook_dict = response_hooks(plan, a_num)
         #for param in x0:
         #    if param in response_hook_dict:
@@ -158,7 +217,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         obs = self.ml_obs(pose, env.belief_dict)
         belief_dict = env.filter_belief_dict_from_obs(plan, plan.actions[a_num].active_timesteps[1], obs)
 
-        new_env = NavEnv(x0, belief_dict=copy.deepcopy(belief_dict), trajectory=env.trajectory)
+        new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=None, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
         
         return new_env
     

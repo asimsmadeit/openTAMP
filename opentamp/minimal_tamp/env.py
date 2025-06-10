@@ -107,13 +107,14 @@ class SampleBeliefEnv(ParticleFilterEnv):
     
 
 class NavEnv(ParticleFilterEnv):
-    def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None, obs_hist=[]):
         self.trajectory = trajectory
         self.model_save_path = model_save_path
         self.acts = acts
         self.config = config
         self.model_locks = model_locks
         self.device = device
+        self.obs_hist = obs_hist
         super(NavEnv, self).__init__(x0, belief_dict=belief_dict, batched=False)
 
     def get_plan_attrs(self):
@@ -127,9 +128,6 @@ class NavEnv(ParticleFilterEnv):
             ('rob', 'pose'): np.arange(2),
             ('ml_targ', 'value'): np.arange(2,4)
         }
-    
-    def get_state_from_state_inds(self, state_inds):
-        return np.concatenate([self.state[state_inds['rob', 'pose']], self.state[state_inds['targ', 'value']], self.state[state_inds['mid', 'value']]])
     
     def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
         curr_loc = plan.params['rob'].pose[:, plan_ts]

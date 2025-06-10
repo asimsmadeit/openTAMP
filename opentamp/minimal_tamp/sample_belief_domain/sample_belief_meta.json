@@ -26,6 +26,7 @@
         "IsStationary": ["Robot"],
         "ParagraphExplainsThesis": ["Robot"],
         "RobotAtVantage": ["Robot", "Vantage"],
+        "RobotNearVantage": ["Robot", "Vantage"],
         "CertainTargPosition": ["Robot"],
         "RobotNearTarget": ["Robot", "Target"]
     }

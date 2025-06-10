@@ -84,7 +84,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
         sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
     
     obs_hist_arr = [init_obs]
-    task_param_hist_arr = [custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, 0, 0)]
+    task_param_hist_arr = []
     frame_hist_arr = [env.render()]
     actions_hist_arr = []
 
@@ -109,7 +109,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             task_param_hist_arr.extend(act_task_params)
             actions_hist_arr.extend(act_actions)
             frame_hist_arr.extend(act_frames)
-            custom_rollout_logic.sample_pop_hook(plan, act_idx, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
+            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
             if act_idx == len(plan.actions) - 1:
                 # -1 indicates final action, populate data for termination 

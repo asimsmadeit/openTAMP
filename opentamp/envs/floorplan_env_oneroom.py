@@ -61,26 +61,13 @@ class FloorplanEnvOneroom(gym.Env):
         pygame.init()
 
     def compute_observation(self):
-        # obs_arr = [self.position - np.array([8., 8.])]
-        # rel_dist = self.target - self.position
-
-        # # add observation of whether in same room as target
-        # if self.position[0] <= 8.0:
-        #     obs_arr.append(self.position)
-        # else:
-        #     obs_arr.append(self.position - np.array([8., 0.]))
-
-        # if np.linalg.norm(rel_dist) < 2.0 and self.in_same_room(self.position, self.target):
-        #     obs_arr.append(rel_dist)
-        # else:
-        #     obs_arr.append(np.array([-10., -10.]))
-
-        # obs_arr.append(np.array([1. if self.seen_explore_locations[i] else 0. for i in range(len(self.explore_locations))]))
         obs_arr = [self.position]
         if np.linalg.norm(self.position - self.target) < 2.0:
-            obs_arr.append(self.position - self.target)
+            obs_arr.append(self.target - self.position)
         else:
             obs_arr.append(np.array([-10., -10.]))
+
+        # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
 
         return np.concatenate(obs_arr)
 
@@ -251,6 +238,11 @@ class FloorplanEnvOneroom(gym.Env):
 
         reward = 0.0
 
+        ## update the explore locations
+        for i, loc in enumerate(self.explore_locations):
+            if np.linalg.norm(self.position - loc, ord=np.inf) < 1.0 and not self.seen_explore_locations[i]:
+                self.seen_explore_locations[i] = True
+
         observation = self.compute_observation()
 
         self.t += 1
@@ -385,11 +377,13 @@ class FloorplanEnvOneroom(gym.Env):
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
 
-        self.explore_locations = [np.array([2.,2.]), np.array([2.,4.]), np.array([2.,6.]),
-                                  np.array([4.,2.]), np.array([4.,4.]), np.array([4.,6.]),
-                                  np.array([6.,2.]), np.array([6.,4.]), np.array([6.,6.])]
+        self.explore_locations = []
+
+        for i in range(4):
+            for j in range(4):
+                self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
         
-        self.seen_explore_locations = [False for i in range(len(self.explore_locations))]
+        self.seen_explore_locations = [False for _ in range(len(self.explore_locations))]
         # while len(self.explore_locations) < 10:
         #     loc = np.random.rand(2,)
         #     loc[0] = loc[0] * 8.0  # x between 0 and 8
@@ -531,6 +525,7 @@ class FloorplanEnvOneroom(gym.Env):
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.curr_state[:2] = self.position
         self.curr_state[3] = state[3]
+        self.seen_explore_locations = state[6:].astype(bool)
         self.constraint_viol = False
         self.t = 0
         self.target_offset = state[2:4] - self.target
@@ -538,13 +533,21 @@ class FloorplanEnvOneroom(gym.Env):
         self.max_violation = 0.0
         self.vel = 0.0
         self.closest_distance = np.linalg.norm(self.target - self.position)
-        observation = self.compute_observation()
         rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         self.has_seen_midpoint = False
+
+        self.explore_locations = []
+
+        for i in range(4):
+            for j in range(4):
+                self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
+
+        observation = self.compute_observation()
+
         return np.concatenate([observation])
     
     def get_state(self):
-        return np.concatenate([self.position, self.target, self.midpoint])
+        return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))])])
 
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)

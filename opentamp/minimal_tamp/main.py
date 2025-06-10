@@ -98,7 +98,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 if BACKWARD_SAMPLE:
                     stacked_states = np.vstack(init_states[:BUFFER_SIZE])
                 else:
-                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
+                    stacked_states = np.vstack(init_states[-BUFFER_SIZE::10] + [init_states[-1]])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
@@ -139,7 +139,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     stats_dict = env.compute_stats_dict()
 
     if animate_path:
-        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts)
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
 
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
@@ -268,7 +268,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     stats_dict = env.compute_stats_dict()
 
     if animate_path:
-        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts)
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
 
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
@@ -279,7 +279,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     else:
         return observations, actions, states, is_success, stats_dict
 
-def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[]):
+def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], states=[]):
     # Save the rollout as a GIF
     print("Saving rollout animation...")
     from matplotlib.animation import FuncAnimation
@@ -530,7 +530,7 @@ class PlanServer():
             else:
                 init_obs = env.reset()[0]
 
-            pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, model_locks=self.model_locks)
+            pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
 
             plan, pln_ctx, samples, frames = produce_plan(
                 self.config['domain_file'], 
@@ -857,7 +857,7 @@ class TrainServer():
                     loss.backward()
                     # if the first two characters of the policy name are 'hl', clip the gradients, as these are LSTMs
                     if self.policy_name[:2] == 'hl':
-                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
                     optimizer.step()
                     
                     self.losses.append(loss.item())
@@ -1129,7 +1129,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     if plan_only:
         env = config['sim_cls']()
         init_obs = env.reset()[0]
-        pln_ctx = config['pln_ctx_method'](env)
+        pln_ctx = config['pln_ctx_method'](env, trajectory=None, model_save_path=trial_path + "/weights", acts=acts, config=config, model_locks=None)
         plan, plan_ctx, samples, frames = produce_plan(
             config['domain_file'], 
             config['acts_file'], 
