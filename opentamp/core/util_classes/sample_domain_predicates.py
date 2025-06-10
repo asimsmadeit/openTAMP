@@ -178,6 +178,39 @@ class RobotAtVantage(ExprPredicate):
             priority=-1
         )
 
+
+class RobotNearVantage(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        
+        # Create inequality constraints for a box around the vantage point
+        # |robot_x - vantage_x| <= a and |robot_y - vantage_y| <= a
+        # This translates to 4 constraints:
+        # robot_x - vantage_x <= a
+        # vantage_x - robot_x <= a  
+        # robot_y - vantage_y <= a
+        # vantage_y - robot_y <= a
+        a = 0.01  # box half-width
+        A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
+        b = np.array([[a], [a], [a], [a]])
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((4, 1)) * a
+        e = LEqExpr(dummy_expr, val)
+        
+        super(RobotNearVantage, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
 class CertainTargPosition(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot, ) = params
