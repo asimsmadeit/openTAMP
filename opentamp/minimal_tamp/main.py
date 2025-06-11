@@ -63,6 +63,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     act_hor = 20
     init_states = []
     hl_param_per_ts = [np.array([0.0, 0.0])]
+    past_task_param = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     
     # Load the trained model
@@ -85,11 +86,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     # Rollout using the learned model
     for t in range(MAX_POLICY_TIMESTEP):
         # Convert observation to tensor for model input
-        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+        hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param])).unsqueeze(0).to(device)
         if BACKWARD_SAMPLE:
-            init_states.insert(0, observation.copy())
+            init_states.insert(0, np.concatenate([observation.copy(), past_task_param]))
         else:
-            init_states.append(observation.copy())
+            init_states.append(np.concatenate([observation.copy(), past_task_param]))
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
@@ -132,6 +133,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         actions.append(action)
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
+        past_task_param = hl_param
 
         # Update observation
         observation = next_observation

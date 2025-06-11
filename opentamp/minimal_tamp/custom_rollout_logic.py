@@ -175,10 +175,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             full_hist_obs = np.array(obs_subset + [obs_hist_arr[t]])
             if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
                 sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs - plan.params['rob'].pose[:, t]))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, task_param_hist_arr[t]))
             else:
                 sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, task_param_hist_arr[t]))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
