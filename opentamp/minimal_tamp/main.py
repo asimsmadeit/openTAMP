@@ -115,7 +115,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             print("Predicted Termination Action")
             # break # NOTE: no longer breaking
 
-        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param]), hl_param, acts[hl_action])
         ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
         
         with torch.no_grad():

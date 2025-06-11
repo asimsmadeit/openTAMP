@@ -1071,8 +1071,8 @@ config = {
         'hl': CrossEntropyLSTMNet(6, 2),
         'hl_param_navigate_to_vantage_and_observe': MSELSTMNet(6, 2),
         'hl_param_navigate_to_target': MSELSTMNet(6, 2),
-        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 2),
-        'navigate_to_target': SimpleNetMSE(6, 2)
+        'navigate_to_vantage_and_observe': SimpleNetMSE(8, 2),
+        'navigate_to_target': SimpleNetMSE(8, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,
