@@ -99,7 +99,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 if BACKWARD_SAMPLE:
                     stacked_states = np.vstack(init_states[:BUFFER_SIZE])
                 else:
-                    stacked_states = np.vstack(init_states[-BUFFER_SIZE::10] + [init_states[-1]])
+                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:] + [init_states[-1]])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
