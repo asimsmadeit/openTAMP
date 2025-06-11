@@ -209,8 +209,6 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         )
         sample_dict[acts[act_lst_idx]].extend([(processed_obs, np.zeros(2,)) for _ in range(num_no_ops)])
 
-    def postproc_obs(self, obs, task_param, task_name):
-        return np.concatenate([obs[:-2], task_param]) # remove the past task param from the observation
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
