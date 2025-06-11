@@ -178,7 +178,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs - plan.params['rob'].pose[:, t]))
             else:
                 sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, task_param_hist_arr[t]))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
