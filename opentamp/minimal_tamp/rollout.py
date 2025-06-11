@@ -85,7 +85,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     else:
         sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
     
-    obs_hist_arr = [init_obs]
+    obs_hist_arr = [np.concatenate([init_obs, np.array([0.0, 0.0])])]
     task_param_hist_arr = []
     frame_hist_arr = [env.render()]
     actions_hist_arr = []
