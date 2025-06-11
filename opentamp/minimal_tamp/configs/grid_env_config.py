@@ -1068,11 +1068,11 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': CrossEntropyLSTMNet(4, 2),
-        'hl_param_navigate_to_vantage_and_observe': MSELSTMNetMinLoss(4, 2),
-        'hl_param_navigate_to_target': MSELSTMNetMinLoss(4, 2),
-        'navigate_to_vantage_and_observe': SimpleNetMSE(6, 2),
-        'navigate_to_target': SimpleNetMSE(6, 2)
+        'hl': CrossEntropyLSTMNet(5, 2),
+        'hl_param_navigate_to_vantage_and_observe': MSELSTMNetMinLoss(5, 2),
+        'hl_param_navigate_to_target': MSELSTMNetMinLoss(5, 2),
+        'navigate_to_vantage_and_observe': SimpleNetMSE(7, 2),
+        'navigate_to_target': SimpleNetMSE(7, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,

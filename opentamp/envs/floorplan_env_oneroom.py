@@ -61,7 +61,7 @@ class FloorplanEnvOneroom(gym.Env):
         pygame.init()
 
     def compute_observation(self):
-        obs_arr = [self.position]
+        obs_arr = [self.position, self.t % 20]
         if np.linalg.norm(self.position - self.target) < 2.0:
             obs_arr.append(self.target - self.position)
         else:
