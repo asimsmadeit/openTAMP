@@ -823,7 +823,7 @@ class CrossEntropyLSTMNet(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 5e-6
+        self.lr = 3e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -901,7 +901,7 @@ class MSELSTMNet(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 1e-4
+        self.lr = 3e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape

@@ -33,17 +33,17 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     task_params = []
     actions = []
     past_task_param = np.array([0.0, 0.0])
-    observations = [init_observation]
+    observations = [np.concatenate([init_observation, past_task_param])]
     for t in range(ts[0], ts[1]):
         task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, t)
         task_params.append(task_param)
         action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t)
         actions.append(action)
         new_observation, reward, done, truncated, info = env.step(action)
+        past_task_param = task_param
         observations.append(np.concatenate([new_observation, past_task_param]))
         frame = env.render()
         frames.append(frame)
-        past_task_param = task_param
         observation = new_observation
     return observation, observations, task_params, actions, frames
 
