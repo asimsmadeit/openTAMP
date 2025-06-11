@@ -33,7 +33,8 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     task_params = []
     actions = []
     past_task_param = np.array([0.0, 0.0])
-    observations = [np.concatenate([init_observation, past_task_param])]
+    past_action = np.array([0.0, 0.0])
+    observations = [np.concatenate([init_observation, past_task_param, past_action])]
     for t in range(ts[0], ts[1]):
         task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, t)
         task_params.append(task_param)
@@ -41,7 +42,8 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
         actions.append(action)
         new_observation, reward, done, truncated, info = env.step(action)
         past_task_param = task_param
-        observations.append(np.concatenate([new_observation, past_task_param]))
+        past_action = action
+        observations.append(np.concatenate([new_observation, past_task_param, past_action]))
         frame = env.render()
         frames.append(frame)
         observation = new_observation
@@ -85,7 +87,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     else:
         sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
     
-    obs_hist_arr = [np.concatenate([init_obs, np.array([0.0, 0.0])])]
+    obs_hist_arr = [np.concatenate([init_obs, np.array([0.0, 0.0]), np.array([0.0, 0.0])])]
     task_param_hist_arr = []
     frame_hist_arr = [env.render()]
     actions_hist_arr = []

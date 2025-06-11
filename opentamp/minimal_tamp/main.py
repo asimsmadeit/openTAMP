@@ -64,6 +64,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     init_states = []
     hl_param_per_ts = [np.array([0.0, 0.0])]
     past_task_param = np.array([0.0, 0.0])
+    past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     
     # Load the trained model
@@ -86,11 +87,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     # Rollout using the learned model
     for t in range(MAX_POLICY_TIMESTEP):
         # Convert observation to tensor for model input
-        hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param])).unsqueeze(0).to(device)
+        hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
         if BACKWARD_SAMPLE:
-            init_states.insert(0, np.concatenate([observation.copy(), past_task_param]))
+            init_states.insert(0, np.concatenate([observation.copy(), past_task_param, past_action]))
         else:
-            init_states.append(np.concatenate([observation.copy(), past_task_param]))
+            init_states.append(np.concatenate([observation.copy(), past_task_param, past_action]))
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
@@ -102,7 +103,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     stacked_states = np.vstack(init_states[-BUFFER_SIZE:] + [init_states[-1]])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
-                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+                hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
             if separate_hl_param:
@@ -115,7 +116,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             print("Predicted Termination Action")
             # break # NOTE: no longer breaking
 
-        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param]), hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param, past_action]), hl_param, acts[hl_action])
         ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
         
         with torch.no_grad():
@@ -134,6 +135,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
         past_task_param = hl_param
+        past_action = action
 
         # Update observation
         observation = next_observation
