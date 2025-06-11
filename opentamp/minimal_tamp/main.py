@@ -83,7 +83,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             loaded_models[pol_name].eval()  # Set to evaluation mode
     
     # Rollout using the learned model
-    for _ in range(MAX_POLICY_TIMESTEP):
+    for t in range(MAX_POLICY_TIMESTEP):
         # Convert observation to tensor for model input
         hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
         if BACKWARD_SAMPLE:
@@ -114,7 +114,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             print("Predicted Termination Action")
             # break # NOTE: no longer breaking
 
-        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action], t % 20)
         ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
         
         with torch.no_grad():

@@ -184,7 +184,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             processed_obs = self.postproc_obs(
                 obs_hist_arr[t], 
                 task_param_hist_arr[t], 
-                acts[act_lst_idx]
+                acts[act_lst_idx],
+                t - ts[0]
             )
             sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
 
@@ -205,9 +206,13 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         processed_obs = self.postproc_obs(
             obs_hist_arr[-1], 
             np.zeros(2,), 
-            acts[act_lst_idx]
+            acts[act_lst_idx],
+            ts[1] - ts[0]
         )
         sample_dict[acts[act_lst_idx]].extend([(processed_obs, np.zeros(2,)) for _ in range(num_no_ops)])
+
+    def postproc_obs(self, obs, task_param, task_name, act_ts):
+        return np.concatenate([obs, task_param, np.array([act_ts])])
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
