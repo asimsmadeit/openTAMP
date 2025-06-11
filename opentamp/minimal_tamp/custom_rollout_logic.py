@@ -140,8 +140,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             
             # Take 10 densest points
             if len(densities) > 0:
-                rob_pos_start = plan.params['rob'].pose[:, ts[0]]  # Get robot position at start of action
-                rob_pos_end = plan.params['rob'].pose[:, ts[1]-1]  # Get robot position at end of action
+                if env.trajectory is not None:
+                    rob_pos = plan.params['rob'].pose[:, ts[1]] # guide to robot pose at end of action
+                else:
+                    rob_pos = plan.params['rob'].pose[:, ts[0]]  # guide to robot position at start of action
                 
                 # Sort by density first, then by distance to robot position
                 sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
@@ -150,16 +152,16 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 top_100_densest = sorted_densities[:100] if len(sorted_densities) >= 100 else sorted_densities
                 
                 # Among the densest points, find the 10 closest to robot position
-                distances_to_rob = [(np.linalg.norm(point - rob_pos_end), density, idx, point) for density, idx, point in top_100_densest]
-                closest_10 = sorted(distances_to_rob, key=lambda x: x[0])[:10]
+                distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_100_densest]
+                closest_10 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
                 
                 sampled_high_density_points = [point for _, _, _, point in closest_10]
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 10)
+                targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 100)
         else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 10)
+            targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 100)
 
         for t in range(ts[0], ts[1]):
             # Get the last 10 observations with step size 10, padding with zeros if needed
@@ -201,7 +203,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             obs_subset = [zero_obs] * padding_needed + obs_subset
         full_hist_obs = np.array(obs_subset)
         sample_dict['hl'].extend([(full_hist_obs, act_lst_idx) for _ in range(num_no_ops)]) ## add a bunch of no-op samples for final action
-        sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((10,2))) for _ in range(num_no_ops)])
+        sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((100,2))) for _ in range(num_no_ops)])
         processed_obs = self.postproc_obs(
             obs_hist_arr[-1], 
             np.zeros(2,), 
