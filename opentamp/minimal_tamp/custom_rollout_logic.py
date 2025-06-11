@@ -201,7 +201,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             obs_subset = [zero_obs] * padding_needed + obs_subset
         full_hist_obs = np.array(obs_subset + [obs_hist_arr[-1]])
         sample_dict['hl'].extend([(full_hist_obs, act_lst_idx) for _ in range(num_no_ops)]) ## add a bunch of no-op samples for final action
-        sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((10,2))) for _ in range(num_no_ops)])
+        sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((2,))) for _ in range(num_no_ops)])
         processed_obs = self.postproc_obs(
             obs_hist_arr[-1], 
             np.zeros(2,), 
