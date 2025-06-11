@@ -112,10 +112,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         act_name = plan.actions[act_num].name
         if act_name == 'navigate_to_vantage_and_observe':
             vantage_reldist = plan.params['rob'].pose[:, t] - plan.params['vantage'].value[:, 0]
-            return -vantage_reldist / np.linalg.norm(vantage_reldist)
+            return -vantage_reldist
         elif act_name == 'navigate_to_target':
             target_reldist = plan.params['rob'].pose[:, t] - plan.params['ml_targ'].value[:, 0]
-            return -target_reldist / np.linalg.norm(target_reldist)
+            return -target_reldist
     
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
@@ -146,7 +146,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 if len(sampled_indices) < 100:
                     sampled_indices = (sampled_indices * ((100 // len(sampled_indices)) + 1))[:10]
                 sampled_high_density_points = [point for density, idx, point in densities if idx in sampled_indices]
-                targ_beliefs = np.array(sampled_high_density_points - rob_pos) / np.linalg.norm(sampled_high_density_points - rob_pos, axis=1).reshape(-1, 1)
+                targ_beliefs = np.array(sampled_high_density_points - rob_pos)
             else:
                 # Fallback if no high density points found
                 targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 10)
