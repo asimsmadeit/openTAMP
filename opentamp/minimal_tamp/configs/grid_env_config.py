@@ -978,7 +978,7 @@ class MSELSTMNetMinLoss(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 5e-6
+        self.lr = 3e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -1077,8 +1077,8 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 5 * 60,      # seconds
-    'time_before_rollout': 10 * 60,    # seconds
+    'time_before_train': 10 * 60,      # seconds
+    'time_before_rollout': 20 * 60,    # seconds
     'total_run_time': 30 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
