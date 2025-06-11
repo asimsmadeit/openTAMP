@@ -40,7 +40,7 @@ class SimpleNetMSE(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
-        self.lr = 1e-5
+        self.lr = 1e-4
 
     def forward(self, x):
         x = torch.relu(self.fc1(x))
@@ -823,7 +823,7 @@ class CrossEntropyLSTMNet(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 1e-5
+        self.lr = 3e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -978,7 +978,7 @@ class MSELSTMNetMinLoss(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 1e-5
+        self.lr = 3e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape

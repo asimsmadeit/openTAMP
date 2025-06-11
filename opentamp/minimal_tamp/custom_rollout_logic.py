@@ -154,7 +154,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 closest_10 = sorted(distances_to_rob, key=lambda x: x[0])[:10]
                 
                 sampled_high_density_points = [point for _, _, _, point in closest_10]
-                targ_beliefs = np.array([point - rob_pos_start for point in sampled_high_density_points])
+                targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
                 targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 10)
@@ -173,8 +173,12 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 obs_subset = [zero_obs] * padding_needed + obs_subset
             
             full_hist_obs = np.array(obs_subset + [obs_hist_arr[t]])
-            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
+            if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
+                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs - plan.params['rob'].pose[:, t]))
+            else:
+                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, task_param_hist_arr[t]))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
