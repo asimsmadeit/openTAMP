@@ -140,7 +140,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             
             # Take 10 densest points
             if len(densities) > 0:
-                rob_pos = plan.params['rob'].pose[:, ts[1]-1]  # Get robot position at end of action
+                rob_pos_start = plan.params['rob'].pose[:, ts[0]]  # Get robot position at start of action
+                rob_pos_end = plan.params['rob'].pose[:, ts[1]-1]  # Get robot position at end of action
                 
                 # Sort by density first, then by distance to robot position
                 sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
@@ -149,11 +150,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 top_100_densest = sorted_densities[:100] if len(sorted_densities) >= 100 else sorted_densities
                 
                 # Among the densest points, find the 10 closest to robot position
-                distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_100_densest]
+                distances_to_rob = [(np.linalg.norm(point - rob_pos_end), density, idx, point) for density, idx, point in top_100_densest]
                 closest_10 = sorted(distances_to_rob, key=lambda x: x[0])[:10]
                 
                 sampled_high_density_points = [point for _, _, _, point in closest_10]
-                targ_beliefs = np.array([point - rob_pos for point in sampled_high_density_points])
+                targ_beliefs = np.array([point - rob_pos_start for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
                 targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 10)
