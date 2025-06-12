@@ -92,7 +92,7 @@ class SimpleNetMSEMinLoss(nn.Module):
         predictions_expanded = predictions.unsqueeze(1).expand(-1, num_targets, -1)  # [batch_size, num_targets, output_dim]
         
         # Compute MSE loss for each target option
-        losses = torch.mean((predictions_expanded - target_tensor) ** 2, dim=2)  # [batch_size, num_targets]
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)  # [batch_size, num_targets]
         
         # Take minimum loss for each batch item
         min_losses, _ = torch.min(losses, dim=1)  # [batch_size]
