@@ -29,9 +29,9 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     """
     ts = plan.actions[act_idx].active_timesteps
     observation = init_observation
-    frames = []
-    task_params = []
-    actions = []
+    frames = [env.render()]
+    task_params = [np.array([0.0, 0.0])]
+    actions = [np.array([0.0, 0.0])]
     past_task_param = np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     observations = [np.concatenate([init_observation, past_task_param, past_action])]
@@ -87,9 +87,9 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     else:
         sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
     
-    obs_hist_arr = [np.concatenate([init_obs, np.array([0.0, 0.0]), np.array([0.0, 0.0])])]
+    obs_hist_arr = []
     task_param_hist_arr = []
-    frame_hist_arr = [env.render()]
+    frame_hist_arr = []
     actions_hist_arr = []
 
     # if plan is unsolvable, return None
