@@ -852,13 +852,12 @@ class TrainServer():
                     # else:
                     optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
                     
-                    # NOTE: violates code contract, should come from the policy classes
-                    # Use different loss functions based on policy type
                     loss = self.model.loss_function(states, actions)
                     
                     # Backward pass and optimize
                     optimizer.zero_grad()
                     loss.backward()
+                    
                     # if the first two characters of the policy name are 'hl', clip the gradients, as these are LSTMs
                     if self.policy_name[:2] == 'hl':
                         torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)

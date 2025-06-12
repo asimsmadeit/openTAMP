@@ -111,17 +111,19 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             obs = tmp_sim.reset_to_state(curr_state)
             init_traj.extend(env.trajectory[:ts[0]])
             init_traj.append(curr_state)
-            obs_hist = np.array(env.obs_hist + [obs])
+            past_action = np.array([0.0, 0.0])
+            past_task_param = np.array([0.0, 0.0])
+            obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
 
             for _ in range(op.active_timesteps[0], op.active_timesteps[1]):
                 with torch.no_grad():
-                    hl_obs_tensor = torch.FloatTensor(obs).unsqueeze(0).to(env.device)
+                    hl_obs_tensor = torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device)
                     hl_pred = loaded_models['hl_param_' + op.name](hl_obs_tensor)
                     ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
                     act = loaded_models[op.name](ll_obs)
                     obs, _, _, _ = tmp_sim.step(act)
                     init_traj.append(tmp_sim.get_state())
-                    obs_hist.append(obs)
+                    obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
 
             init_traj = np.array(init_traj)
 
@@ -137,14 +139,14 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 densities.append((nearby_count, i, particle))
             
             # Sort by density and take top 10
-            top_100_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:100]
+            top_4500_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:4500]
             
-            if top_100_densest:
+            if top_4500_densest:
                 # Among top 10 densest particles, select the nearest to robot position
                 min_distance = float('inf')
                 closest_particle = None
                 
-                for density, idx, particle in top_100_densest:
+                for density, idx, particle in top_4500_densest:
                     distance_to_robot = np.linalg.norm(particle - robot_pos)
                     if distance_to_robot < min_distance:
                         min_distance = distance_to_robot
@@ -191,11 +193,14 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         custom_rollout_logic = env.config['custom_rollout_logic_cls']()
         new_obs_hist = []
         sim_cls.reset_to_state(x0)
+
+        past_task_param = np.array([0.0, 0.0])
+        past_action = np.array([0.0, 0.0])
         
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
             new_obs, _, _, _, _ = sim_cls.step(act)
-            new_obs_hist.append(new_obs)
+            new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
