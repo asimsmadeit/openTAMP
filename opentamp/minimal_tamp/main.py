@@ -106,7 +106,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 if len(zero_obs.shape) == 0:
                     zero_obs = np.zeros((2,))
                 padded_states = np.array([zero_obs] * padding_needed)
-                stacked_states = np.concatenate([padded_states, stacked_states])
+                if padding_needed > 0:
+                    stacked_states = np.concatenate([padded_states, stacked_states])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
