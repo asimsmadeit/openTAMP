@@ -823,7 +823,7 @@ class CrossEntropyLSTMNet(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 3e-5
+        self.lr = 5e-6
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -978,7 +978,7 @@ class MSELSTMNetMinLoss(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 3e-5
+        self.lr = 5e-6
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -1041,7 +1041,7 @@ class MSELSTMNetMinLoss(nn.Module):
         predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)  # [batch_size, num_targets, output_dim]
         
         # Compute MSE loss for each target option
-        losses = torch.mean((predictions_expanded - target_tensor) ** 2, dim=2)  # [batch_size, num_targets]
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)  # [batch_size, num_targets]
         
         # Take minimum loss for each batch item
         min_losses, _ = torch.min(losses, dim=1)  # [batch_size]
@@ -1059,7 +1059,7 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
 
 
 config = {
-    'trial_name': 'sample_grid_belief_lowlr_60min',
+    'trial_name': 'sample_grid_belief_lowlr_60mintrue',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
@@ -1077,13 +1077,13 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 5 * 60,      # seconds
-    'time_before_rollout': 10 * 60,    # seconds
-    'total_run_time': 30 * 60,         # seconds
+    'time_before_train': 10 * 60,      # seconds
+    'time_before_rollout': 20 * 60,    # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
-    'batch_size': 128,                 # Batch size for training
+    'batch_size': 32,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True
 }
