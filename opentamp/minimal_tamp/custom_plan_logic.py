@@ -224,7 +224,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         obs = self.ml_obs(pose, env.belief_dict)
         belief_dict = env.filter_belief_dict_from_obs(plan, plan.actions[a_num].active_timesteps[1], obs)
 
-        new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=None, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
+        new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
         
         return new_env
     
