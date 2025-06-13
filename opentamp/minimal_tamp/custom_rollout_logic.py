@@ -165,7 +165,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         
 
         # add high_level samples for each timestep at transition points
-        for _ in range(ts[1] - ts[0]):
+        for _ in range(5):
             obs_subset = obs_hist_arr[:ts[0]+1]
             if len(obs_subset) > 200:
                 obs_subset = obs_subset[-200:]
