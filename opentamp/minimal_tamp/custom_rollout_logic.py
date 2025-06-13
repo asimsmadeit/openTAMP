@@ -250,7 +250,8 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
             new_obs, _, _, _, _ = sim_cls.step(act)
             new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
-
+            past_action = act
+            past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
