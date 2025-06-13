@@ -119,7 +119,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 with torch.no_grad():
                     padding_needed = 200 - len(obs_hist)
                     zero_obs = np.zeros_like(obs_hist[0])
-                    padded_obs_hist = np.array([[zero_obs]] * padding_needed)
+                    if len(zero_obs.shape) == 0:
+                        zero_obs = np.zeros((2,1))
+                    padded_obs_hist = np.array([zero_obs] * padding_needed)
                     obs_hist = np.concatenate([padded_obs_hist, obs_hist])
                     hl_obs_tensor = torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device)
                     hl_pred = loaded_models['hl_param_' + op.name](hl_obs_tensor)
