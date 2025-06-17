@@ -115,7 +115,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             past_task_param = np.array([0.0, 0.0])
             obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
 
-            for _ in range(op.active_timesteps[0], op.active_timesteps[1]):
+            hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(np.concatenate([obs, past_task_param, past_action])).unsqueeze(0).to(env.device))
+            predicted_pose = hl_init_pred.detach().cpu().numpy() + curr_state[:2]
+
+            for i in range(op.active_timesteps[0], op.active_timesteps[1]):
                 with torch.no_grad():
                     padding_needed = 200 - len(obs_hist)
                     zero_obs = np.zeros_like(obs_hist[0])
@@ -123,20 +126,25 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         zero_obs = np.zeros((2,))
                     padded_obs_hist = np.array([zero_obs] * padding_needed)
                     if padding_needed > 0:
-                        obs_hist = np.concatenate([padded_obs_hist, obs_hist])
-                    hl_obs_tensor = torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device)
-                    hl_pred = loaded_models['hl_param_' + op.name](hl_obs_tensor)
+                        obs_hist = np.concatenate([padded_obs_hist, obs_hist, past_action])
+                    hl_pred = predicted_pose - init_traj[-1][:2]
                     ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
                     act = loaded_models[op.name](ll_obs)
                     obs, _, _, _ = tmp_sim.step(act)
                     init_traj.append(tmp_sim.get_state())
+                    past_action = act
+                    past_task_param = hl_pred
                     obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    if np.linalg.norm(predicted_pose - init_traj[-1][:2]) < 0.3:
+                        for j in range(i+1, op.active_timesteps[1]):
+                            init_traj.append(init_traj[-1])
+                        break
 
             init_traj = np.array(init_traj)
 
             # selects nearest particle with sufficient density as ml-targ
             particles = env.belief_dict['rob']
-            robot_pos = init_traj[-1][:2]
+            robot_pos = predicted_pose
             
             # Find top 10 densest particles
             densities = []
@@ -166,10 +174,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
 
         if op.name == 'navigate_to_vantage_and_observe':
-            if a_num == 0:
-                plan.params['vantage'].value[:, 0] = plan.params['rob'].pose[:,0]
-            else:
-                plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
+            plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
 
 
         success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
@@ -207,7 +212,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
             new_obs, _, _, _, _ = sim_cls.step(act)
-            new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
+            new_obs_hist.append(np.concatenate([new_obs, past_task_param]))
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 

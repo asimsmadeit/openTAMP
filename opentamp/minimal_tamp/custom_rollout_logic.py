@@ -159,14 +159,14 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 100)
+                targ_beliefs = np.array([task_param_hist_arr[ts[0] + act_idx]] * 100)
         else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0]]] * 100)
+            targ_beliefs = np.array([task_param_hist_arr[ts[0] + act_idx]] * 100)
         
 
         # add high_level samples for each timestep at transition points
         for _ in range(5):
-            obs_subset = obs_hist_arr[:ts[0]+1]
+            obs_subset = obs_hist_arr[:ts[0]+act_idx+1]
             if len(obs_subset) > 200:
                 obs_subset = obs_subset[-200:]
             elif len(obs_subset) < 200:
@@ -177,13 +177,13 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
 
             full_hist_obs = np.array(obs_subset)
             if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
-                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+                sample_dict['hl'].append(full_hist_obs, act_lst_idx)
                 sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs - plan.params['rob'].pose[:, ts[0]]))
             else:
-                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+                sample_dict['hl'].append(full_hist_obs, act_lst_idx)
                 sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
 
-        for t in range(ts[0], ts[1]):
+        for t in range(ts[0]+act_idx+1, ts[1]+act_idx):
             # Get the last 10 observations with step size 10, padding with zeros if needed
             obs_subset = obs_hist_arr[:t+1]
             if len(obs_subset) > 200:
