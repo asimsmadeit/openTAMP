@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 from collections import OrderedDict
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
+from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 
 MAX_POLICY_HORIZON = 20
@@ -100,14 +101,14 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 if BACKWARD_SAMPLE:
                     stacked_states = np.vstack(init_states[:BUFFER_SIZE])
                 else:
-                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:] + [init_states[-1]])
+                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
                 padding_needed = 200 - len(stacked_states)
                 zero_obs = np.zeros_like(stacked_states[0])
                 if len(zero_obs.shape) == 0:
                     zero_obs = np.zeros((2,))
                 padded_states = np.array([zero_obs] * padding_needed)
-                if padding_needed > 0:
-                    stacked_states = np.concatenate([padded_states, stacked_states])
+                # if padding_needed > 0:
+                #     stacked_states = np.concatenate([padded_states, stacked_states])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
                 hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
@@ -414,34 +415,39 @@ class ThreadSafeDataset(Dataset):
             selected_actions = [self.actions[i] for i in indices]
             
             # If states are sequences, handle them appropriately
-            if self.is_sequence:
-                # Find max sequence length
-                max_seq_len = max(s.shape[0] if hasattr(s, 'shape') and len(s.shape) > 1 else 1 for s in selected_states)
+            if self.is_sequence:                
+                # Convert sequences to tensors and get lengths
+                sequence_tensors = []
+                sequence_lengths = []
                 
-                # Pad sequences
-                padded_states = []
                 for s in selected_states:
                     if hasattr(s, 'shape') and len(s.shape) > 1:
                         # Add noise to the non-padded part
-                        seq_len, feat_dim = s.shape
                         noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s # deactivate noise for now
-                        
-                        # Pad sequence to max_seq_len
-                        pad_size = max_seq_len - seq_len
-                        if pad_size > 0:
-                            padding = np.zeros((pad_size, feat_dim))
-                            padded_s = np.vstack([s_with_noise, padding])
-                        else:
-                            padded_s = s_with_noise
+                        s_with_noise = s  # deactivate noise for now
+                        tensor_s = torch.FloatTensor(s_with_noise)
+                        sequence_lengths.append(s.shape[0])
                     else:
                         # Convert single state to sequence of length 1 and add noise
                         noise = np.random.normal(0, 0.1, s.shape)
                         s_with_noise = s
-                        padded_s = np.vstack([s_with_noise.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
-                    padded_states.append(padded_s)
+                        tensor_s = torch.FloatTensor(s_with_noise.reshape(1, -1))
+                        sequence_lengths.append(1)
+                    
+                    sequence_tensors.append(tensor_s)
                 
-                return torch.FloatTensor(padded_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                # Pad sequences to same length
+                padded_sequences = pad_sequence(sequence_tensors, batch_first=True, padding_value=0.0)
+                
+                # Pack padded sequences
+                packed_sequences = pack_padded_sequence(
+                    padded_sequences, 
+                    sequence_lengths, 
+                    batch_first=True, 
+                    enforce_sorted=False
+                )
+                
+                return packed_sequences.to(self.device), torch.FloatTensor(selected_actions).to(self.device)
             else:
                 # Add noise to non-sequential states
                 noisy_states = [s + np.random.normal(0, 0.1, s.shape) for s in selected_states]

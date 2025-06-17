@@ -167,13 +167,13 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         # add high_level samples for each timestep at transition points
         for _ in range(5):
             obs_subset = obs_hist_arr[:ts[0]+act_idx+1]
-            if len(obs_subset) > 200:
-                obs_subset = obs_subset[-200:]
-            elif len(obs_subset) < 200:
-                # Pad with zeros to reach length 10
-                padding_needed = 200 - len(obs_subset)
-                zero_obs = np.zeros_like(obs_hist_arr[0])
-                obs_subset = [zero_obs] * padding_needed + obs_subset
+            # if len(obs_subset) > 200:
+            #     obs_subset = obs_subset[-200:]
+            # elif len(obs_subset) < 200:
+            #     # Pad with zeros to reach length 10
+            #     padding_needed = 200 - len(obs_subset)
+            #     zero_obs = np.zeros_like(obs_hist_arr[0])
+            #     obs_subset = [zero_obs] * padding_needed + obs_subset
 
             full_hist_obs = np.array(obs_subset)
             if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
@@ -186,13 +186,13 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         for t in range(ts[0]+act_idx+1, ts[1]+act_idx):
             # Get the last 10 observations with step size 10, padding with zeros if needed
             obs_subset = obs_hist_arr[:t+1]
-            if len(obs_subset) > 200:
-                obs_subset = obs_subset[-200:]
-            elif len(obs_subset) < 200:
-                # Pad with zeros to reach length 10
-                padding_needed = 200 - len(obs_subset)
-                zero_obs = np.zeros_like(obs_hist_arr[0])
-                obs_subset = [zero_obs] * padding_needed + obs_subset
+            # if len(obs_subset) > 200:
+            #     obs_subset = obs_subset[-200:]
+            # elif len(obs_subset) < 200:
+            #     # Pad with zeros to reach length 10
+            #     padding_needed = 200 - len(obs_subset)
+            #     zero_obs = np.zeros_like(obs_hist_arr[0])
+            #     obs_subset = [zero_obs] * padding_needed + obs_subset
             
             full_hist_obs = np.array(obs_subset)
             sample_dict['hl'].append((full_hist_obs, act_lst_idx))
@@ -209,14 +209,14 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         # append no-op samples at end of each action
         num_no_ops = 2
         # Get the last 10 observations with step size 10, padding with zeros if needed
-        obs_subset = obs_hist_arr
-        if len(obs_subset) > 200:
-            obs_subset = obs_subset[-200:]
-        elif len(obs_subset) < 200:
-            # Pad with zeros to reach length 10
-            padding_needed = 200 - len(obs_subset)
-            zero_obs = np.zeros_like(obs_hist_arr[0])
-            obs_subset = [zero_obs] * padding_needed + obs_subset
+        # obs_subset = obs_hist_arr
+        # if len(obs_subset) > 200:
+        #     obs_subset = obs_subset[-200:]
+        # elif len(obs_subset) < 200:
+        #     # Pad with zeros to reach length 10
+        #     padding_needed = 200 - len(obs_subset)
+        #     zero_obs = np.zeros_like(obs_hist_arr[0])
+        #     obs_subset = [zero_obs] * padding_needed + obs_subset
         full_hist_obs = np.array(obs_subset)
         sample_dict['hl'].extend([(full_hist_obs, act_lst_idx) for _ in range(num_no_ops)]) ## add a bunch of no-op samples for final action
         sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((100,2))) for _ in range(num_no_ops)])

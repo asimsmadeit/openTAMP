@@ -124,9 +124,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     zero_obs = np.zeros_like(obs_hist[0])
                     if len(zero_obs.shape) == 0:
                         zero_obs = np.zeros((2,))
-                    padded_obs_hist = np.array([zero_obs] * padding_needed)
-                    if padding_needed > 0:
-                        obs_hist = np.concatenate([padded_obs_hist, obs_hist, past_action])
+                    # padded_obs_hist = np.array([zero_obs] * padding_needed)
+                    # if padding_needed > 0:
+                    #     obs_hist = np.concatenate([padded_obs_hist, obs_hist, past_action])
                     hl_pred = predicted_pose - init_traj[-1][:2]
                     ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
                     act = loaded_models[op.name](ll_obs)
@@ -135,10 +135,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     past_action = act
                     past_task_param = hl_pred
                     obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
-                    if np.linalg.norm(predicted_pose - init_traj[-1][:2]) < 0.3:
-                        for j in range(i+1, op.active_timesteps[1]):
-                            init_traj.append(init_traj[-1])
-                        break
 
             init_traj = np.array(init_traj)
 

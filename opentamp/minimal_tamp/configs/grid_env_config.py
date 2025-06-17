@@ -86,6 +86,11 @@ class SimpleNetMSEMinLoss(nn.Module):
         else:
             target_tensor = target_list
         
+        # Handle case where target_tensor is 2D [batch_size, output_dim]
+        if len(target_tensor.shape) == 2:
+            # Convert to 3D by adding a dimension: [batch_size, 1, output_dim]
+            target_tensor = target_tensor.unsqueeze(1)
+        
         batch_size, num_targets, output_dim = target_tensor.shape
         
         # Expand predictions to match target dimensions
@@ -827,17 +832,17 @@ class CrossEntropyLSTMNet(nn.Module):
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
-        if len(x.shape) == 2 and not is_sequential:
-            batch_size, feat_dim = x.shape
-            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
-        elif len(x.shape) == 2:
-            x = x.unsqueeze(1)  # Add sequence dimension
+        # if len(x.shape) == 2 and not is_sequential:
+        #     batch_size, feat_dim = x.shape
+        #     x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
+        # elif len(x.shape) == 2:
+        #     x = x.unsqueeze(1)  # Add sequence dimension
             
         # Apply LSTM
-        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        packed_output, (h_n, c_n) = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
         
         # Take the last output
-        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        x = h_n[-1]  # [batch_size, hidden_dim]
         
         # Apply layer normalization
         x = self.output_norm(x)
@@ -982,17 +987,17 @@ class MSELSTMNetMinLoss(nn.Module):
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
-        if len(x.shape) == 2 and not is_sequential:
-            batch_size, feat_dim = x.shape
-            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
-        elif len(x.shape) == 2:
-            x = x.unsqueeze(1)  # Add sequence dimension
+        # if len(x.shape) == 2 and not is_sequential:
+        #     batch_size, feat_dim = x.shape
+        #     x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
+        # elif len(x.shape) == 2:
+    #     x = x.unsqueeze(1)  # Add sequence dimension
             
         # Apply LSTM
-        lstm_out, _ = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
+        packed_output, (h_n, c_n) = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
         
         # Take the last output
-        x = lstm_out[:, -1, :]  # [batch_size, hidden_dim]
+        x = h_n[-1]  # [batch_size, hidden_dim]
         
         # Apply layer normalization
         x = self.output_norm(x)
@@ -1023,7 +1028,7 @@ class MSELSTMNetMinLoss(nn.Module):
         
         Args:
             x: Input tensor
-            target_list: List of target tensors (continuous values)
+            target_list: List of target tensors (continuous values) or single tensor
             is_sequential: Whether input is sequential
             
         Returns:
@@ -1034,6 +1039,11 @@ class MSELSTMNetMinLoss(nn.Module):
             target_tensor = torch.stack(target_list)
         else:
             target_tensor = target_list
+        
+        # Handle case where target_tensor is 2D [batch_size, output_dim]
+        if len(target_tensor.shape) == 2:
+            # Convert to 3D by adding a dimension: [batch_size, 1, output_dim]
+            target_tensor = target_tensor.unsqueeze(1)
         
         batch_size, num_targets, output_dim = target_tensor.shape
         
@@ -1077,9 +1087,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 5 * 60,      # seconds
-    'time_before_rollout': 10 * 60,    # seconds
-    'total_run_time': 30 * 60,         # seconds
+    'time_before_train': 10 * 60,      # seconds
+    'time_before_rollout': 20 * 60,    # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
