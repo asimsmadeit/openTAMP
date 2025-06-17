@@ -115,7 +115,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             past_task_param = np.array([0.0, 0.0])
             obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
 
-            hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(np.concatenate([obs, past_task_param, past_action])).unsqueeze(0).to(env.device))
+            hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device))
             predicted_pose = hl_init_pred.detach().cpu().numpy() + curr_state[:2]
 
             for i in range(op.active_timesteps[0], op.active_timesteps[1]):
@@ -212,7 +212,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
             new_obs, _, _, _, _ = sim_cls.step(act)
-            new_obs_hist.append(np.concatenate([new_obs, past_task_param]))
+            new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
