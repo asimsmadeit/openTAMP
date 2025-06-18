@@ -148,11 +148,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 # Sort by density first, then by distance to robot position
                 sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
                 
-                # Take top 4500 densest points, then find 100 closest to robot position
-                top_4500_densest = sorted_densities[:4500] if len(sorted_densities) >= 4500 else sorted_densities
+                # Take top 1000 densest points, then find 100 closest to robot position
+                top_1000_densest = sorted_densities[:1000] if len(sorted_densities) >= 1000 else sorted_densities
                 
                 # Among the densest points, find the 100 closest to robot position
-                distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_4500_densest]
+                distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
                 closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
                 
                 sampled_high_density_points = [point for _, _, _, point in closest_100]

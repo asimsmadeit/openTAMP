@@ -154,14 +154,14 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 densities.append((nearby_count, i, particle))
             
             # Sort by density and take top 10
-            top_4500_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:4500]
+            top_1000_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:1000]
             
-            if top_4500_densest:
+            if top_1000_densest:
                 # Among top 10 densest particles, select the nearest to robot position
                 min_distance = float('inf')
                 closest_particle = None
                 
-                for density, idx, particle in top_4500_densest:
+                for density, idx, particle in top_1000_densest:
                     distance_to_robot = np.linalg.norm(particle - robot_pos)
                     if distance_to_robot < min_distance:
                         min_distance = distance_to_robot

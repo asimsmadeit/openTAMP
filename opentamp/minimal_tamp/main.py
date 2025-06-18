@@ -946,7 +946,7 @@ class TrainServer():
                             
                     #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
                     # else:
-                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=0.001)
+                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
                     
                     loss = self.model.loss_function(states, actions)
                     
