@@ -166,7 +166,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
 
         # add high_level samples for each timestep at transition points
         for _ in range(5):
-            obs_subset = obs_hist_arr[:ts[0]+3*act_idx+1]
+            obs_subset = obs_hist_arr[:ts[0]+2*act_idx+1]
             # if len(obs_subset) > 200:
             #     obs_subset = obs_subset[-200:]
             # elif len(obs_subset) < 200:
@@ -183,50 +183,25 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 sample_dict['hl'].append((full_hist_obs, act_lst_idx))
                 sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
 
-        for t in range(ts[0]+3*act_idx+1, ts[1]+3*act_idx):
+        for t in range(ts[0]+2*act_idx, ts[1]+2*act_idx+2):
             # Get the last 10 observations with step size 10, padding with zeros if needed
             obs_subset = obs_hist_arr[:t+1]
-            # if len(obs_subset) > 200:
-            #     obs_subset = obs_subset[-200:]
-            # elif len(obs_subset) < 200:
-            #     # Pad with zeros to reach length 10
-            #     padding_needed = 200 - len(obs_subset)
-            #     zero_obs = np.zeros_like(obs_hist_arr[0])
-            #     obs_subset = [zero_obs] * padding_needed + obs_subset
             
             full_hist_obs = np.array(obs_subset)
-            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t+1]] * 100)))
+
+            # populate hl info after transition points, done in separate loop otherwise
+            if t > ts[0]+2*act_idx:
+                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
-                obs_hist_arr[t], 
-                task_param_hist_arr[t+1], 
+                obs_hist_arr[t],
+                task_param_hist_arr[t], 
                 acts[act_lst_idx]
             )
             sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
 
-        # append no-op samples at end of each action
-        num_no_ops = 2
-        # Get the last 10 observations with step size 10, padding with zeros if needed
-        # obs_subset = obs_hist_arr
-        # if len(obs_subset) > 200:
-        #     obs_subset = obs_subset[-200:]
-        # elif len(obs_subset) < 200:
-        #     # Pad with zeros to reach length 10
-        #     padding_needed = 200 - len(obs_subset)
-        #     zero_obs = np.zeros_like(obs_hist_arr[0])
-        #     obs_subset = [zero_obs] * padding_needed + obs_subset
-        for i in range(num_no_ops):
-            full_hist_obs = np.array(obs_hist_arr[:-num_no_ops+i])
-            sample_dict['hl'].extend([(full_hist_obs, act_lst_idx)]) ## add a bunch of no-op samples for final action
-            sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((100,2)))])
-            processed_obs = self.postproc_obs(
-                obs_hist_arr[-num_no_ops+i], 
-                np.zeros(2,), 
-                acts[act_lst_idx]
-            )
-            sample_dict[acts[act_lst_idx]].extend([(processed_obs, np.zeros(2,))])
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):

@@ -30,20 +30,20 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     ts = plan.actions[act_idx].active_timesteps
     observation = init_observation
     frames = [env.render()]
-    task_params = [np.array([0.0, 0.0])]
-    actions = [np.array([0.0, 0.0])]
+    task_params = []
+    actions = []
     past_task_param = np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
-    observations = [np.concatenate([init_observation, past_task_param, past_action])]
+    observations = []
     for t in range(ts[0], ts[1]):
         task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, t)
         task_params.append(task_param)
         action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t)
         actions.append(action)
         new_observation, reward, done, truncated, info = env.step(action)
-        past_task_param = task_param
+        observations.append(np.concatenate([observation, past_task_param, past_action]))
         past_action = action
-        observations.append(np.concatenate([new_observation, past_task_param, past_action]))
+        past_task_param = task_param
         frame = env.render()
         frames.append(frame)
         observation = new_observation
@@ -51,13 +51,13 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     # add in no-ops
     num_no_ops = 2
     for _ in range(num_no_ops):
-        observations.append(np.concatenate([new_observation, past_task_param, past_action]))
+        observations.append(np.concatenate([observation, past_task_param, past_action]))
         actions.append(np.array([0.0, 0.0]))
         task_params.append(np.array([0.0, 0.0]))
         frames.append(env.render())
         past_task_param = np.array([0.0, 0.0])
         past_action = np.array([0.0, 0.0])
-    
+
     return observation, observations, task_params, actions, frames
 
 def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
