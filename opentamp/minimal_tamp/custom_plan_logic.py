@@ -74,14 +74,14 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             
             # Sort by density (descending) and take top 10
             particle_densities.sort(key=lambda x: x[0], reverse=True)
-            top_100_densest = particle_densities[:100]
+            top_10_densest = particle_densities[:10]
             
             # Set ml_targ to closest among top 100 densest particles to current robot pose
-            if len(top_100_densest) > 0:
+            if len(top_10_densest) > 0:
                 closest_particle = None
                 min_distance = float('inf')
                 
-                for density, idx, particle in top_100_densest:
+                for density, idx, particle in top_10_densest:
                     distance_to_robot = np.linalg.norm(particle - robot_pos)
                     if distance_to_robot < min_distance:
                         min_distance = distance_to_robot
@@ -136,6 +136,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     past_task_param = hl_pred
                     obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
                     if np.linalg.norm(hl_pred) < 0.3:
+                        # task concluded
                         for j in range(i + 1, op.active_timesteps[1]):
                             init_traj.append(init_traj[-1].copy())
                         break

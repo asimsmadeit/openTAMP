@@ -47,6 +47,14 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
         frame = env.render()
         frames.append(frame)
         observation = new_observation
+    
+    num_no_ops = 2
+    for _ in range(num_no_ops):
+        observations.append(np.concatenate([new_observation, past_task_param, past_action]))
+        actions.append(np.array([0.0, 0.0]))
+        task_params.append(np.array([0.0, 0.0]))
+        frames.append(env.render())
+    
     return observation, observations, task_params, actions, frames
 
 def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
