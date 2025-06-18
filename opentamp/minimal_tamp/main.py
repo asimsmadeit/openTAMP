@@ -15,6 +15,7 @@ from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 
+
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 200
 
@@ -313,7 +314,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000, device=None, batch_size=64):
+    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
@@ -321,6 +322,9 @@ class ThreadSafeDataset(Dataset):
         self.is_sequence = False
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
+        self.validation_split = validation_split
+        self.validation_states = []
+        self.validation_actions = []
 
     def __len__(self):
         with self.data_lock:
@@ -339,18 +343,76 @@ class ThreadSafeDataset(Dataset):
                 if isinstance(state, np.ndarray) and len(state.shape) > 1 and state.shape[0] > 1:
                     self.is_sequence = True
                 
-                self.states.append(state)
-                self.actions.append(action)
+                # Randomly assign to training or validation set
+                if random.random() < self.validation_split:
+                    self.validation_states.append(state)
+                    self.validation_actions.append(action)
+                else:
+                    self.states.append(state)
+                    self.actions.append(action)
                 
-                # If we exceed the maximum size, remove the oldest samples
+                # If we exceed the maximum size, remove the oldest samples from training set
                 if len(self.states) > self.max_size:
                     self.states.pop(0)
                     self.actions.pop(0)
+                
+                # Also limit validation set size
+                if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
+                    self.validation_states.pop(0)
+                    self.validation_actions.pop(0)
     
     def get_all_data(self):
         with self.data_lock:
             # Return as-is without converting to numpy array to preserve sequence dimensions
             return self.states, self.actions
+    
+    def get_validation_data(self):
+        with self.data_lock:
+            return self.validation_states, self.validation_actions
+    
+    def get_validation_subset(self):
+        with self.data_lock:
+            if not self.validation_states:
+                return None, None
+                
+            if len(self.validation_states) <= self.batch_size:
+                indices = range(len(self.validation_states))
+            else:
+                indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
+            
+            selected_states = [self.validation_states[i] for i in indices]
+            selected_actions = [self.validation_actions[i] for i in indices]
+            
+            # If states are sequences, handle them appropriately
+            if self.is_sequence:                
+                # Convert sequences to tensors and get lengths
+                sequence_tensors = []
+                sequence_lengths = []
+                
+                for s in selected_states:
+                    if hasattr(s, 'shape') and len(s.shape) > 1:
+                        tensor_s = torch.FloatTensor(s)
+                        sequence_lengths.append(s.shape[0])
+                    else:
+                        tensor_s = torch.FloatTensor(s.reshape(1, -1))
+                        sequence_lengths.append(1)
+                    
+                    sequence_tensors.append(tensor_s)
+                
+                # Pad sequences to same length
+                padded_sequences = pad_sequence(sequence_tensors, batch_first=True, padding_value=0.0)
+                
+                # Pack padded sequences
+                packed_sequences = pack_padded_sequence(
+                    padded_sequences, 
+                    sequence_lengths, 
+                    batch_first=True, 
+                    enforce_sorted=False
+                )
+                
+                return packed_sequences.to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+            else:
+                return torch.FloatTensor(selected_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
     
     def get_dataloader(self, shuffle=True):
         with self.data_lock:
@@ -774,6 +836,7 @@ class TrainServer():
     2. Periodically saves model weights
     3. Logs training metrics
     4. Saves sample datapoints for analysis
+    5. Tracks validation loss
     """
     
     def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None):
@@ -794,6 +857,7 @@ class TrainServer():
         self.policy_name = policy_name
         self.model_save_path = model_save_path
         self.losses = []
+        self.validation_losses = []
         self.running = True
         self.project_name = project_name
         self.use_wandb = False
@@ -812,6 +876,24 @@ class TrainServer():
 
         self.model_lock = model_lock
 
+    def compute_validation_loss(self):
+        """
+        Compute validation loss on a subset of validation data.
+        
+        Returns:
+            float: Average validation loss, or None if no validation data available
+        """
+        val_states, val_actions = self.shared_dataset.get_validation_subset()
+        if val_states is None or val_actions is None:
+            return None
+        
+        self.model.eval()  # Set to evaluation mode
+        with torch.no_grad():
+            val_loss = self.model.loss_function(val_states, val_actions)
+        self.model.train()  # Set back to training mode
+        
+        return val_loss.item()
+
     def run(self):
         """
         Runs the training loop.
@@ -820,6 +902,7 @@ class TrainServer():
         1. Continuously trains the model on new data
         2. Periodically saves model weights and losses
         3. Logs training metrics
+        4. Computes and tracks validation loss
         """
         # Initial training with existing data
         iter_num = 0
@@ -878,6 +961,12 @@ class TrainServer():
                     
                     self.losses.append(loss.item())
                     
+                    # Compute validation loss periodically (every 10 iterations)
+                    if iter_num % 10 == 0:
+                        val_loss = self.compute_validation_loss()
+                        if val_loss is not None:
+                            self.validation_losses.append(val_loss)
+                    
                     # Log metrics to wandb
                     if self.use_wandb:
                         try:
@@ -886,6 +975,9 @@ class TrainServer():
                                 "dataset_size": len(self.shared_dataset),
                                 "iteration": iter_num
                             }
+                            # Add validation loss if available
+                            if len(self.validation_losses) > 0:
+                                log_data["validation_loss"] = self.validation_losses[-1]
                             # Also log the learning rate if using cosine scheduling
                             if self.policy_name[:2] == 'hl':
                                 log_data["learning_rate"] = current_lr
@@ -896,7 +988,11 @@ class TrainServer():
                     # Save losses periodically (every 10 iterations)
                     if iter_num % 10 == 0:
                         try:
-                            # Save losses to file
+                            # Save training and validation losses to file
+                            losses_data = {
+                                'training_losses': self.losses,
+                                'validation_losses': self.validation_losses
+                            }
                             losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
                             
                             # Use a temporary file to avoid partial writes
@@ -904,13 +1000,14 @@ class TrainServer():
                             
                             import pickle
                             with open(temp_losses_path, 'wb') as f:
-                                pickle.dump(self.losses, f)
+                                pickle.dump(losses_data, f)
                             
                             # Then rename (atomic operation on most file systems)
                             os.replace(temp_losses_path, losses_path)
                             
                             if iter_num % 100 == 0:  # Print less frequently
-                                print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}")
+                                val_loss_str = f", val_loss: {self.validation_losses[-1]:.6f}" if len(self.validation_losses) > 0 else ""
+                                print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
                                 
                         except Exception as e:
                             print(f"Error saving training losses: {e}")
@@ -961,10 +1058,13 @@ class TrainServer():
                         try:
                             wandb.save(final_path)
                             if len(self.losses) > 0:
-                                wandb.log({
+                                log_data = {
                                     "avg_loss_last_100": sum(self.losses[-100:]) / min(100, len(self.losses)),
                                     "checkpoint": iter_num
-                                })
+                                }
+                                if len(self.validation_losses) > 0:
+                                    log_data["avg_val_loss_last_100"] = sum(self.validation_losses[-100:]) / min(100, len(self.validation_losses))
+                                wandb.log(log_data)
                         except Exception as e:
                             print(f"Error saving model to wandb: {e}")
 
@@ -1002,13 +1102,17 @@ class TrainServer():
         
         # Save training losses
         try:
+            losses_data = {
+                'training_losses': self.losses,
+                'validation_losses': self.validation_losses
+            }
             losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
             
             import pickle
             with open(losses_path, 'wb') as f:
-                pickle.dump(self.losses, f)
+                pickle.dump(losses_data, f)
             
-            print(f"Training losses saved successfully to {losses_path}")
+            print(f"Training and validation losses saved successfully to {losses_path}")
             
             # Save final sample datapoints
             if len(self.shared_dataset) > 0:
@@ -1034,10 +1138,13 @@ class TrainServer():
             # Final wandb logging
             if self.use_wandb:
                 try:
-                    wandb.log({
+                    log_data = {
                         "final_avg_loss": sum(self.losses[-100:]) / min(100, len(self.losses)),
                         "total_iterations": len(self.losses)
-                    })
+                    }
+                    if len(self.validation_losses) > 0:
+                        log_data["final_avg_val_loss"] = sum(self.validation_losses[-100:]) / min(100, len(self.validation_losses))
+                    wandb.log(log_data)
                     wandb.save(losses_path)
                     wandb.finish()
                 except Exception as e:
@@ -1045,6 +1152,60 @@ class TrainServer():
         
         except Exception as e:
             print(f"Error saving training losses or samples: {e}")
+
+def plot_training_curves(losses_path, save_path=None):
+    """
+    Plot training and validation loss curves from saved loss data.
+    
+    Args:
+        losses_path: Path to the pickle file containing loss data
+        save_path: Path to save the plot (optional)
+    """
+    try:
+        import pickle
+        import matplotlib.pyplot as plt
+        
+        with open(losses_path, 'rb') as f:
+            losses_data = pickle.load(f)
+        
+        training_losses = losses_data.get('training_losses', [])
+        validation_losses = losses_data.get('validation_losses', [])
+        
+        if not training_losses:
+            print("No training losses found in the file")
+            return
+        
+        plt.figure(figsize=(12, 6))
+        
+        # Plot training loss
+        plt.subplot(1, 2, 1)
+        plt.plot(training_losses, label='Training Loss', alpha=0.7)
+        plt.title('Training Loss Over Time')
+        plt.xlabel('Iteration')
+        plt.ylabel('Loss')
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        
+        # Plot validation loss if available
+        if validation_losses:
+            plt.subplot(1, 2, 2)
+            plt.plot(validation_losses, label='Validation Loss', color='orange', alpha=0.7)
+            plt.title('Validation Loss Over Time')
+            plt.xlabel('Validation Check')
+            plt.ylabel('Loss')
+            plt.legend()
+            plt.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+            print(f"Training curves saved to {save_path}")
+        else:
+            plt.show()
+            
+    except Exception as e:
+        print(f"Error plotting training curves: {e}")
 
 def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     """
@@ -1167,16 +1328,17 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         return 
 
     # Create thread-safe shared dataset and sample queue
+    validation_split = config.get('validation_split', 0.2)  # Default 20% for validation
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size)
+    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size)
+        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
     
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size)
+        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
     
     # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
     trajectory_dataset = ThreadSafeTrajectoryDataset()
@@ -1340,6 +1502,77 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
 
     print('Wrote stats_dicts to ', os.path.join(trial_path, 'stats_dicts.json'))
 
+    # Create training analysis plots
+    print("Creating training analysis plots...")
+    weights_dir = os.path.join(trial_path, "weights")
+    plots_dir = os.path.join(trial_path, "plots")
+    os.makedirs(plots_dir, exist_ok=True)
+    
+    # Plot training curves for each policy
+    for policy_name in shared_datasets.keys():
+        losses_path = os.path.join(weights_dir, f"{policy_name}_training_losses.pkl")
+        if os.path.exists(losses_path):
+            plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
+            plot_training_curves(losses_path, plot_save_path)
+    
+    print("Training analysis complete.")
+
+def analyze_training_results(trial_path):
+    """
+    Analyze training results from a completed trial.
+    
+    Args:
+        trial_path: Path to the trial directory
+    """
+    weights_dir = os.path.join(trial_path, "weights")
+    plots_dir = os.path.join(trial_path, "plots")
+    os.makedirs(plots_dir, exist_ok=True)
+    
+    # Find all loss files
+    import glob
+    loss_files = glob.glob(os.path.join(weights_dir, "*_training_losses.pkl"))
+    
+    if not loss_files:
+        print("No training loss files found")
+        return
+    
+    print(f"Found {len(loss_files)} training loss files")
+    
+    # Create plots for each policy
+    for loss_file in loss_files:
+        policy_name = os.path.basename(loss_file).replace("_training_losses.pkl", "")
+        plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
+        plot_training_curves(loss_file, plot_save_path)
+    
+    # Create summary statistics
+    print("\nTraining Summary:")
+    for loss_file in loss_files:
+        policy_name = os.path.basename(loss_file).replace("_training_losses.pkl", "")
+        try:
+            import pickle
+            with open(loss_file, 'rb') as f:
+                losses_data = pickle.load(f)
+            
+            training_losses = losses_data.get('training_losses', [])
+            validation_losses = losses_data.get('validation_losses', [])
+            
+            if training_losses:
+                final_train_loss = training_losses[-1] if training_losses else "N/A"
+                avg_train_loss = sum(training_losses[-100:]) / min(100, len(training_losses)) if training_losses else "N/A"
+                final_val_loss = validation_losses[-1] if validation_losses else "N/A"
+                avg_val_loss = sum(validation_losses[-100:]) / min(100, len(validation_losses)) if validation_losses else "N/A"
+                
+                print(f"{policy_name}:")
+                print(f"  Final training loss: {final_train_loss:.6f}")
+                print(f"  Avg training loss (last 100): {avg_train_loss:.6f}")
+                if validation_losses:
+                    print(f"  Final validation loss: {final_val_loss:.6f}")
+                    print(f"  Avg validation loss (last 100): {avg_val_loss:.6f}")
+                print(f"  Total iterations: {len(training_losses)}")
+                print()
+        except Exception as e:
+            print(f"Error analyzing {policy_name}: {e}")
+
 if __name__ == "__main__":
     import argparse
     
@@ -1347,5 +1580,10 @@ if __name__ == "__main__":
     parser.add_argument('--config', type=str, help='Path to configuration file', default='opentamp.minimal_tamp.configs.grid_env_config')
     parser.add_argument('--plan_only', action='store_true', help='Only plan, no rollouts')
     parser.add_argument('--load_checkpoint', type=str, help='Path to a checkpoint directory to load policy from', default=None)
+    parser.add_argument('--analyze', type=str, help='Analyze training results from a trial directory', default=None)
     args = parser.parse_args()
-    run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint)
+    
+    if args.analyze:
+        analyze_training_results(args.analyze)
+    else:
+        run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint)
