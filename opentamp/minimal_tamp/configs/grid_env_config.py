@@ -810,9 +810,6 @@ class CrossEntropyLSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
         super(CrossEntropyLSTMNet, self).__init__()
         
-        # Input dropout
-        self.input_dropout = nn.Dropout(0.2)
-        
         # LSTM for sequence processing
         self.lstm = nn.LSTM(
             input_size=input_dim,
@@ -837,9 +834,6 @@ class CrossEntropyLSTMNet(nn.Module):
         self.lr = 1e-5
         
     def forward(self, x, is_sequential=True):
-        # Apply input dropout
-        x = self.input_dropout(x)
-        
         # Handle input shape
         # if len(x.shape) == 2 and not is_sequential:
         #     batch_size, feat_dim = x.shape
@@ -976,9 +970,6 @@ class MSELSTMNetMinLoss(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
         super(MSELSTMNetMinLoss, self).__init__()
         
-        # Input dropout
-        self.input_dropout = nn.Dropout(0.2)
-        
         # LSTM for sequence processing
         self.lstm = nn.LSTM(
             input_size=input_dim,
@@ -1003,9 +994,6 @@ class MSELSTMNetMinLoss(nn.Module):
         self.lr = 1e-5
         
     def forward(self, x, is_sequential=True):
-        # Apply input dropout
-        x = self.input_dropout(x)
-        
         # Handle input shape
         # if len(x.shape) == 2 and not is_sequential:
         #     batch_size, feat_dim = x.shape
