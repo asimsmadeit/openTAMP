@@ -135,6 +135,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     past_action = act
                     past_task_param = hl_pred
                     obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    if np.linalg.norm(hl_pred) < 0.3:
+                        for j in range(i + 1, op.active_timesteps[1]):
+                            init_traj.append(init_traj[-1].copy())
+                        break
 
             init_traj = np.array(init_traj)
 
