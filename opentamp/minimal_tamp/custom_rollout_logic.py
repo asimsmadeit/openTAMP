@@ -196,12 +196,12 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             
             full_hist_obs = np.array(obs_subset)
             sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t+1]] * 100)))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
                 obs_hist_arr[t], 
-                task_param_hist_arr[t], 
+                task_param_hist_arr[t+1], 
                 acts[act_lst_idx]
             )
             sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
