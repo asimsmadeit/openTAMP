@@ -807,7 +807,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -821,6 +821,9 @@ class CrossEntropyLSTMNet(nn.Module):
         
         # Layer normalization
         self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # Dropout layer
+        self.dropout = nn.Dropout(0.3)
         
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
@@ -846,6 +849,9 @@ class CrossEntropyLSTMNet(nn.Module):
         
         # Apply layer normalization
         x = self.output_norm(x)
+        
+        # Apply dropout
+        x = self.dropout(x)
         
         # Project to output dimension
         x = self.output_projection(x)  # [batch_size, output_dim]
@@ -882,7 +888,6 @@ class CrossEntropyLSTMNet(nn.Module):
         logits = self.forward(x, is_sequential)
         target = target.long()
         return nn.functional.cross_entropy(logits, target)
-
 
 class MSELSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
@@ -962,7 +967,7 @@ class MSELSTMNet(nn.Module):
 
 
 class MSELSTMNetMinLoss(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
         super(MSELSTMNetMinLoss, self).__init__()
         
         # LSTM for sequence processing
@@ -976,6 +981,9 @@ class MSELSTMNetMinLoss(nn.Module):
         
         # Layer normalization
         self.output_norm = nn.LayerNorm(hidden_dim)
+        
+        # Dropout layer
+        self.dropout = nn.Dropout(0.3)
         
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
@@ -1001,6 +1009,9 @@ class MSELSTMNetMinLoss(nn.Module):
         
         # Apply layer normalization
         x = self.output_norm(x)
+        
+        # Apply dropout
+        x = self.dropout(x)
         
         # Project to output dimension
         x = self.output_projection(x)  # [batch_size, output_dim]
@@ -1087,9 +1098,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 10 * 60,      # seconds
-    'time_before_rollout': 20 * 60,    # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 2 * 60,      # seconds
+    'time_before_rollout': 5 * 60,    # seconds
+    'total_run_time': 10 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
