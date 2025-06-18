@@ -175,7 +175,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
 
         if op.name == 'navigate_to_vantage_and_observe':
-            plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
+            if a_num == 0:
+                plan.params['vantage'].value[:, 0] = plan.params['rob'].pose[:, 0]
+            else:
+                plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
 
 
         success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
