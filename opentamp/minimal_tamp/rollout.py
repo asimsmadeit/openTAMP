@@ -48,12 +48,15 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
         frames.append(frame)
         observation = new_observation
     
+    # add in no-ops
     num_no_ops = 2
     for _ in range(num_no_ops):
         observations.append(np.concatenate([new_observation, past_task_param, past_action]))
         actions.append(np.array([0.0, 0.0]))
         task_params.append(np.array([0.0, 0.0]))
         frames.append(env.render())
+        past_task_param = np.array([0.0, 0.0])
+        past_action = np.array([0.0, 0.0])
     
     return observation, observations, task_params, actions, frames
 

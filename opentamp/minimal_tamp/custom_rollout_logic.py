@@ -153,15 +153,15 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 
                 # Among the densest points, find the 100 closest to robot position
                 distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
-                closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:10]
+                closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
                 
                 sampled_high_density_points = [point for _, _, _, point in closest_100]
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx]] * 10)
+                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx]] * 100)
         else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx]] * 10)
+            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx]] * 100)
         
 
         # add high_level samples for each timestep at transition points
@@ -196,7 +196,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             
             full_hist_obs = np.array(obs_subset)
             sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 10)))
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
@@ -217,15 +217,16 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         #     padding_needed = 200 - len(obs_subset)
         #     zero_obs = np.zeros_like(obs_hist_arr[0])
         #     obs_subset = [zero_obs] * padding_needed + obs_subset
-        full_hist_obs = np.array(obs_subset)
-        sample_dict['hl'].extend([(full_hist_obs, act_lst_idx) for _ in range(num_no_ops)]) ## add a bunch of no-op samples for final action
-        sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((10,2))) for _ in range(num_no_ops)])
-        processed_obs = self.postproc_obs(
-            obs_hist_arr[-1], 
-            np.zeros(2,), 
-            acts[act_lst_idx]
-        )
-        sample_dict[acts[act_lst_idx]].extend([(processed_obs, np.zeros(2,)) for _ in range(num_no_ops)])
+        for i in range(num_no_ops):
+            full_hist_obs = np.array(obs_hist_arr[:-num_no_ops+i])
+            sample_dict['hl'].extend([(full_hist_obs, act_lst_idx)]) ## add a bunch of no-op samples for final action
+            sample_dict['hl_param_'+acts[act_lst_idx]].extend([(full_hist_obs, np.zeros((100,2)))])
+            processed_obs = self.postproc_obs(
+                obs_hist_arr[-num_no_ops+i], 
+                np.zeros(2,), 
+                acts[act_lst_idx]
+            )
+            sample_dict[acts[act_lst_idx]].extend([(processed_obs, np.zeros(2,))])
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
