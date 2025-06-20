@@ -218,7 +218,7 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
         sim_cls = env.config['sim_cls']()
         custom_rollout_logic = env.config['custom_rollout_logic_cls']()
         new_obs_hist = []
-        new_obs = sim_cls.reset_to_state(x0)
+        obs = sim_cls.reset_to_state(x0)
         past_task_param = np.array([0.0, 0.0])
         past_action = np.array([0.0, 0.0])
         
