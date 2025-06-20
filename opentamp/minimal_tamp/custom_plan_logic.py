@@ -116,7 +116,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
 
             hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device))
-            predicted_pose = hl_init_pred.detach().cpu().numpy() + curr_state[:2]
+            predicted_pose = hl_init_pred.detach().cpu().numpy()
 
             for i in range(op.active_timesteps[0], op.active_timesteps[1]):
                 with torch.no_grad():
@@ -224,7 +224,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             new_obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
             new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
             past_action = np.array([0.0, 0.0])
-            past_task_param = np.array([0.0, 0.0])
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 

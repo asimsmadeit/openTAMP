@@ -55,7 +55,6 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
         actions.append(np.array([0.0, 0.0]))
         task_params.append(np.array([0.0, 0.0]))
         frames.append(env.render())
-        past_task_param = np.array([0.0, 0.0])
         past_action = np.array([0.0, 0.0])
 
     return observation, observations, task_params, actions, frames

@@ -111,11 +111,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
         act_name = plan.actions[act_num].name
         if act_name == 'navigate_to_vantage_and_observe':
-            vantage_reldist = plan.params['rob'].pose[:, t] - plan.params['vantage'].value[:, 0]
-            return -vantage_reldist
+            vantage_reldist = plan.params['vantage'].value[:, 0]
+            return vantage_reldist
         elif act_name == 'navigate_to_target':
-            target_reldist = plan.params['rob'].pose[:, t] - plan.params['ml_targ'].value[:, 0]
-            return -target_reldist
+            target_reldist = plan.params['ml_targ'].value[:, 0]
+            return target_reldist
     
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
@@ -176,12 +176,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             #     obs_subset = [zero_obs] * padding_needed + obs_subset
 
             full_hist_obs = np.array(obs_subset)
-            if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
-                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs - plan.params['rob'].pose[:, ts[0]]))
-            else:
-                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
+            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
 
         for t in range(ts[0]+2*act_idx, ts[1]+2*act_idx+2):
             # Get the last 10 observations with step size 10, padding with zeros if needed
@@ -202,6 +198,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             )
             sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
 
+    def postproc_obs(self, obs, task_param, task_name):
+        return np.concatenate([obs, task_param - obs[:2]]) # here, convert to relative pose, for LL policy
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
@@ -233,7 +231,6 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
             new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
             obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
             past_action = np.array([0.0, 0.0])
-            past_task_param = np.array([0.0, 0.0])
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
