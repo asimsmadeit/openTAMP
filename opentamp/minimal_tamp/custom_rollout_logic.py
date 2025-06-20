@@ -229,6 +229,12 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
+        for _ in range(2):
+            new_obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
+            new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
+            past_action = np.array([0.0, 0.0])
+            past_task_param = np.array([0.0, 0.0])
+
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
         # update visitation grid
