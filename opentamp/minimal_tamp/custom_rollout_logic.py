@@ -225,13 +225,13 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
             new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
-            obs, _, _, _ = sim_cls.step(act)
+            obs, _, _, _, _ = sim_cls.step(act)
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
         for _ in range(2):
             new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
-            obs, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
+            obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
             past_action = np.array([0.0, 0.0])
             past_task_param = np.array([0.0, 0.0])
 

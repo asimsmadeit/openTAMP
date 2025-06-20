@@ -216,7 +216,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
             new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
-            obs, _, _, _ = sim_cls.step(act)
+            obs, _, _, _, _ = sim_cls.step(act)
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
