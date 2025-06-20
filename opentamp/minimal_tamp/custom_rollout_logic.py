@@ -159,9 +159,9 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx + 1]] * 100)
+                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
         else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 3*act_idx + 1]] * 100)
+            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
         
 
         # add high_level samples for each timestep at transition points
