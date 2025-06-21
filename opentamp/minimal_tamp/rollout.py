@@ -116,10 +116,6 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 break
 
             current_obs = rollout_action(plan, env, custom_rollout_logic, act_idx, current_obs, obs_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
-            obs_hist_arr.extend(act_observations)
-            task_param_hist_arr.extend(act_task_params)
-            actions_hist_arr.extend(act_actions)
-            frame_hist_arr.extend(act_frames)
             custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
             if act_idx == len(plan.actions) - 1:
