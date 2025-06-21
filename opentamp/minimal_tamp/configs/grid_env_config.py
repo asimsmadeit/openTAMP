@@ -807,7 +807,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -823,7 +823,7 @@ class CrossEntropyLSTMNet(nn.Module):
         self.output_norm = nn.LayerNorm(hidden_dim)
         
         # Dropout layer
-        self.dropout = nn.Dropout(0.2)
+        self.dropout = nn.Dropout(0.3)
         
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
@@ -967,7 +967,7 @@ class MSELSTMNet(nn.Module):
 
 
 class MSELSTMNetMinLoss(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
         super(MSELSTMNetMinLoss, self).__init__()
         
         # LSTM for sequence processing
@@ -983,7 +983,7 @@ class MSELSTMNetMinLoss(nn.Module):
         self.output_norm = nn.LayerNorm(hidden_dim)
         
         # Dropout layer
-        self.dropout = nn.Dropout(0.2)
+        self.dropout = nn.Dropout(0.3)
         
         # Output projection
         self.output_projection = nn.Linear(hidden_dim, output_dim)
