@@ -64,7 +64,9 @@ class FloorplanEnvOneroom(gym.Env):
         obs_arr = [self.position]
         if np.linalg.norm(self.position - self.target) < 2.0:
             obs_arr.append(self.target - self.position)
+            obs_arr.append(self.target)
         else:
+            obs_arr.append(np.array([-10., -10.]))
             obs_arr.append(np.array([-10., -10.]))
 
         # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))

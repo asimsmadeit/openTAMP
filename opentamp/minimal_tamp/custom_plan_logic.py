@@ -112,7 +112,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             init_traj.extend(env.trajectory[:ts[0]])
             init_traj.append(curr_state)
             past_action = np.array([0.0, 0.0])
-            past_task_param = np.array([0.0, 0.0])
+            past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
             obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
 
             hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device))
@@ -210,7 +210,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
 
-        past_task_param = np.array([0.0, 0.0])
+        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
         past_action = np.array([0.0, 0.0])
 
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):

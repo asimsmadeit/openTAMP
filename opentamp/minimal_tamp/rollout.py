@@ -5,7 +5,7 @@ import numpy as np
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 200 # full length of plan
 
-def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, separate_hl_param=False):
+def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, observations, task_params, actions, frames, separate_hl_param=False):
     """
     Executes a single action from the plan.
     
@@ -29,12 +29,9 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     """
     ts = plan.actions[act_idx].active_timesteps
     observation = init_observation
-    frames = [env.render()]
-    task_params = []
-    actions = []
-    past_task_param = np.array([0.0, 0.0])
+    past_task_param = task_params[-1] if len(task_params) > 0 else np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
-    observations = []
+
     for t in range(ts[0], ts[1]):
         task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, t)
         task_params.append(task_param)
@@ -53,11 +50,11 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, s
     for _ in range(num_no_ops):
         observations.append(np.concatenate([observation, past_task_param, past_action]))
         actions.append(np.array([0.0, 0.0]))
-        task_params.append(np.array([0.0, 0.0]))
+        task_params.append(task_params[-1])
         frames.append(env.render())
         past_action = np.array([0.0, 0.0])
 
-    return observation, observations, task_params, actions, frames
+    return observation
 
 def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
     """
@@ -118,7 +115,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs, act_observations, act_task_params, act_actions, act_frames = rollout_action(plan, env, custom_rollout_logic, act_idx, current_obs)
+            current_obs = rollout_action(plan, env, custom_rollout_logic, act_idx, current_obs, obs_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
             obs_hist_arr.extend(act_observations)
             task_param_hist_arr.extend(act_task_params)
             actions_hist_arr.extend(act_actions)
