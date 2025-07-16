@@ -807,7 +807,7 @@ class MultimodalGaussianLSTMNet(nn.Module):
 
 
 class CrossEntropyLSTMNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=4, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
         super(CrossEntropyLSTMNet, self).__init__()
         
         # LSTM for sequence processing
@@ -831,7 +831,7 @@ class CrossEntropyLSTMNet(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 1e-5
+        self.lr = 5e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape
@@ -967,7 +967,7 @@ class MSELSTMNet(nn.Module):
 
 
 class MSELSTMNetMinLoss(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=4, max_seq_len=20):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
         super(MSELSTMNetMinLoss, self).__init__()
         
         # LSTM for sequence processing
@@ -991,7 +991,7 @@ class MSELSTMNetMinLoss(nn.Module):
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
 
-        self.lr = 1e-5
+        self.lr = 5e-5
         
     def forward(self, x, is_sequential=True):
         # Handle input shape

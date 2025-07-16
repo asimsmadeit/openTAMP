@@ -111,10 +111,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
         act_name = plan.actions[act_num].name
         if act_name == 'navigate_to_vantage_and_observe':
-            vantage_reldist = plan.params['vantage'].value[:, 0]
+            vantage_reldist = plan.params['vantage'].value[:, 0] - plan.params['rob'].pose[:, t]
             return vantage_reldist
         elif act_name == 'navigate_to_target':
-            target_reldist = plan.params['ml_targ'].value[:, 0]
+            target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
             return target_reldist
     
     def env_step_rollout(self, env, plan, a_num):
@@ -155,7 +155,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
                 closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
                 
-                sampled_high_density_points = [point for _, _, _, point in closest_100]
+                sampled_high_density_points = [point - rob_pos for _, _, _, point in closest_100]
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
@@ -199,7 +199,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
 
     def postproc_obs(self, obs, task_param, task_name):
-        return np.concatenate([obs, task_param - obs[:2]]) # here, convert to relative pose, for LL policy
+        return np.concatenate([obs, task_param]) # here, convert to relative pose, for LL policy
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
