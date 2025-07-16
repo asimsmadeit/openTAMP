@@ -14,12 +14,25 @@ import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
+import glob
 
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 200
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
+
+def load_all_policy_normalizations(model_save_path):
+    norm_means = {}
+    norm_stds = {}
+    mean_files = glob.glob(os.path.join(model_save_path, 'state_mean_*.npy'))
+    for mean_file in mean_files:
+        policy_name = os.path.basename(mean_file)[len('state_mean_'):-4]
+        std_file = os.path.join(model_save_path, f'state_std_{policy_name}.npy')
+        if os.path.exists(std_file):
+            norm_means[policy_name] = np.load(mean_file)
+            norm_stds[policy_name] = np.load(std_file)
+    return norm_means, norm_stds
 
 def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
     """
@@ -69,6 +82,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     
+    # Load all normalization stats for all policies
+    norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
+
     # Load the trained model
 
     loaded_models = {}
@@ -88,12 +104,19 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     
     # Rollout using the learned model
     for t in range(MAX_POLICY_TIMESTEP):
-        # Convert observation to tensor for model input
-        hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
-        if BACKWARD_SAMPLE:
-            init_states.insert(0, np.concatenate([observation.copy(), past_task_param, past_action]))
+        # HL normalization
+        hl_policy_name = 'hl'
+        concat_vec = np.concatenate([observation, past_task_param, past_action])
+        if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+            concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name] + 1e-8)
         else:
-            init_states.append(np.concatenate([observation.copy(), past_task_param, past_action]))
+            concat_vec_norm = concat_vec
+        hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
+        # For recurrent HL, store normalized concat_vec in init_states
+        if BACKWARD_SAMPLE:
+            init_states.insert(0, concat_vec_norm.copy())
+        else:
+            init_states.append(concat_vec_norm.copy())
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
@@ -112,21 +135,38 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 #     stacked_states = np.concatenate([padded_states, stacked_states])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
-                hl_obs_tensor = torch.FloatTensor(np.concatenate([observation, past_task_param, past_action])).unsqueeze(0).to(device)
+                hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
             if separate_hl_param:
+                hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
-                    hl_param = loaded_models['hl_param_' + acts[hl_action]](hl_obs_tensor).squeeze().cpu().numpy()
+                    if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                        hl_param_input = concat_vec
+                        hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                    else:
+                        hl_param_input = concat_vec
+                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
             else:
-                hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
+                hl_param_policy_name = 'hl_param'
+                if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                    hl_param_input = concat_vec
+                    hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                else:
+                    hl_param_input = concat_vec
+                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
             # break # NOTE: no longer breaking
 
+        ll_policy_name = acts[hl_action]
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param, past_action]), hl_param, acts[hl_action])
-        ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
+        if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+        else:
+            ll_obs_norm = ll_obs
+        ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
         with torch.no_grad():
             action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
@@ -209,6 +249,9 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     hl_param_per_ts = [np.array([0.0, 0.0])]
     act_per_ts = ["Initial State"]
     
+    # Load all normalization stats for all policies
+    norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
+
     # Load the trained model
     loaded_models = {}
     if separate_hl_param:
@@ -225,12 +268,18 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     
     # Rollout using the learned model
     for _ in range(MAX_POLICY_HORIZON):
-        # Convert observation to tensor for model input
-        hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
-        if BACKWARD_SAMPLE:
-            init_states.insert(0, observation.copy())
+        hl_policy_name = 'hl'
+        concat_vec = observation.copy()
+        if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+            concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name] + 1e-8)
         else:
-            init_states.append(observation.copy())
+            concat_vec_norm = concat_vec
+        hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
+        # For recurrent HL, store normalized concat_vec in init_states
+        if BACKWARD_SAMPLE:
+            init_states.insert(0, concat_vec_norm.copy())
+        else:
+            init_states.append(concat_vec_norm.copy())
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
@@ -242,22 +291,39 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                     stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
                 hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
             else:
-                hl_obs_tensor = torch.FloatTensor(observation).unsqueeze(0).to(device)
+                hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
             if separate_hl_param:
+                hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
-                    hl_param = loaded_models['hl_param_' + acts[hl_action]](hl_obs_tensor).squeeze().cpu().numpy()
+                    if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                        hl_param_input = concat_vec
+                        hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                    else:
+                        hl_param_input = concat_vec
+                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
             else:
-                hl_param = loaded_models['hl_param'](hl_obs_tensor).squeeze().cpu().numpy()
+                hl_param_policy_name = 'hl_param'
+                if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                    hl_param_input = concat_vec_norm
+                    hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                else:
+                    hl_param_input = concat_vec_norm
+                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
             break
 
         for _ in range(act_hor):
+            ll_policy_name = acts[hl_action]
             ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
-            ll_obs_tensor = torch.FloatTensor(ll_obs).unsqueeze(0).to(device)
+            if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+                ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+            else:
+                ll_obs_norm = ll_obs
+            ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
             
             with torch.no_grad():
                 action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
@@ -314,7 +380,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2):
+    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
@@ -325,6 +391,52 @@ class ThreadSafeDataset(Dataset):
         self.validation_split = validation_split
         self.validation_states = []
         self.validation_actions = []
+        # Feature normalization
+        self.feature_mean = None
+        self.feature_std = None
+        self.n_samples = 0
+        self.model_save_path = model_save_path  # Directory to save normalization stats
+        self.policy_name = policy_name  # Unique name for this dataset
+
+    def update_normalization(self):
+        # Compute mean and std over all states, supporting variable-length sequences
+        if len(self.states) > 0:
+            # Check if states are sequences (list of arrays with shape (seq_len, feat_dim))
+            if self.is_sequence or (isinstance(self.states[0], np.ndarray) and len(self.states[0].shape) > 1):
+                # Flatten all sequences along the sequence dimension
+                all_timesteps = np.concatenate(self.states, axis=0)  # shape: (total_timesteps, feat_dim)
+                self.feature_mean = np.mean(all_timesteps, axis=0)
+                self.feature_std = np.std(all_timesteps, axis=0) + 1e-8
+                self.n_samples = all_timesteps.shape[0]
+            else:
+                states_np = np.stack(self.states)
+                self.feature_mean = np.mean(states_np, axis=0)
+                self.feature_std = np.std(states_np, axis=0) + 1e-8
+                self.n_samples = len(self.states)
+
+    def save_normalization(self, mean_path=None, std_path=None):
+        if self.feature_mean is not None and self.feature_std is not None:
+            if mean_path is None or std_path is None:
+                if self.model_save_path is not None and self.policy_name is not None:
+                    mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
+                    std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
+            if mean_path is not None and std_path is not None:
+                np.save(mean_path, self.feature_mean)
+                np.save(std_path, self.feature_std)
+
+    def load_normalization(self, mean_path=None, std_path=None):
+        if mean_path is None or std_path is None:
+            if self.model_save_path is not None and self.policy_name is not None:
+                mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
+                std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
+        if mean_path is not None and std_path is not None:
+            self.feature_mean = np.load(mean_path)
+            self.feature_std = np.load(std_path)
+
+    def normalize(self, state):
+        if self.feature_mean is not None and self.feature_std is not None:
+            return (state - self.feature_mean) / self.feature_std
+        return state
 
     def __len__(self):
         with self.data_lock:
@@ -334,17 +446,20 @@ class ThreadSafeDataset(Dataset):
         with self.data_lock:
             if idx >= len(self.states):
                 return None, None
-            return self.states[idx], self.actions[idx]
+            state, action = self.states[idx], self.actions[idx]
+            state = self.normalize(state)
+            return state, action
     
     def add_samples(self, samples):
         with self.data_lock:
+            is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
             for state, action in samples:
                 # Check if state is a sequence (has more than 1 dimension)
                 if isinstance(state, np.ndarray) and len(state.shape) > 1 and state.shape[0] > 1:
                     self.is_sequence = True
                 
                 # Randomly assign to training or validation set
-                if random.random() < self.validation_split:
+                if is_validation:
                     self.validation_states.append(state)
                     self.validation_actions.append(action)
                 else:
@@ -360,15 +475,21 @@ class ThreadSafeDataset(Dataset):
                 if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
                     self.validation_states.pop(0)
                     self.validation_actions.pop(0)
+            # Update normalization after adding samples
+            self.update_normalization()
+            # Save normalization stats every time the dataset is modified
+            self.save_normalization()
     
     def get_all_data(self):
         with self.data_lock:
             # Return as-is without converting to numpy array to preserve sequence dimensions
-            return self.states, self.actions
+            norm_states = [self.normalize(s) for s in self.states]
+            return norm_states, self.actions
     
     def get_validation_data(self):
         with self.data_lock:
-            return self.validation_states, self.validation_actions
+            norm_states = [self.normalize(s) for s in self.validation_states]
+            return norm_states, self.validation_actions
     
     def get_validation_subset(self):
         with self.data_lock:
@@ -380,7 +501,7 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
             
-            selected_states = [self.validation_states[i] for i in indices]
+            selected_states = [self.normalize(self.validation_states[i]) for i in indices]
             selected_actions = [self.validation_actions[i] for i in indices]
             
             # If states are sequences, handle them appropriately
@@ -473,7 +594,7 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.states), self.batch_size, replace=False)
             
-            selected_states = [self.states[i] for i in indices]
+            selected_states = [self.normalize(self.states[i]) for i in indices]
             selected_actions = [self.actions[i] for i in indices]
             
             # If states are sequences, handle them appropriately
@@ -626,6 +747,7 @@ class PlanServer():
                 separate_hl_param=self.separate_hl_param, 
                 plan_lock=self.plan_lock,
             )
+
             # populate each training job
             for pol_name, pol_samples in samples.items():
                 if pol_samples:
@@ -703,6 +825,9 @@ class RolloutServer():
                 save_gif = False
                 animate_path = self.gifs_dir if save_gif else None
                 
+                # Load normalization stats if available
+                norm_means, norm_stds = load_all_policy_normalizations(self.model_save_path)
+
                 # Run the rollout
                 observations, actions, states, is_success, stats_dict, frames = rollout_policy_hlrepredict(
                     self.config, 
@@ -1207,6 +1332,13 @@ def plot_training_curves(losses_path, save_path=None):
     except Exception as e:
         print(f"Error plotting training curves: {e}")
 
+def save_dataset_normalization(shared_datasets, model_save_path):
+    # Save normalization stats for the 'hl' dataset (or any main dataset)
+    if 'hl' in shared_datasets:
+        mean_path = os.path.join(model_save_path, 'state_mean.npy')
+        std_path = os.path.join(model_save_path, 'state_std.npy')
+        shared_datasets['hl'].save_normalization(mean_path, std_path)
+
 def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     """
     Main function to run the imitated TAMP system.
@@ -1330,15 +1462,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create thread-safe shared dataset and sample queue
     validation_split = config.get('validation_split', 0.2)  # Default 20% for validation
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
+    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl')
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
+        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param')
     
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split)
+        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act)
     
     # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
     trajectory_dataset = ThreadSafeTrajectoryDataset()
@@ -1437,6 +1569,11 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
                 print(f"Planning phase: {remaining/60:.1f} minutes remaining before training starts")
                 time.sleep(min(60, remaining))  # Update every minute or at the end
         
+        # After collecting initial data, save normalization stats before training
+        # (e.g., after planning phase, before training phase)
+        print("Saving normalization stats before training...")
+        save_dataset_normalization(shared_datasets, trial_path + '/weights')
+
         # Second phase: Start training if we haven't exceeded total run time
         if time.time() - start_time < total_run_time:
             print("Starting training phase...")
@@ -1489,6 +1626,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     for rollout_thread in rollout_threads:
         if rollout_thread.is_alive():
             rollout_thread.join()
+
+    # After training and before final rollouts, save normalization again
+    print("Saving normalization stats before final rollouts...")
+    save_dataset_normalization(shared_datasets, trial_path + '/weights')
 
     # Run final rollouts with the trained model
     stats_dicts = []
