@@ -825,8 +825,16 @@ class CrossEntropyLSTMNet(nn.Module):
         # Dropout layer
         self.dropout = nn.Dropout(0.3)
         
-        # Output projection
-        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        # 4-layer output projection network
+        self.output_projection = nn.Sequential(
+            nn.Linear(hidden_dim + input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
         
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
@@ -834,13 +842,9 @@ class CrossEntropyLSTMNet(nn.Module):
         self.lr = 5e-5
         
     def forward(self, x, is_sequential=True):
-        # Handle input shape
-        # if len(x.shape) == 2 and not is_sequential:
-        #     batch_size, feat_dim = x.shape
-        #     x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
-        # elif len(x.shape) == 2:
-        #     x = x.unsqueeze(1)  # Add sequence dimension
-            
+        # Store original input for skip connection
+        original_input = x
+        
         # Apply LSTM
         packed_output, (h_n, c_n) = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
         
@@ -853,7 +857,25 @@ class CrossEntropyLSTMNet(nn.Module):
         # Apply dropout
         x = self.dropout(x)
         
-        # Project to output dimension
+        # Get the last input as skip connection
+        if hasattr(original_input, 'data') and hasattr(original_input, 'batch_sizes'):
+            # Handle packed sequence - unpack to get last timestep
+            from torch.nn.utils.rnn import pad_packed_sequence
+            unpacked_output, lengths = pad_packed_sequence(original_input, batch_first=True)
+            # Get last timestep for each sequence
+            batch_size = unpacked_output.shape[0]
+            last_inputs = unpacked_output[torch.arange(batch_size), lengths - 1]
+        else:
+            # Handle regular tensor - take last timestep
+            if len(original_input.shape) == 3:
+                last_inputs = original_input[:, -1, :]  # [batch_size, input_dim]
+            else:
+                last_inputs = original_input[-1, :]  # Single timestep, not batched
+        
+        # Concatenate LSTM output with last input (skip connection)
+        x = torch.cat([x, last_inputs], dim=-1)  # [batch_size, hidden_dim + input_dim]
+        
+        # Project to output dimension through 4-layer network
         x = self.output_projection(x)  # [batch_size, output_dim]
         
         return x
@@ -985,8 +1007,16 @@ class MSELSTMNetMinLoss(nn.Module):
         # Dropout layer
         self.dropout = nn.Dropout(0.3)
         
-        # Output projection
-        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        # 4-layer output projection network
+        self.output_projection = nn.Sequential(
+            nn.Linear(hidden_dim + input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
         
         # For handling non-sequential inputs
         self.max_seq_len = max_seq_len
@@ -994,13 +1024,9 @@ class MSELSTMNetMinLoss(nn.Module):
         self.lr = 5e-5
         
     def forward(self, x, is_sequential=True):
-        # Handle input shape
-        # if len(x.shape) == 2 and not is_sequential:
-        #     batch_size, feat_dim = x.shape
-        #     x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)  # Repeat the same input
-        # elif len(x.shape) == 2:
-    #     x = x.unsqueeze(1)  # Add sequence dimension
-            
+        # Store original input for skip connection
+        original_input = x
+        
         # Apply LSTM
         packed_output, (h_n, c_n) = self.lstm(x)  # [batch_size, seq_len, hidden_dim]
         
@@ -1013,7 +1039,25 @@ class MSELSTMNetMinLoss(nn.Module):
         # Apply dropout
         x = self.dropout(x)
         
-        # Project to output dimension
+        # Get the last input as skip connection
+        if hasattr(original_input, 'data') and hasattr(original_input, 'batch_sizes'):
+            # Handle packed sequence - unpack to get last timestep
+            from torch.nn.utils.rnn import pad_packed_sequence
+            unpacked_output, lengths = pad_packed_sequence(original_input, batch_first=True)
+            # Get last timestep for each sequence
+            batch_size = unpacked_output.shape[0]
+            last_inputs = unpacked_output[torch.arange(batch_size), lengths - 1]
+        else:
+            # Handle regular tensor - take last timestep
+            if len(original_input.shape) == 3:
+                last_inputs = original_input[:, -1, :]  # [batch_size, input_dim]
+            else:
+                last_inputs = original_input[-1, :]  # Single timestep, not batched
+        
+        # Concatenate LSTM output with last input (skip connection)
+        x = torch.cat([x, last_inputs], dim=-1)  # [batch_size, hidden_dim + input_dim]
+        
+        # Project to output dimension through 4-layer network
         x = self.output_projection(x)  # [batch_size, output_dim]
         
         return x
@@ -1098,9 +1142,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 20 * 60,      # seconds
-    'time_before_rollout': 40 * 60,    # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 2 * 60,      # seconds
+    'time_before_rollout': 4 * 60,    # seconds
+    'total_run_time': 6 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters

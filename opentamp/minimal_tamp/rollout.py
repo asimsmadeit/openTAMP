@@ -18,7 +18,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, o
         plan: The Plan object containing the action
         env: The simulation environment
         custom_rollout_logic: Domain-specific execution logic
-        act_idx: The index of the action in the pla@n
+        act_idx: The index of the action in the plan
         init_observation: Initial observation
         task_param: Task parameters for the action
         sample_arr: Array to store collected samples
@@ -50,9 +50,10 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, o
     for _ in range(num_no_ops):
         observations.append(np.concatenate([observation, past_task_param, past_action]))
         actions.append(np.array([0.0, 0.0]))
-        task_params.append(task_params[-1])
+        task_params.append(np.array([0.0, 0.0]))
         frames.append(env.render())
         past_action = np.array([0.0, 0.0])
+        past_task_param = np.array([0.0, 0.0])
 
     return observation
 
