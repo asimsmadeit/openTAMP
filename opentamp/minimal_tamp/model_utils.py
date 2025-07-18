@@ -1,0 +1,524 @@
+import torch
+import torch.nn as nn
+from torch.nn.utils.rnn import pad_packed_sequence, pack_padded_sequence
+import math
+import numpy as np
+
+class CrossEntropyLSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
+        super(CrossEntropyLSTMNet, self).__init__()
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.3 if num_layers > 1 else 0
+        )
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        self.dropout = nn.Dropout(0.3)
+        self.output_projection = nn.Sequential(
+            nn.Linear(hidden_dim + input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.max_seq_len = max_seq_len
+        self.lr = 5e-5
+    def forward(self, x, is_sequential=True):
+        original_input = x
+        packed_output, (h_n, c_n) = self.lstm(x)
+        x = h_n[-1]
+        x = self.output_norm(x)
+        x = self.dropout(x)
+        if hasattr(original_input, 'data') and hasattr(original_input, 'batch_sizes'):
+            unpacked_output, lengths = pad_packed_sequence(original_input, batch_first=True)
+            batch_size = unpacked_output.shape[0]
+            last_inputs = unpacked_output[torch.arange(batch_size), lengths - 1]
+        else:
+            if len(original_input.shape) == 3:
+                last_inputs = original_input[:, -1, :]
+            else:
+                last_inputs = original_input[-1, :]
+        x = torch.cat([x, last_inputs], dim=-1)
+        x = self.output_projection(x)
+        return x
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+
+class MSELSTMNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
+        super(MSELSTMNet, self).__init__()
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.2 if num_layers > 1 else 0
+        )
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+        self.max_seq_len = max_seq_len
+        self.lr = 1e-4
+    def forward(self, x, is_sequential=True):
+        if len(x.shape) == 2 and not is_sequential:
+            batch_size, feat_dim = x.shape
+            x = x.unsqueeze(1).repeat(1, self.max_seq_len, 1)
+        elif len(x.shape) == 2:
+            x = x.unsqueeze(1)
+        lstm_out, _ = self.lstm(x)
+        x = lstm_out[:, -1, :]
+        x = self.output_norm(x)
+        x = self.output_projection(x)
+        return x
+    def predict_as_discrete(self, x, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(outputs, dim=1)
+        return predicted_class
+    def loss_function(self, x, target, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(outputs, target)
+
+class MSELSTMNetMinLoss(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
+        super(MSELSTMNetMinLoss, self).__init__()
+        self.lstm = nn.LSTM(
+            input_size=input_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=0.3 if num_layers > 1 else 0
+        )
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        self.dropout = nn.Dropout(0.3)
+        self.output_projection = nn.Sequential(
+            nn.Linear(hidden_dim + input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.max_seq_len = max_seq_len
+        self.lr = 5e-5
+    def forward(self, x, is_sequential=True):
+        original_input = x
+        packed_output, (h_n, c_n) = self.lstm(x)
+        x = h_n[-1]
+        x = self.output_norm(x)
+        x = self.dropout(x)
+        if hasattr(original_input, 'data') and hasattr(original_input, 'batch_sizes'):
+            unpacked_output, lengths = pad_packed_sequence(original_input, batch_first=True)
+            batch_size = unpacked_output.shape[0]
+            last_inputs = unpacked_output[torch.arange(batch_size), lengths - 1]
+        else:
+            if len(original_input.shape) == 3:
+                last_inputs = original_input[:, -1, :]
+            else:
+                last_inputs = original_input[-1, :]
+        x = torch.cat([x, last_inputs], dim=-1)
+        x = self.output_projection(x)
+        return x
+    def predict_as_discrete(self, x, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(outputs, dim=1)
+        return predicted_class
+    def loss_function(self, x, target_list, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        if isinstance(target_list, list):
+            target_tensor = torch.stack(target_list)
+        else:
+            target_tensor = target_list
+        if len(target_tensor.shape) == 2:
+            target_tensor = target_tensor.unsqueeze(1)
+        batch_size, num_targets, output_dim = target_tensor.shape
+        predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
+        min_losses, _ = torch.min(losses, dim=1)
+        return torch.mean(min_losses)
+
+class SimpleNetMSE(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128):
+        super(SimpleNetMSE, self).__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.lr = 1e-4
+    def forward(self, x):
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        return self.fc4(x)
+    def predict_as_discrete(self, x):
+        logits = self.forward(x)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target):
+        return nn.functional.mse_loss(self.forward(x), target)
+
+class SimpleNetCrossEntropy(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128):
+        super(SimpleNetCrossEntropy, self).__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.lr = 1e-4
+    def forward(self, x):
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        return self.fc4(x)
+    def predict_as_discrete(self, x):
+        logits = self.forward(x)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target):
+        logits = self.forward(x)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+class SimpleNetMSEMinLoss(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128):
+        super(SimpleNetMSEMinLoss, self).__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc3 = nn.Linear(hidden_dim, hidden_dim)
+        self.fc4 = nn.Linear(hidden_dim, output_dim)
+        self.lr = 1e-4
+    def forward(self, x):
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = torch.relu(self.fc3(x))
+        return self.fc4(x)
+    def predict_as_discrete(self, x):
+        logits = self.forward(x)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target_list):
+        predictions = self.forward(x)
+        if isinstance(target_list, list):
+            target_tensor = torch.stack(target_list)
+        else:
+            target_tensor = target_list
+        if len(target_tensor.shape) == 2:
+            target_tensor = target_tensor.unsqueeze(1)
+        batch_size, num_targets, output_dim = target_tensor.shape
+        predictions_expanded = predictions.unsqueeze(1).expand(-1, num_targets, -1)
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
+        min_losses, _ = torch.min(losses, dim=1)
+        return torch.mean(min_losses) 
+
+class SimpleTransformerNetCrossEntropy(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+        super(SimpleTransformerNetCrossEntropy, self).__init__()
+        self.input_projection = nn.Linear(input_dim, hidden_dim)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=hidden_dim,
+            nhead=num_heads,
+            dim_feedforward=hidden_dim * 4,
+            dropout=0.1,
+            batch_first=True
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+    def forward(self, x, is_sequential=True):
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)
+        x = self.input_projection(x)
+        x = self.transformer_encoder(x)
+        x = x[:, -1, :]
+        x = self.output_projection(x)
+        return x
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+class SimpleTransformerNetMSE(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+        super(SimpleTransformerNetMSE, self).__init__()
+        self.input_projection = nn.Linear(input_dim, hidden_dim)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=hidden_dim,
+            nhead=num_heads,
+            dim_feedforward=hidden_dim * 4,
+            dropout=0.1,
+            batch_first=True
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.output_projection = nn.Linear(hidden_dim, output_dim)
+    def forward(self, x, is_sequential=True):
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)
+        x = self.input_projection(x)
+        x = self.transformer_encoder(x)
+        x = x[:, -1, :]
+        x = self.output_projection(x)
+        return x
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(logits, target)
+
+# Multimodal Gaussian Transformer Net
+class MultimodalGaussianTransformerNet(nn.Module):
+    def __init__(self, input_dim, output_dim, hidden_dim=128, num_heads=4, num_layers=4, num_modes=5, max_seq_len=100):
+        super(MultimodalGaussianTransformerNet, self).__init__()
+        self.input_projection = nn.Linear(input_dim, hidden_dim)
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, hidden_dim))
+        self.input_norm = nn.LayerNorm(hidden_dim)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=hidden_dim,
+            nhead=num_heads,
+            dim_feedforward=hidden_dim * 4,
+            dropout=0.2,
+            batch_first=True,
+            norm_first=True
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.register_buffer("causal_mask", self._create_causal_mask(max_seq_len))
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        self.num_modes = num_modes
+        self.output_dim = output_dim
+        self.mode_params = nn.Linear(hidden_dim, num_modes * (2 * output_dim + 1))
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)
+    def _create_causal_mask(self, max_seq_len):
+        mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
+        return mask
+    def forward(self, x, is_sequential=True, dict_output=False):
+        if len(x.shape) == 2:
+            x = x.unsqueeze(1)
+        batch_size, seq_len, _ = x.shape
+        x = self.input_projection(x)
+        x = x + self.positional_encoding[:, :seq_len, :]
+        x = self.input_norm(x)
+        mask = self.causal_mask[:seq_len, :seq_len]
+        x = self.transformer_encoder(x, mask=mask, is_causal=True)
+        x = x[:, -1, :]
+        x = self.output_norm(x)
+        mode_params = self.mode_params(x)
+        mode_params = mode_params.view(batch_size, self.num_modes, 2 * self.output_dim + 1)
+        means = mode_params[:, :, :self.output_dim]
+        log_vars = mode_params[:, :, self.output_dim:2*self.output_dim]
+        weights_logits = mode_params[:, :, -1]
+        weights = torch.softmax(weights_logits, dim=1)
+        if dict_output:
+            return {'means': means, 'log_vars': log_vars, 'weights': weights}
+        else:
+            mode_idx = torch.multinomial(weights, 1).squeeze(1)
+            batch_indices = torch.arange(batch_size, device=x.device)
+            selected_means = means[batch_indices, mode_idx]
+            selected_vars = torch.exp(log_vars[batch_indices, mode_idx])
+            epsilon = torch.randn_like(selected_means)
+            samples = selected_means + torch.sqrt(selected_vars) * epsilon
+            return samples
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential, dict_output=True)
+        best_mode_idx = torch.argmax(output['weights'], dim=1)
+        batch_indices = torch.arange(x.shape[0], device=x.device)
+        best_means = output['means'][batch_indices, best_mode_idx]
+        if best_means.shape[1] > 1:
+            _, predicted_class = torch.max(best_means, dim=1)
+            return predicted_class
+        else:
+            return best_means.squeeze(-1)
+    def loss_function(self, x, target, is_sequential=True):
+        output = self.forward(x, is_sequential, dict_output=True)
+        means = output['means']
+        log_vars = output['log_vars']
+        weights = output['weights']
+        batch_size = x.shape[0]
+        target = target.unsqueeze(1).expand(-1, self.num_modes, -1)
+        vars = torch.exp(log_vars)
+        exponent = -0.5 * torch.sum((target - means)**2 / vars, dim=2)
+        normalizer = -0.5 * torch.sum(log_vars, dim=2)
+        log_probs = exponent + normalizer - 0.5 * self.output_dim * torch.log(torch.tensor(2 * np.pi))
+        weighted_log_probs = torch.log(weights) + log_probs
+        max_log_probs = torch.max(weighted_log_probs, dim=1, keepdim=True)[0]
+        log_sum = max_log_probs + torch.log(torch.sum(
+            torch.exp(weighted_log_probs - max_log_probs), dim=1, keepdim=True))
+        nll = -torch.mean(log_sum)
+        return nll
+
+class ImageVecLSTMNetCrossEntropy(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+        super().__init__()
+        self.img_shape = img_shape  # (C, H, W)
+        self.vec_dim = vec_dim
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.ReLU()
+        )
+        self.lstm_input_dim = cnn_latent_dim + vec_dim
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim, output_dim)
+        self.lr = 1e-5
+
+    def forward(self, x, is_sequential=True):
+        # x: [batch, seq, img_dim + vec_dim] or packed
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = np.prod(self.img_shape)
+        img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
+        vec = x_unpacked[..., img_dim:]       # [batch, seq, vec_dim]
+        # CNN on images
+        imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
+        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
+        img_latents = img_latents.view(batch, seq, -1)
+        # Concat with vector features
+        lstm_input = torch.cat([img_latents, vec], dim=-1)  # [batch, seq, lstm_input_dim]
+        if packed:
+            # Repack
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            x_out = h_n[-1]
+        else:
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            x_out = h_n[-1]
+        x_out = self.output_norm(x_out)
+        logits = self.output_projection(x_out)
+        return logits
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=1)
+        return predicted_class
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
+class ImageVecLSTMNetMinLoss(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+        super().__init__()
+        self.img_shape = img_shape  # (C, H, W)
+        self.vec_dim = vec_dim
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.ReLU()
+        )
+        self.lstm_input_dim = cnn_latent_dim + vec_dim
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim, output_dim)
+        self.lr = 1e-5
+
+    def forward(self, x, is_sequential=True):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = np.prod(self.img_shape)
+        img_flat = x_unpacked[..., :img_dim]
+        vec = x_unpacked[..., img_dim:]
+        imgs = img_flat.reshape(-1, *self.img_shape)
+        img_latents = self.cnn(imgs)
+        img_latents = img_latents.view(batch, seq, -1)
+        lstm_input = torch.cat([img_latents, vec], dim=-1)
+        if packed:
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            x_out = h_n[-1]
+        else:
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            x_out = h_n[-1]
+        x_out = self.output_norm(x_out)
+        output = self.output_projection(x_out)
+        return output
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(output, dim=1)
+        return predicted_class
+    def loss_function(self, x, target_list, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        if isinstance(target_list, list):
+            target_tensor = torch.stack(target_list)
+        else:
+            target_tensor = target_list
+        if len(target_tensor.shape) == 2:
+            target_tensor = target_tensor.unsqueeze(1)
+        batch_size, num_targets, output_dim = target_tensor.shape
+        predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
+        min_losses, _ = torch.min(losses, dim=1)
+        return torch.mean(min_losses)
+
+class ImageVecMLPNetMSE(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128):
+        super().__init__()
+        self.img_shape = img_shape  # (C, H, W)
+        self.vec_dim = vec_dim
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.ReLU()
+        )
+        self.mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.lr = 1e-4
+    def forward(self, x):
+        # x: [batch, img_dim + vec_dim]
+        img_dim = np.prod(self.img_shape)
+        img_flat = x[..., :img_dim]  # [batch, img_dim]
+        vec = x[..., img_dim:]       # [batch, vec_dim]
+        imgs = img_flat.reshape(-1, *self.img_shape)  # [batch, C, H, W]
+        img_latents = self.cnn(imgs)  # [batch, cnn_latent_dim]
+        mlp_input = torch.cat([img_latents, vec], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
+        output = self.mlp(mlp_input)
+        return output
+    def predict_as_discrete(self, x):
+        output = self.forward(x)
+        _, predicted_class = torch.max(output, dim=1)
+        return predicted_class
+    def loss_function(self, x, target):
+        output = self.forward(x)
+        return nn.functional.mse_loss(output, target)

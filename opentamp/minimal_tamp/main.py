@@ -156,10 +156,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     hl_param_input = concat_vec
                 hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
         
-        if hl_action == len(acts):
-            print("Predicted Termination Action")
-            # break # NOTE: no longer breaking
-
         ll_policy_name = acts[hl_action]
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param, past_action]), hl_param, acts[hl_action])
         if ll_policy_name in norm_means and ll_policy_name in norm_stds:
