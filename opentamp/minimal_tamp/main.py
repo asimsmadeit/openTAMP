@@ -395,20 +395,21 @@ class ThreadSafeDataset(Dataset):
         self.policy_name = policy_name  # Unique name for this dataset
 
     def update_normalization(self):
-        # Compute mean and std over all states, supporting variable-length sequences
-        if len(self.states) > 0:
+        # Compute mean and std over all states (training + validation), supporting variable-length sequences
+        all_states = self.states + self.validation_states
+        if len(all_states) > 0:
             # Check if states are sequences (list of arrays with shape (seq_len, feat_dim))
-            if self.is_sequence or (isinstance(self.states[0], np.ndarray) and len(self.states[0].shape) > 1):
+            if self.is_sequence or (isinstance(all_states[0], np.ndarray) and len(all_states[0].shape) > 1):
                 # Flatten all sequences along the sequence dimension
-                all_timesteps = np.concatenate(self.states, axis=0)  # shape: (total_timesteps, feat_dim)
+                all_timesteps = np.concatenate(all_states, axis=0)  # shape: (total_timesteps, feat_dim)
                 self.feature_mean = np.mean(all_timesteps, axis=0)
                 self.feature_std = np.std(all_timesteps, axis=0) + 1e-8
                 self.n_samples = all_timesteps.shape[0]
             else:
-                states_np = np.stack(self.states)
+                states_np = np.stack(all_states)
                 self.feature_mean = np.mean(states_np, axis=0)
                 self.feature_std = np.std(states_np, axis=0) + 1e-8
-                self.n_samples = len(self.states)
+                self.n_samples = len(all_states)
 
     def save_normalization(self, mean_path=None, std_path=None):
         if self.feature_mean is not None and self.feature_std is not None:
