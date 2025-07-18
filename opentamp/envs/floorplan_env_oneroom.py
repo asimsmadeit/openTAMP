@@ -61,17 +61,21 @@ class FloorplanEnvOneroom(gym.Env):
         pygame.init()
 
     def compute_observation(self):
-        obs_arr = [self.position]
-        if np.linalg.norm(self.position - self.target) < 2.0:
-            obs_arr.append(self.target - self.position)
-            obs_arr.append(self.target)
-        else:
-            obs_arr.append(np.array([-10., -10.]))
-            obs_arr.append(np.array([-10., -10.]))
+        # obs_arr = [self.position]
+        # if np.linalg.norm(self.position - self.target) < 2.0:
+        #     obs_arr.append(self.target - self.position)
+        #     obs_arr.append(self.target)
+        # else:
+        #     obs_arr.append(np.array([-10., -10.]))
+        #     obs_arr.append(np.array([-10., -10.]))
 
-        # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
+        # # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
 
-        return np.concatenate(obs_arr)
+        render_output = self.render()
+        # Transpose from (H,W,C) to (C,H,W) and flatten
+        if len(render_output.shape) == 3:
+            render_output = render_output.transpose(2, 0, 1)
+        return render_output.flatten()
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
@@ -350,15 +354,16 @@ class FloorplanEnvOneroom(gym.Env):
     def reset(self, seed=None):
         self.t = 0
         ## reset position + target
-        # init_square = random.randrange(self.width * self.height)
+        # init_square = random.randrange(self.width * self.heighta
         # Initialize within the rectangle (0,0) and (8,8)
         rand1 = np.random.rand(2,) 
         rand1[0] = rand1[0] * 8.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
-        
-        rand2 = np.random.rand(2,)
-        rand2[0] = rand2[0] * 8.0  # x between 0 and 8
-        rand2[1] = rand2[1] * 8.0  # y between 0 and 8
+
+        means = np.array([4.0, 4.0])
+        samps = np.random.normal(means, 0.5, size=(5000, 2))
+
+        rand2 = samps[np.random.randint(0, 5000)]
 
         rand_mid = np.random.rand(2,)
         rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
@@ -405,17 +410,23 @@ class FloorplanEnvOneroom(gym.Env):
         self.closest_distance = np.linalg.norm(self.target - self.position)
         self.has_seen_midpoint = False
 
+        # Sample 5000 particles from the same distribution as rand2
+        self.particles = samps
+
         # self.compute_skolem_seq()
 
         return np.concatenate([self.compute_observation()]), {}
     
-    def get_pixel_position(self, pos):
-        return (int(pos[0] * (256.-24.)/8 + 12.), int(pos[1] * (256.-24.)/8 + 12.))
+    def get_pixel_position(self, pos, sq_height, edge_width):
+        return (int(pos[0] * (sq_height - 2 * edge_width)/8 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/8 + edge_width))
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        width, height = 256, 256
-        screen = pygame.Surface((256, 256))
+        sq_height = 64.
+        width, height = sq_height, sq_height
+        screen = pygame.Surface((sq_height, sq_height))
+
+        edge_width = 12.
 
         # Set up colors
         black = (0, 0, 0)
@@ -430,11 +441,11 @@ class FloorplanEnvOneroom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 5
-        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle))
-        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset))
-        pixel_position = tuple(self.get_pixel_position(self.position))
-        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint))
+        circle_radius = 2
+        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width))
+        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width))
+        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width))
+        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width))
         circle_positions = {
             "red": pixel_obstacle,
             "green": pixel_target,
@@ -443,12 +454,27 @@ class FloorplanEnvOneroom(gym.Env):
         }
 
         for wall in self.walls:
-            pygame.draw.line(screen, black, tuple(wall[0] * 232./8 + 12), tuple(wall[1] * 232./8 + 12), 2)
+            interior = sq_height - 2 * edge_width
+            pygame.draw.line(screen, black, tuple(wall[0] * interior/8 + edge_width), tuple(wall[1] * interior/8 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
-        pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
+        if np.linalg.norm(self.position - self.target) < 2.0:
+            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
+        # Draw the first 100 particles as very faint dots
+        particle_color = (128, 128, 128, 50)  # Gray with low alpha for faintness
+        particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
+
+        for i in range(min(1000, len(self.particles))):
+            particle_pos = self.particles[i]
+            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width))
+            # Draw small circles for particles with radius 2
+            pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
+        
+        # Blit the particle surface onto the main screen
+        screen.blit(particle_surface, (0, 0))
+
 
         # grip_endpoints = self.get_gripper_endpoints()
         # pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)
@@ -461,7 +487,7 @@ class FloorplanEnvOneroom(gym.Env):
 
         cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * (232/8)  # Radius of the arc for the cone effect
+        arc_radius = 2 * (interior/8)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -471,7 +497,7 @@ class FloorplanEnvOneroom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * (232/8)  # Radius of 2 in game units
+        circle_radius = 2 * (interior/8)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
@@ -544,13 +570,15 @@ class FloorplanEnvOneroom(gym.Env):
             for j in range(4):
                 self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
 
-        observation = self.compute_observation()
+        self.particles = state[-10000:].reshape(5000, 2)
+
+        observation = self.compute_observation()        
 
         return np.concatenate([observation])
     
     def get_state(self):
-        return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))])])
-
+        return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), self.particles.flatten()])
+    
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
 
