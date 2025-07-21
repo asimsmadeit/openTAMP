@@ -382,8 +382,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
-        original_shape = x.shape
-        
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
