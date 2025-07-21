@@ -360,8 +360,19 @@ class FloorplanEnvOneroom(gym.Env):
         rand1[0] = rand1[0] * 8.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
-        means = np.array([4.0, 4.0])
-        samps = np.random.normal(means, 0.5, size=(5000, 2))
+        means = np.random.uniform([1., 1.], [7., 7.], size=(2, 2))
+        print(means)
+        # Sample from mixture of Gaussians with 0.5 variance at each mean
+        num_samples = 5000
+        samps = []
+        
+        for _ in range(num_samples):
+            # Randomly choose which mode to sample from for each particle
+            mode_idx = np.random.randint(0, len(means))
+            sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+            samps.append(sample)
+        
+        samps = np.array(samps)
 
         rand2 = samps[np.random.randint(0, 5000)]
 
@@ -422,7 +433,7 @@ class FloorplanEnvOneroom(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 64.
+        sq_height = 128.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
