@@ -376,7 +376,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None):
+    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
@@ -387,6 +387,7 @@ class ThreadSafeDataset(Dataset):
         self.validation_split = validation_split
         self.validation_states = []
         self.validation_actions = []
+        self.img_prefix = img_prefix
         # Feature normalization
         self.feature_mean = None
         self.feature_std = None
@@ -402,15 +403,42 @@ class ThreadSafeDataset(Dataset):
             if self.is_sequence or (isinstance(all_states[0], np.ndarray) and len(all_states[0].shape) > 1):
                 # Flatten all sequences along the sequence dimension
                 all_timesteps = np.concatenate(all_states, axis=0)  # shape: (total_timesteps, feat_dim)
-                self.feature_mean = np.mean(all_timesteps, axis=0)
-                self.feature_std = np.std(all_timesteps, axis=0) + 1e-8
+                
+                if self.img_prefix is not None:
+                    # Exclude first img_prefix entries from normalization
+                    non_img_data = all_timesteps[:, self.img_prefix:]
+                    self.feature_mean = np.zeros(all_timesteps.shape[1])
+                    self.feature_std = np.ones(all_timesteps.shape[1])
+                    # Set image prefix to fixed values
+                    self.feature_mean[:self.img_prefix] = 128.0
+                    self.feature_std[:self.img_prefix] = 128.0
+                    # Compute normalization for non-image features
+                    self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
+                    self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
+                else:
+                    self.feature_mean = np.mean(all_timesteps, axis=0)
+                    self.feature_std = np.std(all_timesteps, axis=0) + 1e-8
+                    
                 self.n_samples = all_timesteps.shape[0]
             else:
                 states_np = np.stack(all_states)
-                self.feature_mean = np.mean(states_np, axis=0)
-                self.feature_std = np.std(states_np, axis=0) + 1e-8
+                
+                if self.img_prefix is not None:
+                    # Exclude first img_prefix entries from normalization
+                    non_img_data = states_np[:, self.img_prefix:]
+                    self.feature_mean = np.zeros(states_np.shape[1])
+                    self.feature_std = np.ones(states_np.shape[1])
+                    # Set image prefix to fixed values
+                    self.feature_mean[:self.img_prefix] = 128.0
+                    self.feature_std[:self.img_prefix] = 128.0
+                    # Compute normalization for non-image features
+                    self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
+                    self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
+                else:
+                    self.feature_mean = np.mean(states_np, axis=0)
+                    self.feature_std = np.std(states_np, axis=0) + 1e-8
+                    
                 self.n_samples = len(all_states)
-
     def save_normalization(self, mean_path=None, std_path=None):
         if self.feature_mean is not None and self.feature_std is not None:
             if mean_path is None or std_path is None:
@@ -1366,6 +1394,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     batch_size = config.get('batch_size', 64)
     learning_rate = config.get('learning_rate', 0.001)
     separate_hl_param = config.get('separate_hl_param', False)
+    img_prefix = config.get('img_prefix', None)
 
     # Read the domain file and extract action keys
     import json
@@ -1459,15 +1488,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create thread-safe shared dataset and sample queue
     validation_split = config.get('validation_split', 0.2)  # Default 20% for validation
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl')
+    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param')
+        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
     
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act)
+        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
     
     # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
     trajectory_dataset = ThreadSafeTrajectoryDataset()

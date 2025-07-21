@@ -46,7 +46,8 @@ config = {
     # Training parameters
     'batch_size': 32,                 # Batch size for training
     'learning_rate': 0.00001, 
-    'separate_hl_param': True
+    'separate_hl_param': True,
+    'img_prefix': 3 * 128 * 128
 }
 
 def get_config():

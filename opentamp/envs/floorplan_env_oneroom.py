@@ -360,7 +360,7 @@ class FloorplanEnvOneroom(gym.Env):
         rand1[0] = rand1[0] * 8.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
-        means = np.random.uniform([1., 1.], [7., 7.], size=(2, 2))
+        means = np.random.uniform([1., 1.], [7., 7.], size=(1, 2))
         print(means)
         # Sample from mixture of Gaussians with 0.5 variance at each mean
         num_samples = 5000
