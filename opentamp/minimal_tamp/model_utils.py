@@ -381,7 +381,9 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.lr = 1e-5
 
     def forward(self, x, is_sequential=True):
-        # x: [batch, seq, img_dim + vec_dim] or packed
+        # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
+        original_shape = x.shape
+        
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -389,6 +391,14 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         else:
             x_unpacked = x
             lengths = None
+        
+        # Handle non-batched input (add batch dimension)
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)  # [1, seq, img_dim + vec_dim]
+            added_batch_dim = True
+        else:
+            added_batch_dim = False
+            
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
@@ -409,10 +419,15 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             x_out = h_n[-1]
         x_out = self.output_norm(x_out)
         logits = self.output_projection(x_out)
+        
+        # Remove batch dimension if it was added
+        if added_batch_dim:
+            logits = logits.squeeze(0)
+            
         return logits
     def predict_as_discrete(self, x, is_sequential=True):
         logits = self.forward(x, is_sequential)
-        _, predicted_class = torch.max(logits, dim=1)
+        _, predicted_class = torch.max(logits, dim=-1)
         return predicted_class
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
@@ -440,6 +455,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         self.lr = 1e-5
 
     def forward(self, x, is_sequential=True):
+        # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -447,6 +463,14 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         else:
             x_unpacked = x
             lengths = None
+        
+        # Handle non-batched input (add batch dimension)
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)  # [1, seq, img_dim + vec_dim]
+            added_batch_dim = True
+        else:
+            added_batch_dim = False
+            
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]
@@ -464,10 +488,15 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             x_out = h_n[-1]
         x_out = self.output_norm(x_out)
         output = self.output_projection(x_out)
+        
+        # Remove batch dimension if it was added
+        if added_batch_dim:
+            output = output.squeeze(0)
+            
         return output
     def predict_as_discrete(self, x, is_sequential=True):
         output = self.forward(x, is_sequential)
-        _, predicted_class = torch.max(output, dim=1)
+        _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
     def loss_function(self, x, target_list, is_sequential=True):
         outputs = self.forward(x, is_sequential)
@@ -515,10 +544,12 @@ class ImageVecMLPNetMSE(nn.Module):
         mlp_input = torch.cat([img_latents, vec], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
         output = self.mlp(mlp_input)
         return output
+    
     def predict_as_discrete(self, x):
         output = self.forward(x)
         _, predicted_class = torch.max(output, dim=1)
         return predicted_class
+
     def loss_function(self, x, target):
         output = self.forward(x)
         return nn.functional.mse_loss(output, target)
