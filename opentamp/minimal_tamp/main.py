@@ -376,7 +376,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=10000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
+    def __init__(self, max_size=100000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
         self.data_lock = threading.Lock()
         self.states = []
         self.actions = []
@@ -1014,6 +1014,7 @@ class TrainServer():
         self.project_name = project_name
         self.use_wandb = False
         self.learning_rate = model.lr
+        self.max_num_iter = 20000
         
         # Move model to GPU if available
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1060,7 +1061,7 @@ class TrainServer():
         iter_num = 0
         iter_num_total = 0
         write_num = 0
-        while self.running:
+        while self.running and iter_num_total < self.max_num_iter:
             try:
                 # Get new samples with timeout to allow checking if we should stop
                 # Try to get new samples from queue first
@@ -1179,28 +1180,28 @@ class TrainServer():
                         os.replace(temp_path, final_path)
                         print(f"Model weights saved successfully to {final_path}")
                     
-                    # Save sample datapoints
-                    if len(self.shared_dataset) > 0:
-                        # Get 20 random samples from the dataset
-                        sample_states, sample_actions = self.shared_dataset.get_random_subset()
+                    # # Save sample datapoints
+                    # if len(self.shared_dataset) > 0:
+                    #     # Get 20 random samples from the dataset
+                    #     sample_states, sample_actions = self.shared_dataset.get_random_subset()
                         
-                        # Create a dictionary with the samples
-                        samples_data = {
-                            'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
-                            'actions': sample_actions.cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
-                            'timestamp': time.time(),
-                            'iteration': iter_num
-                        }
+                    #     # Create a dictionary with the samples
+                    #     samples_data = {
+                    #         'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
+                    #         'actions': sample_actions.cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
+                    #         'timestamp': time.time(),
+                    #         'iteration': iter_num
+                    #     }
                         
-                        # Save to a pickle file
-                        samples_path = os.path.join(self.samples_dir, f"{self.policy_name}_samples_{write_num}.pkl")
-                        write_num += 1
+                    #     # Save to a pickle file
+                    #     samples_path = os.path.join(self.samples_dir, f"{self.policy_name}_samples_{write_num}.pkl")
+                    #     write_num += 1
                         
-                        import pickle
-                        with open(samples_path, 'wb') as f:
-                            pickle.dump(samples_data, f)
+                    #     import pickle
+                    #     with open(samples_path, 'wb') as f:
+                    #         pickle.dump(samples_data, f)
                         
-                        print(f"Sample datapoints saved to {samples_path}")
+                    #     print(f"Sample datapoints saved to {samples_path}")
                     
                     # Log model to wandb
                     if self.use_wandb:

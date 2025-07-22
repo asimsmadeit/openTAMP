@@ -20,7 +20,7 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
 
 
 config = {
-    'trial_name': 'sample_grid_belief_lowlr_maxpool',
+    'trial_name': 'sample_grid_belief_maxpool_longrun',
     'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
@@ -38,9 +38,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 15 * 60,      # seconds
-    'time_before_rollout': 30 * 60,    # seconds
-    'total_run_time': 30 * 60,         # seconds
+    'time_before_train': 10 * 60,      # seconds
+    'time_before_rollout': 90 * 60,    # seconds
+    'total_run_time': 90 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
