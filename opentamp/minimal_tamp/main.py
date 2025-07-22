@@ -18,7 +18,7 @@ import glob
 
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 200
+MAX_POLICY_TIMESTEP = 60
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -410,8 +410,8 @@ class ThreadSafeDataset(Dataset):
                     self.feature_mean = np.zeros(all_timesteps.shape[1])
                     self.feature_std = np.ones(all_timesteps.shape[1])
                     # Set image prefix to fixed values
-                    self.feature_mean[:self.img_prefix] = 128.0
-                    self.feature_std[:self.img_prefix] = 128.0
+                    self.feature_mean[:self.img_prefix] = 0.
+                    self.feature_std[:self.img_prefix] = 1.
                     # Compute normalization for non-image features
                     self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
                     self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
@@ -429,8 +429,8 @@ class ThreadSafeDataset(Dataset):
                     self.feature_mean = np.zeros(states_np.shape[1])
                     self.feature_std = np.ones(states_np.shape[1])
                     # Set image prefix to fixed values
-                    self.feature_mean[:self.img_prefix] = 128.0
-                    self.feature_std[:self.img_prefix] = 128.0
+                    self.feature_mean[:self.img_prefix] = 0.
+                    self.feature_std[:self.img_prefix] = 1.
                     # Compute normalization for non-image features
                     self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
                     self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
@@ -608,7 +608,7 @@ class ThreadSafeDataset(Dataset):
                 batch_size=self.batch_size,
                 shuffle=shuffle,
                 collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch]),
-                num_workers=16
+                num_workers=32
             )
 
     def get_random_subset(self):
@@ -634,13 +634,13 @@ class ThreadSafeDataset(Dataset):
                     if hasattr(s, 'shape') and len(s.shape) > 1:
                         # Add noise to the non-padded part
                         noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s  # deactivate noise for now
+                        s_with_noise = s + noise
                         tensor_s = torch.FloatTensor(s_with_noise)
                         sequence_lengths.append(s.shape[0])
                     else:
                         # Convert single state to sequence of length 1 and add noise
                         noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s
+                        s_with_noise = s + noise
                         tensor_s = torch.FloatTensor(s_with_noise.reshape(1, -1))
                         sequence_lengths.append(1)
                     

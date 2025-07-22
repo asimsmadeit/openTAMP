@@ -76,7 +76,7 @@ class FloorplanEnvOneroom(gym.Env):
         # Transpose from (H,W,C) to (C,H,W) and flatten
         if len(render_output.shape) == 3:
             render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
-        return render_output.flatten()
+        return render_output.flatten() / 127.5 - 1.
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
