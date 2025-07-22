@@ -441,13 +441,16 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             logits = logits.squeeze(0)
             
         return logits
+
     def predict_as_discrete(self, x, is_sequential=True):
         logits = self.forward(x, is_sequential)
         _, predicted_class = torch.max(logits, dim=-1)
         return predicted_class
+    
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
         target = target.long()
+        target = target.reshape(-1)
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
@@ -549,7 +552,6 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
-        target = target.long()
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecLSTMNetMinLoss(nn.Module):

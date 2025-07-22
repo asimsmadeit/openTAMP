@@ -399,10 +399,18 @@ class ThreadSafeDataset(Dataset):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
         all_states = self.states + self.validation_states
         if len(all_states) > 0:
+            # Convert torch tensors back to numpy for normalization computation
+            all_states_np = []
+            for state in all_states:
+                if isinstance(state, torch.Tensor):
+                    all_states_np.append(state.cpu().numpy())
+                else:
+                    all_states_np.append(state)
+            
             # Check if states are sequences (list of arrays with shape (seq_len, feat_dim))
-            if self.is_sequence or (isinstance(all_states[0], np.ndarray) and len(all_states[0].shape) > 1):
+            if self.is_sequence or (len(all_states_np[0].shape) > 1):
                 # Flatten all sequences along the sequence dimension
-                all_timesteps = np.concatenate(all_states, axis=0)  # shape: (total_timesteps, feat_dim)
+                all_timesteps = np.concatenate(all_states_np, axis=0)  # shape: (total_timesteps, feat_dim)
                 
                 if self.img_prefix is not None:
                     # Exclude first img_prefix entries from normalization
@@ -421,7 +429,7 @@ class ThreadSafeDataset(Dataset):
                     
                 self.n_samples = all_timesteps.shape[0]
             else:
-                states_np = np.stack(all_states)
+                states_np = np.stack(all_states_np)
                 
                 if self.img_prefix is not None:
                     # Exclude first img_prefix entries from normalization
@@ -438,7 +446,8 @@ class ThreadSafeDataset(Dataset):
                     self.feature_mean = np.mean(states_np, axis=0)
                     self.feature_std = np.std(states_np, axis=0) + 1e-8
                     
-                self.n_samples = len(all_states)
+                self.n_samples = len(all_states_np)
+
     def save_normalization(self, mean_path=None, std_path=None):
         if self.feature_mean is not None and self.feature_std is not None:
             if mean_path is None or std_path is None:
@@ -458,10 +467,12 @@ class ThreadSafeDataset(Dataset):
             self.feature_mean = np.load(mean_path)
             self.feature_std = np.load(std_path)
 
-    def normalize(self, state):
+    def normalize(self, state_tensor):
         if self.feature_mean is not None and self.feature_std is not None:
-            return (state - self.feature_mean) / self.feature_std
-        return state
+            mean_tensor = torch.FloatTensor(self.feature_mean).to(self.device)
+            std_tensor = torch.FloatTensor(self.feature_std).to(self.device)
+            return (state_tensor - mean_tensor) / std_tensor
+        return state_tensor
 
     def __len__(self):
         with self.data_lock:
@@ -479,17 +490,34 @@ class ThreadSafeDataset(Dataset):
         with self.data_lock:
             is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
             for state, action in samples:
+                # Convert to torch tensors and move to device immediately
+                if isinstance(state, np.ndarray):
+                    state_tensor = torch.FloatTensor(state).to(self.device)
+                else:
+                    state_tensor = torch.FloatTensor(state).to(self.device)
+                
+                if isinstance(action, np.ndarray):
+                    if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
+                        action_tensor = torch.LongTensor(action).to(self.device)
+                    else:
+                        action_tensor = torch.FloatTensor(action).to(self.device)
+                else:
+                    if isinstance(action, int):
+                        action_tensor = torch.LongTensor([action]).to(self.device)
+                    else:
+                        action_tensor = torch.FloatTensor(action).to(self.device)
+
                 # Check if state is a sequence (has more than 1 dimension)
-                if isinstance(state, np.ndarray) and len(state.shape) > 1 and state.shape[0] > 1:
+                if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
                     self.is_sequence = True
                 
                 # Randomly assign to training or validation set
                 if is_validation:
-                    self.validation_states.append(state)
-                    self.validation_actions.append(action)
+                    self.validation_states.append(state_tensor)
+                    self.validation_actions.append(action_tensor)
                 else:
-                    self.states.append(state)
-                    self.actions.append(action)
+                    self.states.append(state_tensor)
+                    self.actions.append(action_tensor)
                 
                 # If we exceed the maximum size, remove the oldest samples from training set
                 if len(self.states) > self.max_size:
@@ -500,6 +528,7 @@ class ThreadSafeDataset(Dataset):
                 if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
                     self.validation_states.pop(0)
                     self.validation_actions.pop(0)
+
             # Update normalization after adding samples
             self.update_normalization()
             # Save normalization stats every time the dataset is modified
@@ -507,7 +536,7 @@ class ThreadSafeDataset(Dataset):
     
     def get_all_data(self):
         with self.data_lock:
-            # Return as-is without converting to numpy array to preserve sequence dimensions
+            # Normalize states and return
             norm_states = [self.normalize(s) for s in self.states]
             return norm_states, self.actions
     
@@ -531,22 +560,19 @@ class ThreadSafeDataset(Dataset):
             
             # If states are sequences, handle them appropriately
             if self.is_sequence:                
-                # Convert sequences to tensors and get lengths
-                sequence_tensors = []
+                # Get sequence lengths
                 sequence_lengths = []
                 
                 for s in selected_states:
-                    if hasattr(s, 'shape') and len(s.shape) > 1:
-                        tensor_s = torch.FloatTensor(s)
+                    if len(s.shape) > 1:
                         sequence_lengths.append(s.shape[0])
                     else:
-                        tensor_s = torch.FloatTensor(s.reshape(1, -1))
                         sequence_lengths.append(1)
-                    
-                    sequence_tensors.append(tensor_s)
+                        # Reshape to add sequence dimension
+                        s = s.unsqueeze(0)
                 
                 # Pad sequences to same length
-                padded_sequences = pad_sequence(sequence_tensors, batch_first=True, padding_value=0.0)
+                padded_sequences = pad_sequence(selected_states, batch_first=True, padding_value=0.0)
                 
                 # Pack padded sequences
                 packed_sequences = pack_padded_sequence(
@@ -556,9 +582,12 @@ class ThreadSafeDataset(Dataset):
                     enforce_sorted=False
                 )
                 
-                return packed_sequences.to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
+                    return packed_sequences, torch.stack(selected_actions)
+                else:
+                    return packed_sequences, torch.stack(selected_actions)
             else:
-                return torch.FloatTensor(selected_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                return torch.stack(selected_states), torch.stack(selected_actions)
     
     def get_dataloader(self, shuffle=True):
         with self.data_lock:
@@ -572,30 +601,29 @@ class ThreadSafeDataset(Dataset):
                 # If states are sequences, pad them to the same length
                 if self.is_sequence:
                     # Find max sequence length
-                    max_seq_len = max(s.shape[0] if hasattr(s, 'shape') and len(s.shape) > 1 else 1 for s in states)
-                    state_dim = states[0].shape[1] if hasattr(states[0], 'shape') and len(states[0].shape) > 1 else states[0].shape[0]
+                    max_seq_len = max(s.shape[0] if len(s.shape) > 1 else 1 for s in states)
                     
                     # Pad sequences
                     padded_states = []
                     for s in states:
-                        if hasattr(s, 'shape') and len(s.shape) > 1:
+                        if len(s.shape) > 1:
                             # Pad sequence to max_seq_len
                             pad_size = max_seq_len - s.shape[0]
                             if pad_size > 0:
-                                padding = np.zeros((pad_size, s.shape[1]))
-                                padded_s = np.vstack([s, padding])
+                                padding = torch.zeros((pad_size, s.shape[1]), device=self.device)
+                                padded_s = torch.cat([s, padding], dim=0)
                             else:
                                 padded_s = s
                         else:
                             # Convert single state to sequence of length 1
-                            padded_s = np.vstack([s.reshape(1, -1), np.zeros((max_seq_len-1, len(s)))])
+                            padded_s = torch.cat([s.unsqueeze(0), torch.zeros((max_seq_len-1, len(s)), device=self.device)], dim=0)
                         padded_states.append(padded_s)
                     
-                    states_tensor = torch.FloatTensor(padded_states).to(self.device)
+                    states_tensor = torch.stack(padded_states)
                 else:
-                    states_tensor = torch.FloatTensor(states).to(self.device)
+                    states_tensor = torch.stack(states)
                 
-                actions_tensor = torch.FloatTensor(actions).to(self.device)
+                actions_tensor = torch.stack(actions)
                 return states_tensor, actions_tensor
             
             dataset = torch.utils.data.TensorDataset(
@@ -626,28 +654,26 @@ class ThreadSafeDataset(Dataset):
             
             # If states are sequences, handle them appropriately
             if self.is_sequence:                
-                # Convert sequences to tensors and get lengths
-                sequence_tensors = []
+                # Get sequence lengths and add noise
                 sequence_lengths = []
+                noisy_states = []
                 
                 for s in selected_states:
-                    if hasattr(s, 'shape') and len(s.shape) > 1:
-                        # Add noise to the non-padded part
-                        noise = np.random.normal(0, 0.1, s.shape)
+                    if len(s.shape) > 1:
+                        # Add noise to the sequence
+                        noise = torch.normal(0, 0.1, s.shape, device=self.device)
                         s_with_noise = s + noise
-                        tensor_s = torch.FloatTensor(s_with_noise)
                         sequence_lengths.append(s.shape[0])
                     else:
                         # Convert single state to sequence of length 1 and add noise
-                        noise = np.random.normal(0, 0.1, s.shape)
-                        s_with_noise = s + noise
-                        tensor_s = torch.FloatTensor(s_with_noise.reshape(1, -1))
+                        noise = torch.normal(0, 0.1, s.shape, device=self.device)
+                        s_with_noise = (s + noise).unsqueeze(0)
                         sequence_lengths.append(1)
                     
-                    sequence_tensors.append(tensor_s)
+                    noisy_states.append(s_with_noise)
                 
                 # Pad sequences to same length
-                padded_sequences = pad_sequence(sequence_tensors, batch_first=True, padding_value=0.0)
+                padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
                 
                 # Pack padded sequences
                 packed_sequences = pack_padded_sequence(
@@ -657,11 +683,17 @@ class ThreadSafeDataset(Dataset):
                     enforce_sorted=False
                 )
                 
-                return packed_sequences.to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
+                    return packed_sequences, torch.cat(selected_actions)
+                else:
+                    return packed_sequences, torch.stack(selected_actions)
             else:
                 # Add noise to non-sequential states
-                noisy_states = [s + np.random.normal(0, 0.1, s.shape) for s in selected_states]
-                return torch.FloatTensor(noisy_states).to(self.device), torch.FloatTensor(selected_actions).to(self.device)
+                noisy_states = []
+                for s in selected_states:
+                    noise = torch.normal(0, 0.1, s.shape, device=self.device)
+                    noisy_states.append(s + noise)
+                return torch.stack(noisy_states), torch.stack(selected_actions)
 
 class ThreadSafeTrajectoryDataset:
     def __init__(self, max_trajectories=100):
@@ -1037,6 +1069,9 @@ class TrainServer():
             float: Average validation loss, or None if no validation data available
         """
         val_states, val_actions = self.shared_dataset.get_validation_subset()
+        if self.policy_name == 'hl':
+            val_actions = val_actions.long().squeeze()
+
         if val_states is None or val_actions is None:
             return None
         
@@ -1069,13 +1104,12 @@ class TrainServer():
                 states, actions = None, None
                 if len(self.shared_dataset) > 100:  # Only if we have enough samples
                     states, actions = self.shared_dataset.get_random_subset()
-            
+                    if self.policy_name == 'hl':
+                        actions = actions.long().squeeze()
+             
                 if states is not None and actions is not None:
                     # Train incrementally on new batch
                     # Train the model on this batch
-
-                    states = states.to(self.device)
-                    actions = actions.to(self.device)
 
                     # Use cosine scheduling for learning rate if policy name starts with 'hl'
                     # if self.policy_name[:2] == 'hl':
@@ -1100,7 +1134,7 @@ class TrainServer():
                     #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
                     # else:
                     optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
-                    
+
                     loss = self.model.loss_function(states, actions)
                     
                     # Backward pass and optimize
@@ -1168,6 +1202,7 @@ class TrainServer():
                 pass
             except Exception as e:
                 print(f"Error during training: {e}")
+                print(f'Error in model: {self.model}')
                 continue
             
             # Save model weights and sample datapoints periodically in a thread-safe way
@@ -1222,7 +1257,7 @@ class TrainServer():
                     print(f"Error saving model weights or samples: {e}")
                 
                 except queue.Empty:
-                    # No new samples, continue waiting
+                    # No new samplestacks, continue waiting
                     pass
 
                 time.sleep(1)
