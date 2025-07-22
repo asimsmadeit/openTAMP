@@ -44,7 +44,7 @@ config = {
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
-    'batch_size': 64,                 # Batch size for training
+    'batch_size': 16,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
     'img_prefix': 3 * 64 * 64
