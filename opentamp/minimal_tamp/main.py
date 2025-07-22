@@ -607,8 +607,10 @@ class ThreadSafeDataset(Dataset):
                 dataset,
                 batch_size=self.batch_size,
                 shuffle=shuffle,
-                collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch])
+                collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch]),
+                num_workers=16
             )
+
     def get_random_subset(self):
         with self.data_lock:
             if not self.states:
