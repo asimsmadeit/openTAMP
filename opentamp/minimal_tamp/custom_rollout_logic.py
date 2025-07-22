@@ -176,8 +176,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             #     obs_subset = [zero_obs] * padding_needed + obs_subset
 
             full_hist_obs = np.array(obs_subset)
-            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
+            # sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+            # sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
 
         for t in range(ts[0]+2*act_idx, ts[1]+2*act_idx+2):
             # Get the last 10 observations with step size 10, padding with zeros if needed
@@ -186,9 +186,9 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             full_hist_obs = np.array(obs_subset)
 
             # populate hl info after transition points, done in separate loop otherwise
-            if t > ts[0]+2*act_idx:
-                sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-                sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
+            # if t > ts[0]+2*act_idx:
+            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(

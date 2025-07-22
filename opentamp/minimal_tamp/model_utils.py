@@ -375,8 +375,9 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU()
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim, output_dim)
         self.lr = 1e-5
 
@@ -416,6 +417,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
         x_out = self.output_norm(x_out)
+        x_out = self.dropout(x_out)
         logits = self.output_projection(x_out)
         
         # Remove batch dimension if it was added
@@ -447,8 +449,9 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             nn.ReLU()
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim, output_dim)
         self.lr = 1e-5
 
@@ -485,6 +488,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
         x_out = self.output_norm(x_out)
+        x_out = self.dropout(x_out)
         output = self.output_projection(x_out)
         
         # Remove batch dimension if it was added
@@ -492,10 +496,12 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             output = output.squeeze(0)
             
         return output
+    
     def predict_as_discrete(self, x, is_sequential=True):
         output = self.forward(x, is_sequential)
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
+
     def loss_function(self, x, target_list, is_sequential=True):
         outputs = self.forward(x, is_sequential)
         if isinstance(target_list, list):
