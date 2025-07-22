@@ -450,6 +450,103 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         target = target.long()
         return nn.functional.cross_entropy(logits, target)
 
+class ImageVecMaxPoolNetCrossEntropy(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128, num_layers=1, max_seq_len=20):
+        super().__init__()
+        self.img_shape = img_shape  # (C, H, W)
+        self.vec_dim = vec_dim
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.ReLU()
+        )
+        # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
+        mlp_input_dim = 2 * cnn_latent_dim + vec_dim
+        self.mlp = nn.Sequential(
+            nn.Linear(mlp_input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.lr = 1e-4
+
+    def forward(self, x, is_sequential=True):
+        # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        
+        # Handle non-batched input (add batch dimension)
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)  # [1, seq, img_dim + vec_dim]
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+            
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = np.prod(self.img_shape)
+        img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
+        vec = x_unpacked[..., img_dim:]       # [batch, seq, vec_dim]
+        
+        # CNN on images
+        imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
+        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
+        img_latents = img_latents.view(batch, seq, -1)
+        
+        # Create mask for valid timesteps (excluding padding)
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        mask = torch.zeros(batch, seq, device=x_unpacked.device, dtype=torch.bool)
+        for i in range(batch):
+            mask[i, :lengths[i]] = True
+        
+        # Apply mask to image latents before max pooling
+        masked_img_latents = img_latents.clone()
+        masked_img_latents[~mask] = float('-inf')  # Set padded positions to -inf for max pooling
+        
+        # Max pool across valid timesteps for image features only
+        max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        
+        # Get last valid features for skip connection
+        last_valid_indices = lengths - 1
+        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
+        last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
+        
+        # Concatenate max pooled image features with last valid features
+        mlp_input = torch.cat([max_pooled_img_features, last_img_latents, last_vec], dim=-1)
+        
+        logits = self.mlp(mlp_input)
+        
+        # Remove batch dimension if it was added
+        if added_batch_dim:
+            logits = logits.squeeze(0)
+            
+        return logits
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=-1)
+        return predicted_class
+    
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        return nn.functional.cross_entropy(logits, target)
+
 class ImageVecLSTMNetMinLoss(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
@@ -520,6 +617,112 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
         
         output = self.output_projection(x_out_with_skip)
+        
+        # Remove batch dimension if it was added
+        if added_batch_dim:
+            output = output.squeeze(0)
+            
+        return output
+    
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(output, dim=-1)
+        return predicted_class
+
+    def loss_function(self, x, target_list, is_sequential=True):
+        outputs = self.forward(x, is_sequential)
+        if isinstance(target_list, list):
+            target_tensor = torch.stack(target_list)
+        else:
+            target_tensor = target_list
+        if len(target_tensor.shape) == 2:
+            target_tensor = target_tensor.unsqueeze(1)
+        batch_size, num_targets, output_dim = target_tensor.shape
+        predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
+        min_losses, _ = torch.min(losses, dim=1)
+        return torch.mean(min_losses)
+
+class ImageVecMaxPoolNetMinLoss(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128, num_layers=1, max_seq_len=20):
+        super().__init__()
+        self.img_shape = img_shape  # (C, H, W)
+        self.vec_dim = vec_dim
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.ReLU()
+        )
+        # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
+        mlp_input_dim = 2 * cnn_latent_dim + vec_dim
+        self.mlp = nn.Sequential(
+            nn.Linear(mlp_input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.lr = 1e-4
+
+    def forward(self, x, is_sequential=True):
+        # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        
+        # Handle non-batched input (add batch dimension)
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)  # [1, seq, img_dim + vec_dim]
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+            
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = np.prod(self.img_shape)
+        img_flat = x_unpacked[..., :img_dim]
+        vec = x_unpacked[..., img_dim:]
+        
+        # CNN on images
+        imgs = img_flat.reshape(-1, *self.img_shape)
+        img_latents = self.cnn(imgs)
+        img_latents = img_latents.view(batch, seq, -1)
+        
+        # Create mask for valid timesteps (excluding padding)
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        mask = torch.zeros(batch, seq, device=x_unpacked.device, dtype=torch.bool)
+        for i in range(batch):
+            mask[i, :lengths[i]] = True
+        
+        # Apply mask to image latents before max pooling
+        masked_img_latents = img_latents.clone()
+        masked_img_latents[~mask] = float('-inf')  # Set padded positions to -inf for max pooling
+        
+        # Max pool across valid timesteps for image features only
+        max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        
+        # Get last valid features for skip connection
+        last_valid_indices = lengths - 1
+        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
+        last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
+        
+        # Concatenate max pooled image features with last valid features
+        mlp_input = torch.cat([max_pooled_img_features, last_img_latents, last_vec], dim=-1)
+        
+        output = self.mlp(mlp_input)
         
         # Remove batch dimension if it was added
         if added_batch_dim:
