@@ -29,11 +29,11 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecLSTMNetCrossEntropy((3, 128, 128), 4, 2),
-        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 128, 128), 4, 2),
-        'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 128, 128), 4, 2),
-        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 128, 128), 6, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 128, 128), 6, 2)
+        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,
@@ -47,7 +47,7 @@ config = {
     'batch_size': 16,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
-    'img_prefix': 3 * 128 * 128
+    'img_prefix': 3 * 64 * 64
 }
 
 def get_config():

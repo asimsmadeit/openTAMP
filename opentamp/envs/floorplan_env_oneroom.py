@@ -433,11 +433,11 @@ class FloorplanEnvOneroom(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 128.
+        sq_height = 64.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
-        edge_width = 12.
+        edge_width = 6.
 
         # Set up colors
         black = (0, 0, 0)
@@ -474,7 +474,7 @@ class FloorplanEnvOneroom(gym.Env):
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
         # Draw the first 100 particles as very faint dots
-        particle_color = (128, 128, 128, 50)  # Gray with low alpha for faintness
+        particle_color = (128, 128, 128, 100)  # Gray with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         for i in range(min(1000, len(self.particles))):
