@@ -379,7 +379,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-5
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -456,12 +456,16 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(256 * (img_shape[1] // 4) * (img_shape[2] // 4), cnn_latent_dim),
             nn.ReLU()
         )
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
@@ -649,12 +653,16 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(256 * (img_shape[1] // 4) * (img_shape[2] // 4), cnn_latent_dim),
             nn.ReLU()
         )
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
