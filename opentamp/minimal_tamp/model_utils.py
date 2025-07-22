@@ -456,18 +456,16 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(256 * (img_shape[1] // 4) * (img_shape[2] // 4), cnn_latent_dim),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
+        # Add layer norm for max pooled features
+        self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
         mlp_input_dim = 2 * cnn_latent_dim + vec_dim
         self.mlp = nn.Sequential(
@@ -524,6 +522,9 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # Max pool across valid timesteps for image features only
         max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        
+        # Apply layer norm to max pooled features
+        max_pooled_img_features = self.max_pool_norm(max_pooled_img_features)
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
@@ -653,18 +654,16 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(256 * (img_shape[1] // 4) * (img_shape[2] // 4), cnn_latent_dim),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
+        # Add layer norm for max pooled features
+        self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
         mlp_input_dim = 2 * cnn_latent_dim + vec_dim
         self.mlp = nn.Sequential(
@@ -721,6 +720,9 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Max pool across valid timesteps for image features only
         max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        
+        # Apply layer norm to max pooled features
+        max_pooled_img_features = self.max_pool_norm(max_pooled_img_features)
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1

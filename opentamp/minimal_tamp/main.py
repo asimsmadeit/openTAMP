@@ -1106,9 +1106,6 @@ class TrainServer():
                     optimizer.zero_grad()
                     loss.backward()
                     
-                    # # if the first two characters of the policy name are 'hl', clip the gradients, as these are LSTMs
-                    # if self.policy_name[:2] == 'hl':
-                    #     torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
                     optimizer.step()
                     
                     self.losses.append(loss.item())
