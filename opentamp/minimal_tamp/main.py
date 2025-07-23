@@ -17,6 +17,7 @@ import pickle
 import glob
 import importlib
 import multiprocessing
+mp.set_start_method('spawn')
 
 
 MAX_POLICY_HORIZON = 20
@@ -561,6 +562,9 @@ class ThreadSafeDataset(Dataset):
             selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
             selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
 
+            if self.policy_name == 'hl':
+               selected_actions = [a.long() for a in selected_actions]
+
             # If states are sequences, handle them appropriately
             if self.is_sequence.value:                
                 # Get sequence lengths
@@ -655,6 +659,9 @@ class ThreadSafeDataset(Dataset):
             
             selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
+
+            if self.policy_name == 'hl':
+               selected_actions = [a.long() for a in selected_actions]
             
             # If states are sequences, handle them appropriately
             if self.is_sequence.value:                
