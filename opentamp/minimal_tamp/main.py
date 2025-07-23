@@ -1367,7 +1367,7 @@ class TrainServer():
                 try:
                     with open(fpath, 'r') as f:
                         other_count = int(f.read().strip())
-                    if other_count - my_iter_count > 200: # no abs cuz want to resume if other model is ahead
+                    if my_iter_count - other_count > 200: # want to stop if you're too far ahead of other model
                         all_synced = False
                         print(f"[TrainServer:{self.policy_name}] Wae is absolutely gliting for {os.path.basename(fpath)} (at {other_count}) to catch up (my count: {my_iter_count})...")
                         break
