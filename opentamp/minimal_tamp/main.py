@@ -1050,6 +1050,7 @@ class TrainServer():
         
         # Move model to GPU if available
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Model {self.policy_name} using device: {self.device}")
         self.model.to(self.device)
 
         # Create directory for saving losses if it doesn't exist
@@ -1356,6 +1357,9 @@ class TrainServer():
         my_file = f"iteration_count_{self.policy_name}.txt"
         print(f"[TrainServer:{self.policy_name}] Synchronizing at step {my_iter_count}...")
         while True:
+            if not self.running:
+                print(f"[TrainServer:{self.policy_name}] Synchronization aborted due to stop request.")
+                break
             files = glob.glob(pattern)
             # Exclude self
             other_files = [f for f in files if not f.endswith(my_file)]
