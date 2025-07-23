@@ -478,8 +478,7 @@ class ThreadSafeDataset(Dataset):
         return state_tensor
 
     def __len__(self):
-        with self.data_lock:
-            return len(self.states)
+        return len(self.states)
     
     def __getitem__(self, idx):
         with self.data_lock:
@@ -550,13 +549,13 @@ class ThreadSafeDataset(Dataset):
     def get_validation_subset(self):
         if not self.validation_states:
             return None, None
-            
-        if len(self.validation_states) <= self.batch_size:
-            indices = range(len(self.validation_states))
-        else:
-            indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
 
         with self.data_lock:
+            if len(self.validation_states) <= self.batch_size:
+                indices = range(len(self.validation_states))
+            else:
+                indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
+
             selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
             selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
 
@@ -592,7 +591,6 @@ class ThreadSafeDataset(Dataset):
             else:
                 return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
         else:
-            print('Not sequence server: ', self.policy_name)
             return torch.stack(selected_states).to(self.device), torch.stack(selected_actions).to(self.device)
     
     def get_dataloader(self, shuffle=True):
@@ -648,13 +646,13 @@ class ThreadSafeDataset(Dataset):
     def get_random_subset(self):
         if not self.states:
             return None, None
-            
-        if len(self.states) <= self.batch_size:
-            indices = range(len(self.states))
-        else:
-            indices = np.random.choice(len(self.states), self.batch_size, replace=False)
         
         with self.data_lock:
+            if len(self.states) <= self.batch_size:
+                indices = range(len(self.states))
+            else:
+                indices = np.random.choice(len(self.states), self.batch_size, replace=False)
+            
             selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
 
