@@ -1,5 +1,4 @@
 import torch
-import torch.multiprocessing as mp
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
 import threading
@@ -16,8 +15,8 @@ from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 import glob
 import importlib
-import multiprocessing
-multiprocessing.set_start_method('spawn')
+import multiprocessing as mp
+mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 60
@@ -379,7 +378,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
 
 class ThreadSafeDataset(Dataset):
     def __init__(self, manager, max_size=100000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
-        # Multiprocessing-safe lock and lists
+        # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
         self.states = manager.list()
         self.actions = manager.list()
@@ -400,7 +399,8 @@ class ThreadSafeDataset(Dataset):
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
-        all_states = list(self.states) + list(self.validation_states)
+        with self.data_lock:
+            all_states = list(self.states) + list(self.validation_states)
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -486,39 +486,38 @@ class ThreadSafeDataset(Dataset):
             if idx >= len(self.states):
                 return None, None
             state, action = self.states[idx], self.actions[idx]
-            state = self.normalize(state)
-            return state, action
+        state = self.normalize(state)
+        return state, action
     
     def add_samples(self, samples):
-        with self.data_lock:
-            is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
-            for state, action in samples:
-                # Convert to torch tensors and move to device immediately
-                if isinstance(state, np.ndarray):
-                    state_tensor = torch.FloatTensor(state).cpu().numpy()
+        is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
+        for state, action in samples:
+            # Convert to torch tensors and move to device immediately
+            if isinstance(state, np.ndarray):
+                state_tensor = torch.FloatTensor(state).cpu().numpy()
+            else:
+                state_tensor = torch.FloatTensor(state).cpu().numpy()
+            
+            if isinstance(action, np.ndarray):
+                if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
+                    action_tensor = torch.LongTensor(action).cpu().numpy()
                 else:
-                    state_tensor = torch.FloatTensor(state).cpu().numpy()
-                
-                if isinstance(action, np.ndarray):
-                    if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
-                        action_tensor = torch.LongTensor(action).cpu().numpy()
-                    else:
-                        action_tensor = torch.FloatTensor(action).cpu().numpy()
+                    action_tensor = torch.FloatTensor(action).cpu().numpy()
+            else:
+                if isinstance(action, int):
+                    action_tensor = torch.LongTensor([action]).cpu().numpy()
                 else:
-                    if isinstance(action, int):
-                        action_tensor = torch.LongTensor([action]).cpu().numpy()
-                    else:
-                        action_tensor = torch.FloatTensor(action).cpu().numpy()
+                    action_tensor = torch.FloatTensor(action).cpu().numpy()
 
-                # Check if state is a sequence (has more than 1 dimension)
-                if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
-                    self.is_sequence.value = True
-                
-                # Randomly assign to training or validation set
+            # Check if state is a sequence (has more than 1 dimension)
+            if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
+                self.is_sequence.value = True
+            
+            # Randomly assign to training or validation set
+            with self.data_lock:
                 if is_validation:
                     self.validation_states.append(state_tensor)
                     self.validation_actions.append(action_tensor)
-                else:
                     self.states.append(state_tensor)
                     self.actions.append(action_tensor)
                 
@@ -538,8 +537,8 @@ class ThreadSafeDataset(Dataset):
             self.save_normalization()
     
     def get_all_data(self):
+        # Normalize states and return
         with self.data_lock:
-            # Normalize states and return
             norm_states = [self.normalize(s) for s in self.states]
             return norm_states, self.actions
     
@@ -549,161 +548,161 @@ class ThreadSafeDataset(Dataset):
             return norm_states, self.validation_actions
     
     def get_validation_subset(self):
+        if not self.validation_states:
+            return None, None
+            
+        if len(self.validation_states) <= self.batch_size:
+            indices = range(len(self.validation_states))
+        else:
+            indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
+
         with self.data_lock:
-            if not self.validation_states:
-                return None, None
-                
-            if len(self.validation_states) <= self.batch_size:
-                indices = range(len(self.validation_states))
-            else:
-                indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
-          
             selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
             selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
 
-            if self.policy_name == 'hl':
-               selected_actions = [a.long() for a in selected_actions]
+        if self.policy_name == 'hl':
+           selected_actions = [a.long() for a in selected_actions]
 
-            # If states are sequences, handle them appropriately
-            if self.is_sequence.value:                
-                # Get sequence lengths
-                sequence_lengths = []
-                
-                for s in selected_states:
-                    if len(s.shape) > 1:
-                        sequence_lengths.append(s.shape[0])
-                    else:
-                        sequence_lengths.append(1)
-                        # Reshape to add sequence dimension
-                        s = s.unsqueeze(0)
-                
-                # Pad sequences to same length
-                padded_sequences = pad_sequence(selected_states, batch_first=True, padding_value=0.0)
-                
-                # Pack padded sequences
-                packed_sequences = pack_padded_sequence(
-                    padded_sequences, 
-                    sequence_lengths, 
-                    batch_first=True, 
-                    enforce_sorted=False
-                )
-                
-                if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+        # If states are sequences, handle them appropriately
+        if self.is_sequence.value:                
+            # Get sequence lengths
+            sequence_lengths = []
+            
+            for s in selected_states:
+                if len(s.shape) > 1:
+                    sequence_lengths.append(s.shape[0])
                 else:
-                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+                    sequence_lengths.append(1)
+                    # Reshape to add sequence dimension
+                    s = s.unsqueeze(0)
+            
+            # Pad sequences to same length
+            padded_sequences = pad_sequence(selected_states, batch_first=True, padding_value=0.0)
+            
+            # Pack padded sequences
+            packed_sequences = pack_padded_sequence(
+                padded_sequences, 
+                sequence_lengths, 
+                batch_first=True, 
+                enforce_sorted=False
+            )
+            
+            if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
             else:
-                print('Not sequence server: ', self.policy_name)
-                return torch.stack(selected_states).to(self.device), torch.stack(selected_actions).to(self.device)
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+        else:
+            print('Not sequence server: ', self.policy_name)
+            return torch.stack(selected_states).to(self.device), torch.stack(selected_actions).to(self.device)
     
     def get_dataloader(self, shuffle=True):
         with self.data_lock:
             if not self.states:
                 return None
+        
+        # Custom collate function to handle variable-sized sequences
+        def collate_fn(batch):
+            states, actions = zip(*batch)
             
-            # Custom collate function to handle variable-sized sequences
-            def collate_fn(batch):
-                states, actions = zip(*batch)
+            # If states are sequences, pad them to the same length
+            if self.is_sequence:
+                # Find max sequence length
+                max_seq_len = max(s.shape[0] if len(s.shape) > 1 else 1 for s in states)
                 
-                # If states are sequences, pad them to the same length
-                if self.is_sequence:
-                    # Find max sequence length
-                    max_seq_len = max(s.shape[0] if len(s.shape) > 1 else 1 for s in states)
-                    
-                    # Pad sequences
-                    padded_states = []
-                    for s in states:
-                        if len(s.shape) > 1:
-                            # Pad sequence to max_seq_len
-                            pad_size = max_seq_len - s.shape[0]
-                            if pad_size > 0:
-                                padding = torch.zeros((pad_size, s.shape[1]), device=self.device)
-                                padded_s = torch.cat([s, padding], dim=0)
-                            else:
-                                padded_s = s
+                # Pad sequences
+                padded_states = []
+                for s in states:
+                    if len(s.shape) > 1:
+                        # Pad sequence to max_seq_len
+                        pad_size = max_seq_len - s.shape[0]
+                        if pad_size > 0:
+                            padding = torch.zeros((pad_size, s.shape[1]), device=self.device)
+                            padded_s = torch.cat([s, padding], dim=0)
                         else:
-                            # Convert single state to sequence of length 1
-                            padded_s = torch.cat([s.unsqueeze(0), torch.zeros((max_seq_len-1, len(s)), device=self.device)], dim=0)
-                        padded_states.append(padded_s)
-                    
-                    states_tensor = torch.stack(padded_states)
-                else:
-                    states_tensor = torch.stack(states)
+                            padded_s = s
+                    else:
+                        # Convert single state to sequence of length 1
+                        padded_s = torch.cat([s.unsqueeze(0), torch.zeros((max_seq_len-1, len(s)), device=self.device)], dim=0)
+                    padded_states.append(padded_s)
                 
-                actions_tensor = torch.stack(actions)
-                return states_tensor, actions_tensor
+                states_tensor = torch.stack(padded_states)
+            else:
+                states_tensor = torch.stack(states)
             
-            dataset = torch.utils.data.TensorDataset(
-                torch.arange(len(self.states)),  # Just indices
-                torch.arange(len(self.actions))
-            )
-            
-            return DataLoader(
-                dataset,
-                batch_size=self.batch_size,
-                shuffle=shuffle,
-                collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch]),
-                num_workers=32
-            )
+            actions_tensor = torch.stack(actions)
+            return states_tensor, actions_tensor
+        
+        dataset = torch.utils.data.TensorDataset(
+            torch.arange(len(self.states)),  # Just indices
+            torch.arange(len(self.actions))
+        )
+        
+        return DataLoader(
+            dataset,
+            batch_size=self.batch_size,
+            shuffle=shuffle,
+            collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch]),
+            num_workers=32
+        )
 
     def get_random_subset(self):
-        with self.data_lock:
-            if not self.states:
-                return None, None
-                
-            if len(self.states) <= self.batch_size:
-                indices = range(len(self.states))
-            else:
-                indices = np.random.choice(len(self.states), self.batch_size, replace=False)
+        if not self.states:
+            return None, None
             
+        if len(self.states) <= self.batch_size:
+            indices = range(len(self.states))
+        else:
+            indices = np.random.choice(len(self.states), self.batch_size, replace=False)
+        
+        with self.data_lock:
             selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
 
-            if self.policy_name == 'hl':
-               selected_actions = [a.long() for a in selected_actions]
+        if self.policy_name == 'hl':
+           selected_actions = [a.long() for a in selected_actions]
+        
+        # If states are sequences, handle them appropriately
+        if self.is_sequence.value:                
+            # Get sequence lengths and add noise
+            sequence_lengths = []
+            noisy_states = []
             
-            # If states are sequences, handle them appropriately
-            if self.is_sequence.value:                
-                # Get sequence lengths and add noise
-                sequence_lengths = []
-                noisy_states = []
-                
-                for s in selected_states:
-                    if len(s.shape) > 1:
-                        # Add noise to the sequence
-                        noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                        s_with_noise = s + noise
-                        sequence_lengths.append(s.shape[0])
-                    else:
-                        # Convert single state to sequence of length 1 and add noise
-                        noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                        s_with_noise = (s + noise).unsqueeze(0)
-                        sequence_lengths.append(1)
-                    
-                    noisy_states.append(s_with_noise)
-                
-                # Pad sequences to same length
-                padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
-                
-                # Pack padded sequences
-                packed_sequences = pack_padded_sequence(
-                    padded_sequences, 
-                    sequence_lengths, 
-                    batch_first=True, 
-                    enforce_sorted=False
-                )
-                
-                if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                    return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device)
-                else:
-                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
-            else:
-                # Add noise to non-sequential states
-                noisy_states = []
-                for s in selected_states:
+            for s in selected_states:
+                if len(s.shape) > 1:
+                    # Add noise to the sequence
                     noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                    noisy_states.append(s + noise)
-                return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
+                    s_with_noise = s + noise
+                    sequence_lengths.append(s.shape[0])
+                else:
+                    # Convert single state to sequence of length 1 and add noise
+                    noise = torch.normal(0, 0.1, s.shape, device=self.device)
+                    s_with_noise = (s + noise).unsqueeze(0)
+                    sequence_lengths.append(1)
+                
+                noisy_states.append(s_with_noise)
+            
+            # Pad sequences to same length
+            padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
+            
+            # Pack padded sequences
+            packed_sequences = pack_padded_sequence(
+                padded_sequences, 
+                sequence_lengths, 
+                batch_first=True, 
+                enforce_sorted=False
+            )
+            
+            if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
+                return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device)
+            else:
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+        else:
+            # Add noise to non-sequential states
+            noisy_states = []
+            for s in selected_states:
+                noise = torch.normal(0, 0.1, s.shape, device=self.device)
+                noisy_states.append(s + noise)
+            return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
     def __init__(self, manager, max_trajectories=100):
@@ -752,7 +751,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None):
         """
         Initializes the PlanServer.
         
@@ -767,13 +766,13 @@ class PlanServer():
         self.acts = acts
         self.shared_datasets = shared_datasets
         self.trajectory_dataset = trajectory_dataset
-        self.running = True
         self.recur_hl = recur_hl
         self.idx = idx
         self.separate_hl_param = separate_hl_param
         self.plan_lock = plan_lock
         self.model_locks = model_locks
         self.model_save_path = model_save_path
+        self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
 
     def run(self):
         """
@@ -784,7 +783,7 @@ class PlanServer():
         2. Collects training data from successful plans
         3. Shares collected data with the TrainServer
         """
-        while self.running:
+        while self.running_flag.value:
             # Check if there's a trajectory to use
             trajectory = None
             r = random.random()
@@ -828,7 +827,7 @@ class PlanServer():
         
         This method sets the running flag to False.
         """
-        self.running = False
+        self.running_flag.value = False
 
 
 class RolloutServer():
@@ -841,7 +840,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None):
         """
         Initializes the RolloutServer.
         
@@ -858,7 +857,7 @@ class RolloutServer():
         self.model_save_path = model_save_path
         self.acts = acts
         self.rollout_interval = rollout_interval  # Time between rollouts in seconds
-        self.running = True
+        self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         self.rollout_count = 0
         self.save_iter = 0
         self.trajectory_dataset = trajectory_dataset
@@ -885,7 +884,7 @@ class RolloutServer():
         2. Collects statistics on policy performance
         3. Saves rollout animations
         """
-        while self.running:
+        while self.running_flag.value:
             try:
                 # Run a rollout with the current model
                 print(f"Server {self.server_idx} running rollout #{self.rollout_count}")
@@ -948,7 +947,7 @@ class RolloutServer():
         
         This method sets the running flag to False.
         """
-        self.running = False
+        self.running_flag.value = False
         self.dump_stats()  # Final dump of stats
 
     def dump_stats(self):
@@ -1033,7 +1032,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, running_flag=None):
         """
         Initializes the TrainServer.
         
@@ -1052,7 +1051,6 @@ class TrainServer():
         self.model_save_path = model_save_path
         self.losses = []
         self.validation_losses = []
-        self.running = True
         self.project_name = project_name
         self.use_wandb = False
         self.learning_rate = model.lr
@@ -1071,6 +1069,7 @@ class TrainServer():
         os.makedirs(self.samples_dir, exist_ok=True)
 
         self.model_lock = model_lock
+        self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
 
     def compute_validation_loss(self):
         """
@@ -1106,8 +1105,7 @@ class TrainServer():
         # Initial training with existing data
         iter_num = 0
         iter_num_total = 0
-        write_num = 0
-        while self.running and iter_num_total < self.max_num_iter:
+        while self.running_flag.value and iter_num_total < self.max_num_iter:
             try:
                 # Get new samples with timeout to allow checking if we should stop
                 # Try to get new samples from queue first
@@ -1226,14 +1224,14 @@ class TrainServer():
                         os.replace(temp_path, final_path)
                         print(f"Model weights saved successfully to {final_path}")
 
-                    # --- Write iteration count to a separate file ---
-                    iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
-                    with open(iter_count_path, 'w') as f:
-                        f.write(str(iter_num_total))
+                    # # --- Write iteration count to a separate file ---
+                    # iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
+                    # with open(iter_count_path, 'w') as f:
+                    #     f.write(str(iter_num_total))
 
-                    # --- Synchronize every 1000 steps ---
-                    if iter_num_total % 1000 == 0:
-                        self.synchronize_with_other_models(iter_num_total)
+                    # # --- Synchronize every 1000 steps ---
+                    # if iter_num_total % 1000 == 0:
+                    #     self.synchronize_with_other_models(iter_num_total)
 
                     # # Save sample datapoints
                     # if len(self.shared_dataset) > 0:
@@ -1258,20 +1256,20 @@ class TrainServer():
                         
                     #     print(f"Sample datapoints saved to {samples_path}")
                     
-                    # Log model to wandb
-                    if self.use_wandb:
-                        try:
-                            wandb.save(final_path)
-                            if len(self.losses) > 0:
-                                log_data = {
-                                    "avg_loss_last_100": sum(self.losses[-100:]) / min(100, len(self.losses)),
-                                    "checkpoint": iter_num
-                                }
-                                if len(self.validation_losses) > 0:
-                                    log_data["avg_val_loss_last_100"] = sum(self.validation_losses[-100:]) / min(100, len(self.validation_losses))
-                                wandb.log(log_data)
-                        except Exception as e:
-                            print(f"Error saving model to wandb: {e}")
+                    # # Log model to wandb
+                    # if self.use_wandb:
+                    #     try:
+                    #         wandb.save(final_path)
+                    #         if len(self.losses) > 0:
+                    #             log_data = {
+                    #                 "avg_loss_last_100": sum(self.losses[-100:]) / min(100, len(self.losses)),
+                    #                 "checkpoint": iter_num
+                    #             }
+                    #             if len(self.validation_losses) > 0:
+                    #                 log_data["avg_val_loss_last_100"] = sum(self.validation_losses[-100:]) / min(100, len(self.validation_losses))
+                    #             wandb.log(log_data)
+                    #     except Exception as e:
+                    #         print(f"Error saving model to wandb: {e}")
 
                 except Exception as e:
                     print(f"Error saving model weights or samples: {e}")
@@ -1295,7 +1293,7 @@ class TrainServer():
         3. Saves the training losses
         4. Logs final metrics
         """
-        self.running = False
+        self.running_flag.value = False
         
         # Save final model weights
         try:
@@ -1367,7 +1365,7 @@ class TrainServer():
         my_file = f"iteration_count_{self.policy_name}.txt"
         print(f"[TrainServer:{self.policy_name}] Synchronizing at step {my_iter_count}...")
         while True:
-            if not self.running:
+            if not self.running_flag.value:
                 print(f"[TrainServer:{self.policy_name}] Synchronization aborted due to stop request.")
                 break
             files = glob.glob(pattern)
@@ -1577,7 +1575,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         return 
 
     # --- Multiprocessing Manager for shared objects ---
-    manager = multiprocessing.Manager()
+    manager = mp.Manager()
 
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
@@ -1597,12 +1595,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Replace queue.Queue with multiprocessing.Queue
     sample_queues = {}
     for policy in shared_datasets:
-        sample_queues[policy] = multiprocessing.Queue()
+        sample_queues[policy] = mp.Queue()
 
     # Replace threading.Lock with multiprocessing.Lock
-    plan_lock = multiprocessing.Lock()
-    model_locks = {k: multiprocessing.Lock() for k in config['model_dict']}
+    plan_lock = mp.Lock()
+    model_locks = {k: mp.Lock() for k in config['model_dict']}
 
+    plan_server_flags = [manager.Value('b', True) for _ in range(num_plan_servers)]
+    train_server_flags = [manager.Value('b', True) for _ in range(len(shared_datasets))]
+    rollout_server_flags = [manager.Value('b', True) for _ in range(num_rollout_servers)]
     plan_servers = []
     for i in range(num_plan_servers):
         plan_servers.append(PlanServer(
@@ -1615,7 +1616,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             separate_hl_param=separate_hl_param,
             plan_lock=plan_lock,
             model_locks=model_locks,
-            model_save_path=trial_path + "/weights"
+            model_save_path=trial_path + "/weights",
+            running_flag=plan_server_flags[i]
         ))
 
     # Move models to GPU if available and enabled in config
@@ -1636,7 +1638,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             policy,
             model_save_path=trial_path + "/weights",
             project_name=trial_name,
-            model_lock=model_locks[policy]
+            model_lock=model_locks[policy],
+            running_flag=train_server_flags[i]
         )
         model_training_servers.append(model_training_server)
 
@@ -1651,26 +1654,27 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             recur_hl=recur_hl,
             idx=i,
             model_locks=model_locks,
-            separate_hl_param=separate_hl_param
+            separate_hl_param=separate_hl_param,
+            running_flag=rollout_server_flags[i]
         ))
 
     # --- Use multiprocessing.Process instead of threading.Thread ---
     data_processes = []
     for plan_server in plan_servers:
-        data_process = multiprocessing.Process(target=plan_server.run)
+        data_process = mp.Process(target=plan_server.run)
         data_processes.append(data_process)
         data_process.start()
 
     # Create but don't start training processes yet
     training_processes = []
     for model_training_server in model_training_servers:
-        training_process = multiprocessing.Process(target=model_training_server.run)
+        training_process = mp.Process(target=model_training_server.run)
         training_processes.append(training_process)
 
     # Create but don't start rollout processes yet
     rollout_processes = []
     for rollout_server in rollout_servers:
-        rollout_process = multiprocessing.Process(target=rollout_server.run)
+        rollout_process = mp.Process(target=rollout_server.run)
         rollout_processes.append(rollout_process)
 
     # Run for the specified time
@@ -1709,6 +1713,12 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         print("\nExecution interrupted by user")
     finally:
         print("\nTime limit reached. Stopping servers...")
+        for flag in plan_server_flags:
+            flag.value = False
+        for flag in train_server_flags:
+            flag.value = False
+        for flag in rollout_server_flags:
+            flag.value = False
         for plan_server in plan_servers:
             plan_server.stop()
         for model_training_server in model_training_servers:
