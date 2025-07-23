@@ -17,8 +17,7 @@ import pickle
 import glob
 import importlib
 import multiprocessing
-mp.set_start_method('spawn')
-
+multiprocessing.set_start_method('spawn')
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 60
