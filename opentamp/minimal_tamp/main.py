@@ -489,50 +489,50 @@ class ThreadSafeDataset(Dataset):
     
     def add_samples(self, samples):
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
+        state_tensors = []
+        action_tensors = []
+        
         for state, action in samples:
             # Convert to torch tensors and move to device immediately
-            # if isinstance(state, np.ndarray):
-            #     state_tensor = torch.FloatTensor(state).cpu().numpy()
-            # else:
-            #     state_tensor = torch.FloatTensor(state).cpu().numpy()
+            if isinstance(state, np.ndarray):
+                state_tensor = torch.FloatTensor(state).cpu().numpy()
+            else:
+                state_tensor = torch.FloatTensor(state).cpu().numpy()
             
-            # if isinstance(action, np.ndarray):
-            #     if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
-            #         action_tensor = torch.LongTensor(action).cpu().numpy()
-            #     else:
-            #         action_tensor = torch.FloatTensor(action).cpu().numpy()
-            # else:
-            #     if isinstance(action, int):
-            #         action_tensor = torch.LongTensor([action]).cpu().numpy()
-            #     else:
-            #         action_tensor = torch.FloatTensor(action).cpu().numpy()
+            if isinstance(action, np.ndarray):
+                if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
+                    action_tensor = torch.LongTensor(action).cpu().numpy()
+                else:
+                    action_tensor = torch.FloatTensor(action).cpu().numpy()
+            else:
+                if isinstance(action, int):
+                    action_tensor = torch.LongTensor([action]).cpu().numpy()
+                else:
+                    action_tensor = torch.FloatTensor(action).cpu().numpy()
 
             # Check if state is a sequence (has more than 1 dimension)
-            if len(state.shape) > 1 and state.shape[0] > 1:
+            if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
                 self.is_sequence.value = True
-            
-            # Randomly assign to training or validation set
-            with self.data_lock:
-                if is_validation:
-                    self.validation_states.append(state)
-                    self.validation_actions.append(action)
-                    self.states.append(state)
-                    self.actions.append(action)
-                
-                # If we exceed the maximum size, remove the oldest samples from training set
-                if len(self.states) > self.max_size:
-                    self.states.pop(0)
-                    self.actions.pop(0)
-                
-                # Also limit validation set size
-                if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
-                    self.validation_states.pop(0)
-                    self.validation_actions.pop(0)
 
-            # Update normalization after adding samples
-            self.update_normalization()
-            # Save normalization stats every time the dataset is modified
-            self.save_normalization()
+            state_tensors.append(state_tensor)
+            action_tensors.append(action_tensor)
+        
+        if is_validation:
+            self.validation_states.extend(state_tensors)
+            self.validation_actions.extend(action_tensors)
+        else:
+            self.states.extend(state_tensors)
+            self.actions.extend(action_tensors)
+
+        self.validation_states = self.validation_states[-self.max_size//4:]
+        self.validation_actions = self.validation_actions[-self.max_size//4:]
+        self.states = self.states[-self.max_size:]
+        self.actions = self.actions[-self.max_size:]
+                
+        # Update normalization after adding samples
+        self.update_normalization()
+        # Save normalization stats every time the dataset is modified
+        self.save_normalization()
 
     def get_all_data(self):
         # Normalize states and return
