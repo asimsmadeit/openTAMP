@@ -512,21 +512,22 @@ class ThreadSafeDataset(Dataset):
                 self.is_sequence.value = True
             
             # Randomly assign to training or validation set
-            if is_validation:
-                self.validation_states.append(state)
-                self.validation_actions.append(action)
-                self.states.append(state)
-                self.actions.append(action)
-            
-            # If we exceed the maximum size, remove the oldest samples from training set
-            if len(self.states) > self.max_size:
-                self.states.pop(0)
-                self.actions.pop(0)
-            
-            # Also limit validation set size
-            if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
-                self.validation_states.pop(0)
-                self.validation_actions.pop(0)
+            with self.data_lock:
+                if is_validation:
+                    self.validation_states.append(state)
+                    self.validation_actions.append(action)
+                    self.states.append(state)
+                    self.actions.append(action)
+                
+                # If we exceed the maximum size, remove the oldest samples from training set
+                if len(self.states) > self.max_size:
+                    self.states.pop(0)
+                    self.actions.pop(0)
+                
+                # Also limit validation set size
+                if len(self.validation_states) > self.max_size // 4:  # Keep validation set smaller
+                    self.validation_states.pop(0)
+                    self.validation_actions.pop(0)
 
             # Update normalization after adding samples
             self.update_normalization()
