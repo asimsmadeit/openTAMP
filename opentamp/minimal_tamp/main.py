@@ -15,6 +15,8 @@ from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 import glob
+import importlib
+import multiprocessing
 
 
 MAX_POLICY_HORIZON = 20
@@ -376,17 +378,18 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, max_size=100000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
-        self.data_lock = threading.Lock()
-        self.states = []
-        self.actions = []
+    def __init__(self, manager, max_size=100000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
+        # Multiprocessing-safe lock and lists
+        self.data_lock = manager.Lock()
+        self.states = manager.list()
+        self.actions = manager.list()
         self.max_size = max_size
-        self.is_sequence = False
+        self.is_sequence = manager.Value('b', False)
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
         self.validation_split = validation_split
-        self.validation_states = []
-        self.validation_actions = []
+        self.validation_states = manager.list()
+        self.validation_actions = manager.list()
         self.img_prefix = img_prefix
         # Feature normalization
         self.feature_mean = None
@@ -397,7 +400,7 @@ class ThreadSafeDataset(Dataset):
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
-        all_states = self.states + self.validation_states
+        all_states = list(self.states) + list(self.validation_states)
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -408,7 +411,7 @@ class ThreadSafeDataset(Dataset):
                     all_states_np.append(state)
             
             # Check if states are sequences (list of arrays with shape (seq_len, feat_dim))
-            if self.is_sequence or (len(all_states_np[0].shape) > 1):
+            if self.is_sequence.value or (len(all_states_np[0].shape) > 1):
                 # Flatten all sequences along the sequence dimension
                 all_timesteps = np.concatenate(all_states_np, axis=0)  # shape: (total_timesteps, feat_dim)
                 
@@ -492,24 +495,24 @@ class ThreadSafeDataset(Dataset):
             for state, action in samples:
                 # Convert to torch tensors and move to device immediately
                 if isinstance(state, np.ndarray):
-                    state_tensor = torch.FloatTensor(state).to(self.device)
+                    state_tensor = torch.FloatTensor(state).cpu().numpy()
                 else:
-                    state_tensor = torch.FloatTensor(state).to(self.device)
+                    state_tensor = torch.FloatTensor(state).cpu().numpy()
                 
                 if isinstance(action, np.ndarray):
                     if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
-                        action_tensor = torch.LongTensor(action).to(self.device)
+                        action_tensor = torch.LongTensor(action).cpu().numpy()
                     else:
-                        action_tensor = torch.FloatTensor(action).to(self.device)
+                        action_tensor = torch.FloatTensor(action).cpu().numpy()
                 else:
                     if isinstance(action, int):
-                        action_tensor = torch.LongTensor([action]).to(self.device)
+                        action_tensor = torch.LongTensor([action]).cpu().numpy()
                     else:
-                        action_tensor = torch.FloatTensor(action).to(self.device)
+                        action_tensor = torch.FloatTensor(action).cpu().numpy()
 
                 # Check if state is a sequence (has more than 1 dimension)
                 if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
-                    self.is_sequence = True
+                    self.is_sequence.value = True
                 
                 # Randomly assign to training or validation set
                 if is_validation:
@@ -554,12 +557,12 @@ class ThreadSafeDataset(Dataset):
                 indices = range(len(self.validation_states))
             else:
                 indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
-            
-            selected_states = [self.normalize(self.validation_states[i]) for i in indices]
-            selected_actions = [self.validation_actions[i] for i in indices]
-            
+          
+            selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
+            selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
+
             # If states are sequences, handle them appropriately
-            if self.is_sequence:                
+            if self.is_sequence.value:                
                 # Get sequence lengths
                 sequence_lengths = []
                 
@@ -583,11 +586,12 @@ class ThreadSafeDataset(Dataset):
                 )
                 
                 if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                    return packed_sequences, torch.stack(selected_actions)
+                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
                 else:
-                    return packed_sequences, torch.stack(selected_actions)
+                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
             else:
-                return torch.stack(selected_states), torch.stack(selected_actions)
+                print('Not sequence server: ', self.policy_name)
+                return torch.stack(selected_states).to(self.device), torch.stack(selected_actions).to(self.device)
     
     def get_dataloader(self, shuffle=True):
         with self.data_lock:
@@ -649,11 +653,11 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.states), self.batch_size, replace=False)
             
-            selected_states = [self.normalize(self.states[i]) for i in indices]
-            selected_actions = [self.actions[i] for i in indices]
+            selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
+            selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
             
             # If states are sequences, handle them appropriately
-            if self.is_sequence:                
+            if self.is_sequence.value:                
                 # Get sequence lengths and add noise
                 sequence_lengths = []
                 noisy_states = []
@@ -684,21 +688,21 @@ class ThreadSafeDataset(Dataset):
                 )
                 
                 if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                    return packed_sequences, torch.cat(selected_actions)
+                    return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device)
                 else:
-                    return packed_sequences, torch.stack(selected_actions)
+                    return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
             else:
                 # Add noise to non-sequential states
                 noisy_states = []
                 for s in selected_states:
                     noise = torch.normal(0, 0.1, s.shape, device=self.device)
                     noisy_states.append(s + noise)
-                return torch.stack(noisy_states), torch.stack(selected_actions)
+                return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
-    def __init__(self, max_trajectories=100):
-        self.data_lock = threading.Lock()
-        self.trajectories = []  # List of state trajectories
+    def __init__(self, manager, max_trajectories=100):
+        self.data_lock = manager.Lock()
+        self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
         
     def __len__(self):
@@ -1566,32 +1570,34 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         breakpoint()
         return 
 
-    # Create thread-safe shared dataset and sample queue
-    validation_split = config.get('validation_split', 0.2)  # Default 20% for validation
+    # --- Multiprocessing Manager for shared objects ---
+    manager = multiprocessing.Manager()
+
+    # Create shared datasets using manager.dict (for inter-process sharing)
+    validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
+    shared_datasets['hl'] = ThreadSafeDataset(manager, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
-    
+        shared_datasets['hl_param'] = ThreadSafeDataset(manager, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
-    
-    # Create thread-safe trajectory dataset for sharing between RolloutServer and PlanServer
-    trajectory_dataset = ThreadSafeTrajectoryDataset()
-    
+        shared_datasets[act] = ThreadSafeDataset(manager, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
+
+    # Create shared trajectory dataset using manager
+    trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
+
+    # Replace queue.Queue with multiprocessing.Queue
     sample_queues = {}
     for policy in shared_datasets:
-        sample_queues[policy] = queue.Queue()
-    
-    # Create locks for all models
-    plan_lock = threading.Lock()
-    model_locks = {k: threading.Lock() for k in config['model_dict']}
+        sample_queues[policy] = multiprocessing.Queue()
+
+    # Replace threading.Lock with multiprocessing.Lock
+    plan_lock = multiprocessing.Lock()
+    model_locks = {k: multiprocessing.Lock() for k in config['model_dict']}
 
     plan_servers = []
-
     for i in range(num_plan_servers):
         plan_servers.append(PlanServer(
             config,
@@ -1605,17 +1611,16 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             model_locks=model_locks,
             model_save_path=trial_path + "/weights"
         ))
-    
+
     # Move models to GPU if available and enabled in config
     use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda else "cpu")
     print(f"Using device: {device}")
-
     for policy, model in config['model_dict'].items():
         print(f"Moving model for policy {policy} to device {device}")
         model.to(device)
 
-    # Create model training server
+    # Create model training servers
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
         print("Initializing model training server for policy: ", policy)
@@ -1642,73 +1647,58 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             model_locks=model_locks,
             separate_hl_param=separate_hl_param
         ))
-    
-    # Start plan servers in separate threads immediately
-    data_threads = []
+
+    # --- Use multiprocessing.Process instead of threading.Thread ---
+    data_processes = []
     for plan_server in plan_servers:
-        data_thread = threading.Thread(target=plan_server.run)
-        data_threads.append(data_thread)
-        data_thread.start()
-    
-    # Create but don't start training threads yet
-    training_threads = []
+        data_process = multiprocessing.Process(target=plan_server.run)
+        data_processes.append(data_process)
+        data_process.start()
+
+    # Create but don't start training processes yet
+    training_processes = []
     for model_training_server in model_training_servers:
-        training_thread = threading.Thread(target=model_training_server.run)
-        training_threads.append(training_thread)
-    
-    # Create but don't start rollout threads yet
-    rollout_threads = []
+        training_process = multiprocessing.Process(target=model_training_server.run)
+        training_processes.append(training_process)
+
+    # Create but don't start rollout processes yet
+    rollout_processes = []
     for rollout_server in rollout_servers:
-        rollout_thread = threading.Thread(target=rollout_server.run)
-        rollout_threads.append(rollout_thread)
-    
+        rollout_process = multiprocessing.Process(target=rollout_server.run)
+        rollout_processes.append(rollout_process)
+
     # Run for the specified time
     import time
     start_time = time.time()
-    
+
     try:
         # First phase: Only planning (no training or rollouts)
         print(f"Starting planning phase for {time_before_train/60} minutes...")
-        
         while time.time() - start_time < min(time_before_train, total_run_time):
             remaining = min(time_before_train, total_run_time) - (time.time() - start_time)
             if remaining > 0:
                 print(f"Planning phase: {remaining/60:.1f} minutes remaining before training starts")
                 time.sleep(min(60, remaining))  # Update every minute or at the end
-        
-        # After collecting initial data, save normalization stats before training
-        # (e.g., after planning phase, before training phase)
         print("Saving normalization stats before training...")
         save_dataset_normalization(shared_datasets, trial_path + '/weights')
-
-        # Second phase: Start training if we haven't exceeded total run time
         if time.time() - start_time < total_run_time:
             print("Starting training phase...")
-            # Start training threads
-            for training_thread in training_threads:
-                training_thread.start()
-            
-            # Wait until it's time for rollouts
+            for training_process in training_processes:
+                training_process.start()
             while time.time() - start_time < min(time_before_rollout, total_run_time):
                 remaining = min(time_before_rollout, total_run_time) - (time.time() - start_time)
                 if remaining > 0:
                     print(f"Training phase: {remaining/60:.1f} minutes remaining before rollouts start")
                     time.sleep(min(60, remaining))  # Update every minute or at the end
-        
-        # Third phase: Start rollouts if we haven't exceeded total run time
         if time.time() - start_time < total_run_time:
             print("Starting rollout phase...")
-            # Start rollout threads
-            for rollout_thread in rollout_threads:
-                rollout_thread.start()
-            
-            # Continue until total run time is reached
+            for rollout_process in rollout_processes:
+                rollout_process.start()
             while time.time() - start_time < total_run_time:
                 remaining = total_run_time - (time.time() - start_time)
                 if remaining > 0:
                     print(f"Rollout phase: {remaining/60:.1f} minutes remaining")
                     time.sleep(min(60, remaining))  # Update every minute or at the end
-    
     except KeyboardInterrupt:
         print("\nExecution interrupted by user")
     finally:
@@ -1719,22 +1709,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             model_training_server.stop()
         for rollout_server in rollout_servers:
             rollout_server.stop()
-    
-    # Wait for threads to finish
-    for data_thread in data_threads:
-        data_thread.join()
-    
-    # Only join training threads if they were started
-    for training_thread in training_threads:
-        if training_thread.is_alive():
-            training_thread.join()
-    
-    # Only join rollout threads if they were started
-    for rollout_thread in rollout_threads:
-        if rollout_thread.is_alive():
-            rollout_thread.join()
-
-    # After training and before final rollouts, save normalization again
+    # Wait for processes to finish
+    for data_process in data_processes:
+        data_process.join()
+    for training_process in training_processes:
+        if training_process.is_alive():
+            training_process.join()
+    for rollout_process in rollout_processes:
+        if rollout_process.is_alive():
+            rollout_process.join()
     print("Saving normalization stats before final rollouts...")
     save_dataset_normalization(shared_datasets, trial_path + '/weights')
 
