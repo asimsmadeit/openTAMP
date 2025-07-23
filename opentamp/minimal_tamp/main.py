@@ -532,7 +532,7 @@ class ThreadSafeDataset(Dataset):
             self.update_normalization()
             # Save normalization stats every time the dataset is modified
             self.save_normalization()
-    
+
     def get_all_data(self):
         # Normalize states and return
         with self.data_lock:
@@ -812,10 +812,14 @@ class PlanServer():
                 plan_lock=self.plan_lock,
             )
 
+            print('Plan Done!')
+
             # populate each training job
             for pol_name, pol_samples in samples.items():
                 if pol_samples:
                     self.shared_datasets[pol_name].add_samples(pol_samples)
+
+            print('Samples added!')
 
     def stop(self):
         """
