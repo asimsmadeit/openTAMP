@@ -1214,7 +1214,16 @@ class TrainServer():
                         torch.save(self.model.state_dict(), temp_path)
                         os.replace(temp_path, final_path)
                         print(f"Model weights saved successfully to {final_path}")
-                    
+
+                    # --- Write iteration count to a separate file ---
+                    iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
+                    with open(iter_count_path, 'w') as f:
+                        f.write(str(iter_num_total))
+
+                    # --- Synchronize every 1000 steps ---
+                    if iter_num_total % 1000 == 0:
+                        self.synchronize_with_other_models(iter_num_total)
+
                     # # Save sample datapoints
                     # if len(self.shared_dataset) > 0:
                     #     # Get 20 random samples from the dataset
@@ -1337,6 +1346,39 @@ class TrainServer():
         
         except Exception as e:
             print(f"Error saving training losses or samples: {e}")
+
+    # --- Helper function: Synchronize with other models every 1000 steps ---
+    def synchronize_with_other_models(self, my_iter_count):
+        import glob
+        import time
+        # Find all iteration_count_*.txt files in the model_save_path
+        pattern = os.path.join(self.model_save_path, "iteration_count_*.txt")
+        my_file = f"iteration_count_{self.policy_name}.txt"
+        print(f"[TrainServer:{self.policy_name}] Synchronizing at step {my_iter_count}...")
+        while True:
+            files = glob.glob(pattern)
+            # Exclude self
+            other_files = [f for f in files if not f.endswith(my_file)]
+            if not other_files:
+                print(f"[TrainServer:{self.policy_name}] No other models to sync with. Proceeding.")
+                break
+            all_synced = True
+            for fpath in other_files:
+                try:
+                    with open(fpath, 'r') as f:
+                        other_count = int(f.read().strip())
+                    if other_count - my_iter_count > 200: # no abs cuz want to resume if other model is ahead
+                        all_synced = False
+                        print(f"[TrainServer:{self.policy_name}] Wae is absolutely gliting for {os.path.basename(fpath)} (at {other_count}) to catch up (my count: {my_iter_count})...")
+                        break
+                except Exception as e:
+                    print(f"[TrainServer:{self.policy_name}] Error reading {fpath}: {e}")
+                    all_synced = False
+                    break
+            if all_synced:
+                print(f"[TrainServer:{self.policy_name}] All models synchronized (within 200 steps). Proceeding.")
+                break
+            time.sleep(2)  # Wait before checking again
 
 def plot_training_curves(losses_path, save_path=None):
     """
