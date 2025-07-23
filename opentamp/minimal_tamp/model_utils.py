@@ -454,7 +454,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=32, hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -474,10 +474,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
+            nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4
@@ -651,7 +648,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         return torch.mean(min_losses)
 
 class ImageVecMaxPoolNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=32, hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -671,10 +668,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
+            nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4
