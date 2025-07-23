@@ -491,32 +491,32 @@ class ThreadSafeDataset(Dataset):
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
         for state, action in samples:
             # Convert to torch tensors and move to device immediately
-            if isinstance(state, np.ndarray):
-                state_tensor = torch.FloatTensor(state).cpu().numpy()
-            else:
-                state_tensor = torch.FloatTensor(state).cpu().numpy()
+            # if isinstance(state, np.ndarray):
+            #     state_tensor = torch.FloatTensor(state).cpu().numpy()
+            # else:
+            #     state_tensor = torch.FloatTensor(state).cpu().numpy()
             
-            if isinstance(action, np.ndarray):
-                if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
-                    action_tensor = torch.LongTensor(action).cpu().numpy()
-                else:
-                    action_tensor = torch.FloatTensor(action).cpu().numpy()
-            else:
-                if isinstance(action, int):
-                    action_tensor = torch.LongTensor([action]).cpu().numpy()
-                else:
-                    action_tensor = torch.FloatTensor(action).cpu().numpy()
+            # if isinstance(action, np.ndarray):
+            #     if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
+            #         action_tensor = torch.LongTensor(action).cpu().numpy()
+            #     else:
+            #         action_tensor = torch.FloatTensor(action).cpu().numpy()
+            # else:
+            #     if isinstance(action, int):
+            #         action_tensor = torch.LongTensor([action]).cpu().numpy()
+            #     else:
+            #         action_tensor = torch.FloatTensor(action).cpu().numpy()
 
             # Check if state is a sequence (has more than 1 dimension)
-            if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
+            if len(state.shape) > 1 and state.shape[0] > 1:
                 self.is_sequence.value = True
             
             # Randomly assign to training or validation set
             if is_validation:
-                self.validation_states.append(state_tensor)
-                self.validation_actions.append(action_tensor)
-                self.states.append(state_tensor)
-                self.actions.append(action_tensor)
+                self.validation_states.append(state)
+                self.validation_actions.append(action)
+                self.states.append(state)
+                self.actions.append(action)
             
             # If we exceed the maximum size, remove the oldest samples from training set
             if len(self.states) > self.max_size:
