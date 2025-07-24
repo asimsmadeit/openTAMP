@@ -382,6 +382,7 @@ class ThreadSafeDataset(Dataset):
         self.data_lock = manager.Lock()
         self.states = manager.list()
         self.actions = manager.list()
+        self.ts = manager.list()
         self.max_size = max_size
         self.is_sequence = manager.Value('b', False)
         self.device = device or torch.device("cpu")
@@ -389,6 +390,7 @@ class ThreadSafeDataset(Dataset):
         self.validation_split = validation_split
         self.validation_states = manager.list()
         self.validation_actions = manager.list()
+        self.validation_ts = manager.list()
         self.img_prefix = img_prefix
         # Feature normalization
         self.feature_mean = None
@@ -492,12 +494,13 @@ class ThreadSafeDataset(Dataset):
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
         state_tensors = []
         action_tensors = []
+        t_tensors = []
 
         # Check if state is a sequence (has more than 1 dimension)
         if len(samples[-1][0].shape) > 1 and samples[-1][0].shape[0] > 1:
             self.is_sequence.value = True
         
-        for state, action in samples:
+        for state, action, t in samples:
             # Convert to torch tensors and move to device immediately
             if isinstance(state, np.ndarray):
                 state_tensor = torch.FloatTensor(state).detach().cpu().numpy()
@@ -517,32 +520,39 @@ class ThreadSafeDataset(Dataset):
 
             state_tensors.append(state_tensor)
             action_tensors.append(action_tensor)
+            t_tensors.append(t)
         
         with self.data_lock:
             if is_validation:
                 if self.is_sequence.value:
                     self.validation_states.extend([state_tensors[-1]])
                     self.validation_actions.extend([action_tensors])
+                    self.validation_ts.extend(np.array([t_tensors]))
                 else:
                     self.validation_states.extend(state_tensors)
                     self.validation_actions.extend(action_tensors)
+                    self.validation_ts.extend(t_tensors)
             else:
                 if self.is_sequence.value:
                     self.states.extend([state_tensors[-1]])
                     self.actions.extend([action_tensors])
+                    self.ts.extend(np.array([t_tensors]))
                 else:
                     self.states.extend(state_tensors)
                     self.actions.extend(action_tensors)
+                    self.ts.extend(t_tensors)
 
             # Explicitly deallocate memory for removed validation data
             while len(self.validation_states) > self.max_size//4:
                 del self.validation_states[0]
                 del self.validation_actions[0]
+                del self.validation_ts[0]
             
             # Explicitly deallocate memory for removed training data
             while len(self.states) > self.max_size:
                 del self.states[0]
                 del self.actions[0]
+                del self.ts[0]
 
         print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
 
@@ -576,11 +586,12 @@ class ThreadSafeDataset(Dataset):
 
             selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
             selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
+            selected_ts = [self.validation_ts[i] for i in indices]
 
         if self.is_sequence.value:
-            random_indices = [np.random.randint(1, len(s)+1) for s in selected_states]
-            selected_states = [s[:random_indices] for s in selected_states]
-            selected_actions = [a[random_indices-1] for a in selected_actions]
+            random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
+            selected_states = [s[:selected_ts[i][random_indices[i]]] for i, s in enumerate(selected_states)]
+            selected_actions = [a[random_indices[i]-1] for i, a in enumerate(selected_actions)]
 
         # Convert actions to long tensor if needed
         if self.policy_name == 'hl':
@@ -679,10 +690,11 @@ class ThreadSafeDataset(Dataset):
             
             selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
+            selected_ts = [self.ts[i] for i in indices]
 
         if self.is_sequence.value:
-            random_indices = [np.random.randint(1, len(s)+1) for s in selected_states]
-            selected_states = [s[:random_indices[i]] for i, s in enumerate(selected_states)]
+            random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
+            selected_states = [s[:selected_ts[i][random_indices[i]]] for i, s in enumerate(selected_states)]
             selected_actions = [a[random_indices[i]-1] for i, a in enumerate(selected_actions)]
 
         if self.policy_name == 'hl':

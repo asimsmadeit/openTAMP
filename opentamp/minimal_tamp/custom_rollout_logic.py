@@ -187,8 +187,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
 
             # populate hl info after transition points, done in separate loop otherwise
             # if t > ts[0]+2*act_idx:
-            sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100)))
+            sample_dict['hl'].append((full_hist_obs, act_lst_idx, t))
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100), t))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
@@ -196,7 +196,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 task_param_hist_arr[t], 
                 acts[act_lst_idx]
             )
-            sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t]))
+            sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t], t))
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]) # here, convert to relative pose, for LL policy
