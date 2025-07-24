@@ -494,7 +494,7 @@ class ThreadSafeDataset(Dataset):
         action_tensors = []
 
         # Check if state is a sequence (has more than 1 dimension)
-        if len(samples[0][0].shape) > 1 and samples[0][0].shape[0] > 1:
+        if len(samples[-1][0].shape) > 1 and samples[-1][0].shape[0] > 1:
             self.is_sequence.value = True
         
         for state, action in samples:
