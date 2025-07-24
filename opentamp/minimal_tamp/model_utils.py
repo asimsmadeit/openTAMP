@@ -484,7 +484,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
-        mlp_input_dim = 2 * cnn_latent_dim + vec_dim
+        mlp_input_dim = cnn_latent_dim + vec_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
@@ -547,7 +547,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
-        mlp_input = torch.cat([max_pooled_img_features, last_img_latents, last_vec], dim=-1)
+        mlp_input = torch.cat([last_img_latents, last_vec], dim=-1)
         
         logits = self.mlp(mlp_input)
         
@@ -694,7 +694,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
-        mlp_input_dim = 2 * cnn_latent_dim + vec_dim
+        mlp_input_dim = cnn_latent_dim + vec_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
@@ -757,7 +757,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
-        mlp_input = torch.cat([max_pooled_img_features, last_img_latents, last_vec], dim=-1)
+        mlp_input = torch.cat([last_img_latents, last_vec], dim=-1)
         
         output = self.mlp(mlp_input)
         
