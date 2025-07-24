@@ -540,10 +540,10 @@ class ThreadSafeDataset(Dataset):
                 del removed_states
                 del removed_actions
         
-        self.validation_states = self.validation_states[-self.max_size//4:]
-        self.validation_actions = self.validation_actions[-self.max_size//4:]
-        self.states = self.states[-self.max_size:]
-        self.actions = self.actions[-self.max_size:]
+            self.validation_states = self.validation_states[-self.max_size//4:]
+            self.validation_actions = self.validation_actions[-self.max_size//4:]
+            self.states = self.states[-self.max_size:]
+            self.actions = self.actions[-self.max_size:]
                 
         # Update normalization after adding samples
         self.update_normalization()
