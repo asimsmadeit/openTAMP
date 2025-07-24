@@ -379,7 +379,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-4
+        self.lr = 1e-3
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -458,13 +458,24 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        self.cnn = nn.Sequential(
+        self.cnn1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
             nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Dropout(0.5),
+            nn.ReLU()
+        )
+        self.cnn2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Dropout(0.5),
             nn.ReLU()
         )
         # Add layer norm for max pooled features
@@ -507,7 +518,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
-        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
+        img_latents = self.cnn1(imgs)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
         # Create mask for valid timesteps (excluding padding)
@@ -528,7 +539,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
+        last_img_latents = self.cnn2(imgs[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
@@ -652,13 +663,24 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        self.cnn = nn.Sequential(
+        self.cnn1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
             nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Dropout(0.5),
+            nn.ReLU()
+        )
+        self.cnn2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Dropout(0.5),
             nn.ReLU()
         )
         # Add layer norm for max pooled features
@@ -701,7 +723,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_latents = self.cnn(imgs)
+        img_latents = self.cnn1(imgs)
         img_latents = img_latents.view(batch, seq, -1)
         
         # Create mask for valid timesteps (excluding padding)
@@ -722,7 +744,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
+        last_img_latents = self.cnn2(imgs[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
@@ -767,13 +789,13 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.ReLU(),
             nn.Flatten(),
             nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Dropout(0.5),
             nn.ReLU()
         )
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
             nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
+            nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4
