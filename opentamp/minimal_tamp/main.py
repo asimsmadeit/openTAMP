@@ -1042,7 +1042,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, running_flag=None, manager=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None):
         """
         Initializes the TrainServer.
         
@@ -1074,7 +1074,8 @@ class TrainServer():
         self.max_num_iter = 20000
         
         # Move model to GPU if available
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        cuda_is_available = torch.cuda.is_available()
+        self.device = torch.device("cuda" if cuda_is_available else "cpu")
         print(f"Model {self.policy_name} using device: {self.device}")
         self.model.to(self.device)
 
@@ -1242,13 +1243,13 @@ class TrainServer():
                         print(f"Model weights saved successfully to {final_path}")
 
                     # # --- Write iteration count to a separate file ---
-                    # iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
-                    # with open(iter_count_path, 'w') as f:
-                    #     f.write(str(iter_num_total))
+                    iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
+                    with open(iter_count_path, 'w') as f:
+                        f.write(str(iter_num_total))
 
                     # # --- Synchronize every 1000 steps ---
-                    # if iter_num_total % 1000 == 0:
-                    #     self.synchronize_with_other_models(iter_num_total)
+                    if iter_num_total % 1000 == 0:
+                        self.synchronize_with_other_models(iter_num_total)
 
                     # # Save sample datapoints
                     # if len(self.shared_dataset) > 0:
@@ -1409,7 +1410,7 @@ class TrainServer():
             if all_synced:
                 print(f"[TrainServer:{self.policy_name}] All models synchronized (within 200 steps). Proceeding.")
                 break
-            time.sleep(2)  # Wait before checking again
+            time.sleep(60)  # Wait before checking again
 
 def plot_training_curves(losses_path, save_path=None):
     """
@@ -1500,6 +1501,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     learning_rate = config.get('learning_rate', 0.001)
     separate_hl_param = config.get('separate_hl_param', False)
     img_prefix = config.get('img_prefix', None)
+    num_gpus = config.get('num_gpu', 1)
 
     # Read the domain file and extract action keys
     import json
@@ -1656,7 +1658,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             project_name=trial_name,
             model_lock=model_locks[policy],
             running_flag=train_server_flags[i],
-            manager=manager
+            manager=manager,
+            num_gpus=num_gpus
         )
         model_training_servers.append(model_training_server)
 
