@@ -675,17 +675,58 @@ class ThreadSafeDataset(Dataset):
             
             for s in selected_states:
                 if len(s.shape) > 1:
-                    # Add noise to the sequence
-                    noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                    s_with_noise = s + noise
+                    # More sophisticated data augmentation for sequences
+                    augmented_s = s.clone()
+                    
+                    # 1. Gaussian noise with varying intensity
+                    # noise_std = np.random.uniform(0.05, 0.15)
+                    # noise = torch.normal(0, noise_std, s.shape, device=self.device)
+                    # augmented_s = augmented_s + noise
+                    
+                    # 2. Random temporal dropout (randomly zero out some timesteps)
+                    if s.shape[0] > 1 and np.random.random() < 0.3:
+                        dropout_prob = np.random.uniform(0.1, 0.2)
+                        dropout_mask = torch.rand(s.shape[0], 1, device=self.device) > dropout_prob
+                        augmented_s = augmented_s * dropout_mask
+                    
+                    # # 3. Random temporal shift (circular shift)
+                    # if s.shape[0] > 2 and np.random.random() < 0.2:
+                    #     shift_amount = np.random.randint(1, min(3, s.shape[0]))
+                    #     augmented_s = torch.roll(augmented_s, shift_amount, dims=0)
+                    
+                    # 4. Feature-wise scaling
+                    # if np.random.random() < 0.3:
+                    #     scale_factor = torch.normal(1.0, 0.1, (1, s.shape[1]), device=self.device)
+                    #     scale_factor = torch.clamp(scale_factor, 0.8, 1.2)
+                    #     augmented_s = augmented_s * scale_factor
+                    
                     sequence_lengths.append(s.shape[0])
                 else:
-                    # Convert single state to sequence of length 1 and add noise
-                    noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                    s_with_noise = (s + noise).unsqueeze(0)
+                    # More sophisticated data augmentation for single states
+                    augmented_s = s.clone()
+                    
+                    # 1. Gaussian noise with varying intensity
+                    # noise_std = np.random.uniform(0.05, 0.15)
+                    # noise = torch.normal(0, noise_std, s.shape, device=self.device)
+                    # augmented_s = augmented_s + noise
+                    
+                    # # 2. Feature-wise scaling
+                    # if np.random.random() < 0.4:
+                    #     scale_factor = torch.normal(1.0, 0.1, s.shape, device=self.device)
+                    #     scale_factor = torch.clamp(scale_factor, 0.8, 1.2)
+                    #     augmented_s = augmented_s * scale_factor
+                    
+                    # 3. Random feature dropout
+                    # if np.random.random() < 0.2:
+                    #     dropout_prob = np.random.uniform(0.05, 0.15)
+                    #     dropout_mask = torch.rand(s.shape, device=self.device) > dropout_prob
+                    #     augmented_s = augmented_s * dropout_mask
+                    
+                    # Convert to sequence of length 1
+                    augmented_s = augmented_s.unsqueeze(0)
                     sequence_lengths.append(1)
                 
-                noisy_states.append(s_with_noise)
+                noisy_states.append(augmented_s)
             
             # Pad sequences to same length
             padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
