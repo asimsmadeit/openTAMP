@@ -539,7 +539,8 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-        last_img_latents = self.cnn2(imgs[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
+        imgs_seq = imgs.reshape(batch, seq, *self.img_shape)
+        last_img_latents = self.cnn2(imgs_seq[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
@@ -735,7 +736,6 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         # Apply mask to image latents before max pooling
         masked_img_latents = img_latents.clone()
         masked_img_latents[~mask] = float('-inf')  # Set padded positions to -inf for max pooling
-        
         # Max pool across valid timesteps for image features only
         max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
         
@@ -744,7 +744,9 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-        last_img_latents = self.cnn2(imgs[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
+
+        imgs_seq = imgs.reshape(batch, seq, *self.img_shape)
+        last_img_latents = self.cnn2(imgs_seq[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
