@@ -138,7 +138,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             else:
                 hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
 
-            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
             if separate_hl_param:
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -147,7 +147,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                     else:
                         hl_param_input = concat_vec
-                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
+                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
             else:
                 hl_param_policy_name = 'hl_param'
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -155,7 +155,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                 else:
                     hl_param_input = concat_vec
-                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
+                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
         
         ll_policy_name = acts[hl_action]
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param, past_action]), hl_param, acts[hl_action])
@@ -166,7 +166,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
         with torch.no_grad():
-            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
+            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
     
         # Take step in environment
         next_observation, reward, done, truncated, info = env.step(action)
@@ -290,7 +290,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             else:
                 hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
 
-            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().cpu().numpy()
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
             if separate_hl_param:
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -299,7 +299,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                     else:
                         hl_param_input = concat_vec
-                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
+                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
             else:
                 hl_param_policy_name = 'hl_param'
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -307,7 +307,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                     hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                 else:
                     hl_param_input = concat_vec_norm
-                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().cpu().numpy()
+                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
@@ -323,7 +323,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
             
             with torch.no_grad():
-                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().cpu().numpy()
+                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
         
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
@@ -406,7 +406,7 @@ class ThreadSafeDataset(Dataset):
             all_states_np = []
             for state in all_states:
                 if isinstance(state, torch.Tensor):
-                    all_states_np.append(state.cpu().numpy())
+                    all_states_np.append(state.detach().cpu().numpy())
                 else:
                     all_states_np.append(state)
             
@@ -496,20 +496,20 @@ class ThreadSafeDataset(Dataset):
         for state, action in samples:
             # Convert to torch tensors and move to device immediately
             if isinstance(state, np.ndarray):
-                state_tensor = torch.FloatTensor(state).cpu().numpy()
+                state_tensor = torch.FloatTensor(state).detach().cpu().numpy()
             else:
-                state_tensor = torch.FloatTensor(state).cpu().numpy()
+                state_tensor = torch.FloatTensor(state).detach().cpu().numpy()
             
             if isinstance(action, np.ndarray):
                 if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
-                    action_tensor = torch.LongTensor(action).cpu().numpy()
+                    action_tensor = torch.LongTensor(action).detach().cpu().numpy()
                 else:
-                    action_tensor = torch.FloatTensor(action).cpu().numpy()
+                    action_tensor = torch.FloatTensor(action).detach().cpu().numpy()
             else:
                 if isinstance(action, int):
-                    action_tensor = torch.LongTensor([action]).cpu().numpy()
+                    action_tensor = torch.LongTensor([action]).detach().cpu().numpy()
                 else:
-                    action_tensor = torch.FloatTensor(action).cpu().numpy()
+                    action_tensor = torch.FloatTensor(action).detach().cpu().numpy()
 
             # Check if state is a sequence (has more than 1 dimension)
             if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
@@ -527,24 +527,15 @@ class ThreadSafeDataset(Dataset):
                 self.actions.extend(action_tensors)
 
             # Explicitly deallocate memory for removed validation data
-            if len(self.validation_states) > self.max_size//4:
-                removed_validation_states = self.validation_states[:-self.max_size//4]
-                removed_validation_actions = self.validation_actions[:-self.max_size//4]
-                del removed_validation_states
-                del removed_validation_actions
+            while len(self.validation_states) > self.max_size//4:
+                del self.validation_states[0]
+                del self.validation_actions[0]
             
             # Explicitly deallocate memory for removed training data
-            if len(self.states) > self.max_size:
-                removed_states = self.states[:-self.max_size]
-                removed_actions = self.actions[:-self.max_size]
-                del removed_states
-                del removed_actions
+            while len(self.states) > self.max_size:
+                del self.states[0]
+                del self.actions[0]
         
-            self.validation_states = self.validation_states[-self.max_size//4:]
-            self.validation_actions = self.validation_actions[-self.max_size//4:]
-            self.states = self.states[-self.max_size:]
-            self.actions = self.actions[-self.max_size:]
-                
         # Update normalization after adding samples
         self.update_normalization()
         # Save normalization stats every time the dataset is modified
@@ -1348,8 +1339,8 @@ class TrainServer():
                 
                 # Create a dictionary with the samples
                 samples_data = {
-                    'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
-                    'actions': sample_actions.cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
+                    'states': sample_states.detach().cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
+                    'actions': sample_actions.detach().cpu().numpy() if isinstance(sample_actions, torch.Tensor) else sample_actions,
                     'timestamp': time.time(),
                     'iteration': 'final'
                 }
