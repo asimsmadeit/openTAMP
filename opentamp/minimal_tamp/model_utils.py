@@ -484,7 +484,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
-        mlp_input_dim = cnn_latent_dim + vec_dim
+        mlp_input_dim = cnn_latent_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
@@ -694,7 +694,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
-        mlp_input_dim = cnn_latent_dim + vec_dim
+        mlp_input_dim = cnn_latent_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim),
             nn.ReLU(),
@@ -804,7 +804,7 @@ class ImageVecMLPNetMSE(nn.Module):
         )
 
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
+            nn.Linear(cnn_latent_dim, hidden_dim),
             nn.ReLU(),
             nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
