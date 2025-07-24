@@ -561,13 +561,17 @@ class ThreadSafeDataset(Dataset):
             return None, None
 
         with self.data_lock:
-            if len(self.validation_states) <= self.batch_size:
-                indices = range(len(self.validation_states))
-            else:
-                indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
+            val_states_snapshot = self.validation_states.copy()
+            val_actions_snapshot = self.validation_actions.copy()
+        
+        # Work with the snapshot outside the lock
+        if len(val_states_snapshot) <= self.batch_size:
+            indices = range(len(val_states_snapshot))
+        else:
+            indices = np.random.choice(len(val_states_snapshot), self.batch_size, replace=False)
 
-            selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
-            selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
+        selected_states = [self.normalize(torch.tensor(val_states_snapshot[i])) for i in indices]
+        selected_actions = [torch.tensor(val_actions_snapshot[i]) for i in indices]
 
         if self.policy_name == 'hl':
            selected_actions = [a.long() for a in selected_actions]
@@ -658,13 +662,17 @@ class ThreadSafeDataset(Dataset):
             return None, None
         
         with self.data_lock:
-            if len(self.states) <= self.batch_size:
-                indices = range(len(self.states))
-            else:
-                indices = np.random.choice(len(self.states), self.batch_size, replace=False)
-            
-            selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
-            selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
+            states_snapshot = self.states.copy()
+            actions_snapshot = self.actions.copy()
+        
+        # Work with the snapshot outside the lock
+        if len(states_snapshot) <= self.batch_size:
+            indices = range(len(states_snapshot))
+        else:
+            indices = np.random.choice(len(states_snapshot), self.batch_size, replace=False)
+
+        selected_states = [self.normalize(torch.tensor(states_snapshot[i])) for i in indices]
+        selected_actions = [torch.tensor(actions_snapshot[i]) for i in indices]
 
         if self.policy_name == 'hl':
            selected_actions = [a.long() for a in selected_actions]
