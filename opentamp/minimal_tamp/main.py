@@ -682,8 +682,8 @@ class ThreadSafeDataset(Dataset):
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(1, len(s)+1) for s in selected_states]
-            selected_states = [s[:random_indices] for s in selected_states]
-            selected_actions = [a[random_indices-1] for a in selected_actions]
+            selected_states = [s[:random_indices[i]] for i, s in enumerate(selected_states)]
+            selected_actions = [a[random_indices[i]-1] for i, a in enumerate(selected_actions)]
 
         if self.policy_name == 'hl':
            selected_actions = [a.long() for a in selected_actions]
