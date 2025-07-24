@@ -1033,7 +1033,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, running_flag=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, project_name="", model_lock=None, running_flag=None, manager=None):
         """
         Initializes the TrainServer.
         
@@ -1045,13 +1045,20 @@ class TrainServer():
             model_save_path: Path to save model weights
             project_name: Name for logging (default: "")
             model_lock: Lock for the model
+            running_flag: Shared flag for controlling the server
+            manager: Multiprocessing manager for shared objects
         """
         self.model = model
         self.shared_dataset = shared_dataset
         self.policy_name = policy_name
         self.model_save_path = model_save_path
-        self.losses = []
-        self.validation_losses = []
+        # Use shared lists for losses if manager is provided
+        if manager is not None:
+            self.losses = manager.list()
+            self.validation_losses = manager.list()
+        else:
+            self.losses = []
+            self.validation_losses = []
         self.project_name = project_name
         self.use_wandb = False
         self.learning_rate = model.lr
@@ -1184,8 +1191,8 @@ class TrainServer():
                         try:
                             # Save training and validation losses to file
                             losses_data = {
-                                'training_losses': self.losses,
-                                'validation_losses': self.validation_losses
+                                'training_losses': list(self.losses),
+                                'validation_losses': list(self.validation_losses)
                             }
                             losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
                             
@@ -1200,7 +1207,7 @@ class TrainServer():
                             os.replace(temp_losses_path, losses_path)
                             
                             if iter_num % 100 == 0:  # Print less frequently
-                                val_loss_str = f", val_loss: {self.validation_losses[-1]:.6f}" if len(self.validation_losses) > 0 else ""
+                                val_loss_str = f", val_loss: {list(self.validation_losses)[-1]:.6f}" if len(self.validation_losses) > 0 else ""
                                 print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
                                 
                         except Exception as e:
@@ -1307,8 +1314,8 @@ class TrainServer():
         # Save training losses
         try:
             losses_data = {
-                'training_losses': self.losses,
-                'validation_losses': self.validation_losses
+                'training_losses': list(self.losses),
+                'validation_losses': list(self.validation_losses)
             }
             losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
             
@@ -1342,12 +1349,14 @@ class TrainServer():
             # Final wandb logging
             if self.use_wandb:
                 try:
+                    losses_list = list(self.losses)
+                    val_losses_list = list(self.validation_losses)
                     log_data = {
-                        "final_avg_loss": sum(self.losses[-100:]) / min(100, len(self.losses)),
-                        "total_iterations": len(self.losses)
+                        "final_avg_loss": sum(losses_list[-100:]) / min(100, len(losses_list)),
+                        "total_iterations": len(losses_list)
                     }
-                    if len(self.validation_losses) > 0:
-                        log_data["final_avg_val_loss"] = sum(self.validation_losses[-100:]) / min(100, len(self.validation_losses))
+                    if len(val_losses_list) > 0:
+                        log_data["final_avg_val_loss"] = sum(val_losses_list[-100:]) / min(100, len(val_losses_list))
                     wandb.log(log_data)
                     wandb.save(losses_path)
                     wandb.finish()
@@ -1415,27 +1424,24 @@ def plot_training_curves(losses_path, save_path=None):
             print("No training losses found in the file")
             return
         
-        plt.figure(figsize=(12, 6))
+        plt.figure(figsize=(10, 6))
         
         # Plot training loss
-        plt.subplot(1, 2, 1)
-        plt.plot(training_losses, label='Training Loss', alpha=0.7)
-        plt.title('Training Loss Over Time')
-        plt.xlabel('Iteration')
+        plt.plot(training_losses, label='Training Loss', alpha=0.7, linewidth=1.5)
+        
+        # Plot validation loss if available
+        if validation_losses:
+            # Since validation is computed every 10 iterations, we need to adjust the x-axis
+            validation_x = [i * 10 for i in range(len(validation_losses))]
+            plt.plot(validation_x, validation_losses, label='Validation Loss', color='orange', alpha=0.7, linewidth=1.5, marker='o', markersize=3)
+        
+        plt.title('Training and Validation Loss Over Time')
+        plt.xlabel('Training Iteration')
         plt.ylabel('Loss')
         plt.legend()
         plt.grid(True, alpha=0.3)
         
-        # Plot validation loss if available
-        if validation_losses:
-            plt.subplot(1, 2, 2)
-            plt.plot(validation_losses, label='Validation Loss', color='orange', alpha=0.7)
-            plt.title('Validation Loss Over Time')
-            plt.xlabel('Validation Check')
-            plt.ylabel('Loss')
-            plt.legend()
-            plt.grid(True, alpha=0.3)
-        
+        # Add some styling
         plt.tight_layout()
         
         if save_path:
@@ -1640,7 +1646,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             model_save_path=trial_path + "/weights",
             project_name=trial_name,
             model_lock=model_locks[policy],
-            running_flag=train_server_flags[i]
+            running_flag=train_server_flags[i],
+            manager=manager
         )
         model_training_servers.append(model_training_server)
 
