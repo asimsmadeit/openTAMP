@@ -9,7 +9,6 @@ import numpy as np
 from collections import OrderedDict
 from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, MSELSTMNetMinLoss, SimpleNetMSE, ImageVecLSTMNetCrossEntropy, ImageVecLSTMNetMinLoss, ImageVecMLPNetMSE, ImageVecMaxPoolNetCrossEntropy, ImageVecMaxPoolNetMinLoss
 
-
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
     x0_particles = env.get_state()[-10000:].reshape(5000, 2)
@@ -38,13 +37,13 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 2 * 60,      # seconds
-    'time_before_rollout': 5 * 60,    # seconds
-    'total_run_time': 5 * 60,         # seconds
+    'time_before_train': 5 * 60,      # seconds
+    'time_before_rollout': 15 * 60,    # seconds
+    'total_run_time': 15 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     # Training parameters
-    'batch_size': 16,                 # Batch size for training
+    'batch_size': 32,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
     'img_prefix': 3 * 64 * 64
