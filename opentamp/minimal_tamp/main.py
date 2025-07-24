@@ -535,8 +535,8 @@ class ThreadSafeDataset(Dataset):
             while len(self.states) > self.max_size:
                 del self.states[0]
                 del self.actions[0]
-        
-        print(f'Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
+
+        print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
 
         # Update normalization after adding samples
         self.update_normalization()
