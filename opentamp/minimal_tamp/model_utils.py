@@ -463,20 +463,23 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.Dropout(0.5),
-            nn.ReLU()
+            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
+            nn.Flatten(),              # Output: (32,)
+            nn.Linear(32, cnn_latent_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3)
         )
+
         self.cnn2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.Dropout(0.5),
-            nn.ReLU()
+            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
+            nn.Flatten(),              # Output: (32,)
+            nn.Linear(32, cnn_latent_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3)
         )
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
@@ -488,7 +491,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-5
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -582,7 +585,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-5
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -669,21 +672,25 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.Dropout(0.5),
-            nn.ReLU()
+            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
+            nn.Flatten(),              # Output: (32,)
+            nn.Linear(32, cnn_latent_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3)
         )
+
         self.cnn2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.Dropout(0.5),
-            nn.ReLU()
+            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
+            nn.Flatten(),              # Output: (32,)
+            nn.Linear(32, cnn_latent_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3)
         )
+
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
@@ -694,7 +701,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
             nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-5
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -789,18 +796,20 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.ReLU(),
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.Dropout(0.5),
-            nn.ReLU()
+            nn.AdaptiveAvgPool2d(1),   # Output: (32, 1, 1)
+            nn.Flatten(),              # Output: (32,)
+            nn.Linear(32, cnn_latent_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3)
         )
+
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
             nn.ReLU(),
             nn.Dropout(0.3),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-5
+        self.lr = 1e-4
     
     def forward(self, x):
         # x: [batch, img_dim + vec_dim]
