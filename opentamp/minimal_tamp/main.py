@@ -399,7 +399,8 @@ class ThreadSafeDataset(Dataset):
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
-        all_states = list(self.states) + list(self.validation_states)
+        with self.data_lock:
+            all_states = list(self.states) + list(self.validation_states)
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -517,13 +518,28 @@ class ThreadSafeDataset(Dataset):
             state_tensors.append(state_tensor)
             action_tensors.append(action_tensor)
         
-        if is_validation:
-            self.validation_states.extend(state_tensors)
-            self.validation_actions.extend(action_tensors)
-        else:
-            self.states.extend(state_tensors)
-            self.actions.extend(action_tensors)
+        with self.data_lock:
+            if is_validation:
+                self.validation_states.extend(state_tensors)
+                self.validation_actions.extend(action_tensors)
+            else:
+                self.states.extend(state_tensors)
+                self.actions.extend(action_tensors)
 
+            # Explicitly deallocate memory for removed validation data
+            if len(self.validation_states) > self.max_size//4:
+                removed_validation_states = self.validation_states[:-self.max_size//4]
+                removed_validation_actions = self.validation_actions[:-self.max_size//4]
+                del removed_validation_states
+                del removed_validation_actions
+            
+            # Explicitly deallocate memory for removed training data
+            if len(self.states) > self.max_size:
+                removed_states = self.states[:-self.max_size]
+                removed_actions = self.actions[:-self.max_size]
+                del removed_states
+                del removed_actions
+        
         self.validation_states = self.validation_states[-self.max_size//4:]
         self.validation_actions = self.validation_actions[-self.max_size//4:]
         self.states = self.states[-self.max_size:]
@@ -1178,7 +1194,7 @@ class TrainServer():
                             }
                             # Add validation loss if available
                             if len(self.validation_losses) > 0:
-                                log_data["validation_loss"] = self.validation_losses[-1]
+                                log_data["validation_loss"] = list(self.validation_losses)[-1]
                             # Also log the learning rate if using cosine scheduling
                             if self.policy_name[:2] == 'hl':
                                 log_data["learning_rate"] = current_lr
