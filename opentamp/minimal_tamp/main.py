@@ -492,6 +492,10 @@ class ThreadSafeDataset(Dataset):
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
         state_tensors = []
         action_tensors = []
+
+        # Check if state is a sequence (has more than 1 dimension)
+        if len(samples[0].shape) > 1 and samples[0].shape[0] > 1:
+            self.is_sequence.value = True
         
         for state, action in samples:
             # Convert to torch tensors and move to device immediately
@@ -511,20 +515,24 @@ class ThreadSafeDataset(Dataset):
                 else:
                     action_tensor = torch.FloatTensor(action).detach().cpu().numpy()
 
-            # Check if state is a sequence (has more than 1 dimension)
-            if len(state_tensor.shape) > 1 and state_tensor.shape[0] > 1:
-                self.is_sequence.value = True
-
             state_tensors.append(state_tensor)
             action_tensors.append(action_tensor)
         
         with self.data_lock:
             if is_validation:
-                self.validation_states.extend(state_tensors)
-                self.validation_actions.extend(action_tensors)
+                if self.is_sequence.value:
+                    self.validation_states.extend([state_tensors[-1]])
+                    self.validation_actions.extend([action_tensors])
+                else:
+                    self.validation_states.extend(state_tensors)
+                    self.validation_actions.extend(action_tensors)
             else:
-                self.states.extend(state_tensors)
-                self.actions.extend(action_tensors)
+                if self.is_sequence.value:
+                    self.states.extend([state_tensors[-1]])
+                    self.actions.extend([action_tensors])
+                else:
+                    self.states.extend(state_tensors)
+                    self.actions.extend(action_tensors)
 
             # Explicitly deallocate memory for removed validation data
             while len(self.validation_states) > self.max_size//4:
@@ -568,7 +576,39 @@ class ThreadSafeDataset(Dataset):
 
             selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
             selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
+        
+        if self.is_sequence.value:
+            # For sequence data, sample random prefixes
+            sampled_states = []
+            sampled_actions = []
+            
+            for i, (state, action) in enumerate(zip(selected_states, selected_actions)):
+                if len(state.shape) > 1:  # Sequence state
+                    seq_len = state.shape[0]
+                    # Sample random prefix length (1 to full sequence length)
+                    prefix_len = np.random.randint(1, seq_len + 1)
+                    sampled_state = state[:prefix_len]
+                    
+                    # If action is also a sequence, take corresponding prefix
+                    if isinstance(action, torch.Tensor) and len(action.shape) > 1:
+                        sampled_action = action[prefix_len-1]
+                    elif isinstance(action, list):
+                        sampled_action = action[prefix_len-1]
+                    else:
+                        # Single action for entire sequence
+                        sampled_action = action
+                else:
+                    # Single state, keep as is
+                    sampled_state = state
+                    sampled_action = action
+                
+                sampled_states.append(sampled_state)
+                sampled_actions.append(sampled_action)
+            
+            selected_states = sampled_states
+            selected_actions = sampled_actions
 
+        # Convert actions to long tensor if needed
         if self.policy_name == 'hl':
            selected_actions = [a.long() for a in selected_actions]
 
@@ -666,6 +706,38 @@ class ThreadSafeDataset(Dataset):
             selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
 
+        if self.is_sequence.value:
+            # For sequence data, sample random prefixes
+            sampled_states = []
+            sampled_actions = []
+            
+            for i, (state, action) in enumerate(zip(selected_states, selected_actions)):
+                if len(state.shape) > 1:  # Sequence state
+                    seq_len = state.shape[0]
+                    # Sample random prefix length (1 to full sequence length)
+                    prefix_len = np.random.randint(1, seq_len + 1)
+                    sampled_state = state[:prefix_len]
+                    
+                    # If action is also a sequence, take corresponding prefix
+                    if isinstance(action, torch.Tensor) and len(action.shape) > 1:
+                        sampled_action = action[prefix_len-1]
+                    elif isinstance(action, list):
+                        sampled_action = action[prefix_len-1]
+                    else:
+                        # Single action for entire sequence
+                        sampled_action = action
+                else:
+                    # Single state, keep as is
+                    sampled_state = state
+                    sampled_action = action
+                
+                sampled_states.append(sampled_state)
+                sampled_actions.append(sampled_action)
+            
+            selected_states = sampled_states
+            selected_actions = sampled_actions
+
+
         if self.policy_name == 'hl':
            selected_actions = [a.long() for a in selected_actions]
         
@@ -686,10 +758,10 @@ class ThreadSafeDataset(Dataset):
                     # augmented_s = augmented_s + noise
                     
                     # 2. Random temporal dropout (randomly zero out some timesteps)
-                    if s.shape[0] > 1 and np.random.random() < 0.3:
-                        dropout_prob = np.random.uniform(0.1, 0.2)
-                        dropout_mask = torch.rand(s.shape[0], 1, device=self.device) > dropout_prob
-                        augmented_s = augmented_s * dropout_mask
+                    # if s.shape[0] > 1 and np.random.random() < 0.3:
+                    #     dropout_prob = np.random.uniform(0.1, 0.2)
+                    #     dropout_mask = torch.rand(s.shape[0], 1, device=self.device) > dropout_prob
+                    #     augmented_s = augmented_s * dropout_mask
                     
                     # # 3. Random temporal shift (circular shift)
                     # if s.shape[0] > 2 and np.random.random() < 0.2:
