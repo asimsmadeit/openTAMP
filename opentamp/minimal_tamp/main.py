@@ -543,6 +543,8 @@ class ThreadSafeDataset(Dataset):
         # Save normalization stats every time the dataset is modified
         self.save_normalization()
 
+        time.sleep(1)
+
     def get_all_data(self):
         # Normalize states and return
         with self.data_lock:
@@ -1283,14 +1285,14 @@ class TrainServer():
                         os.replace(temp_path, final_path)
                         print(f"Model weights saved successfully to {final_path}")
 
-                    # # --- Write iteration count to a separate file ---
-                    iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
-                    with open(iter_count_path, 'w') as f:
-                        f.write(str(iter_num_total))
+                    # # # --- Write iteration count to a separate file ---
+                    # iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
+                    # with open(iter_count_path, 'w') as f:
+                    #     f.write(str(iter_num_total))
 
-                    # # --- Synchronize every 1000 steps ---
-                    if iter_num_total % 1000 == 0:
-                        self.synchronize_with_other_models(iter_num_total)
+                    # # # --- Synchronize every 1000 steps ---
+                    # if iter_num_total % 1000 == 0:
+                    #     self.synchronize_with_other_models(iter_num_total)
 
                     # # Save sample datapoints
                     # if len(self.shared_dataset) > 0:
