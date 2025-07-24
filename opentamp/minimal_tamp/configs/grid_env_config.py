@@ -42,6 +42,7 @@ config = {
     'total_run_time': 15 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
+    'num_gpu': 2,
     # Training parameters
     'batch_size': 32,                 # Batch size for training
     'learning_rate': 0.00001, 
