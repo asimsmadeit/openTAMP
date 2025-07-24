@@ -561,8 +561,9 @@ class ThreadSafeDataset(Dataset):
             return None, None
 
         with self.data_lock:
-            val_states_snapshot = self.validation_states.copy()
-            val_actions_snapshot = self.validation_actions.copy()
+            # Create deep copies since validation_states/actions are list proxies - this ensures independent copies
+            val_states_snapshot = copy.deepcopy(list(self.validation_states))
+            val_actions_snapshot = copy.deepcopy(list(self.validation_actions))
         
         # Work with the snapshot outside the lock
         if len(val_states_snapshot) <= self.batch_size:
@@ -662,8 +663,8 @@ class ThreadSafeDataset(Dataset):
             return None, None
         
         with self.data_lock:
-            states_snapshot = self.states.copy()
-            actions_snapshot = self.actions.copy()
+            states_snapshot = copy.deepcopy(list(self.states))
+            actions_snapshot = copy.deepcopy(list(self.actions))
         
         # Work with the snapshot outside the lock
         if len(states_snapshot) <= self.batch_size:
