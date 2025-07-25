@@ -866,7 +866,7 @@ class PlanServer():
         3. Shares collected data with the TrainServer
         """
         start_time = time.time()
-        while self.running_flag.value and time.time() - start_time < 60 * 5:
+        while self.running_flag.value and time.time() - start_time < 60 * 20:
             # Check if there's a trajectory to use
             trajectory = None
             r = random.random()
