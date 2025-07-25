@@ -76,6 +76,8 @@ class FloorplanEnvOneroom(gym.Env):
         # Transpose from (H,W,C) to (C,H,W) and flatten
         if len(render_output.shape) == 3:
             render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+        else:
+            render_output = render_output.astype(np.float32).copy()
         return render_output.flatten() / 127.5 - 1.
 
     def in_same_room(self, pos1, pos2):
@@ -481,14 +483,22 @@ class FloorplanEnvOneroom(gym.Env):
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
         # Draw the first 100 particles as very faint dots
-        particle_color = (128, 128, 128, 100)  # Gray with low alpha for faintness
+        particle_color = (128, 128, 128)  # Gray with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
+        pixel_particles = []
         for i in range(min(1000, len(self.particles))):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
             # Draw small circles for particles with radius 2
-            pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
+            # pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
+            pixel_particles.append(pixel_particle)
+
+        pixel_particles = np.stack(pixel_particles)
+
+        if pixel_particles.shape[0] > 0:
+            avg_pixel_pos = tuple(map(int, np.mean(pixel_particles, axis=0)))
+            pygame.draw.circle(particle_surface, particle_color, avg_pixel_pos, 2)
         
         # Blit the particle surface onto the main screen
         screen.blit(particle_surface, (0, 0))
