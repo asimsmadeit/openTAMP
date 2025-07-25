@@ -1196,6 +1196,10 @@ class TrainServer():
         3. Logs training metrics
         4. Computes and tracks validation loss
         """
+
+        torch.set_num_threads(2)
+        torch.set_num_interop_threads(2)
+
         # Initial training with existing data
         iter_num = 0
         iter_num_total = 0
@@ -1318,12 +1322,12 @@ class TrainServer():
                         os.replace(temp_path, final_path)
                         print(f"Model weights saved successfully to {final_path}")
 
-                    # # # --- Write iteration count to a separate file ---
+                    # # # # --- Write iteration count to a separate file ---
                     # iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
                     # with open(iter_count_path, 'w') as f:
                     #     f.write(str(iter_num_total))
 
-                    # # # --- Synchronize every 1000 steps ---
+                    # # --- Synchronize every 1000 steps ---
                     # if iter_num_total % 1000 == 0:
                     #     self.synchronize_with_other_models(iter_num_total)
 
