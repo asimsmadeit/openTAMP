@@ -461,11 +461,18 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         self.cnn1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
-            nn.Flatten(),              # Output: (32,)
-            nn.Linear(32, cnn_latent_dim),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveMaxPool2d(1),   # Output: (128, 1, 1)
+            nn.Flatten(),              # Output: (128,)
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(64, cnn_latent_dim),
             nn.ReLU(),
             nn.Dropout(0.3)
         )
@@ -473,11 +480,18 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         self.cnn2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
-            nn.Flatten(),              # Output: (32,)
-            nn.Linear(32, cnn_latent_dim),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveMaxPool2d(1),   # Output: (128, 1, 1)
+            nn.Flatten(),              # Output: (128,)
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(64, cnn_latent_dim),
             nn.ReLU(),
             nn.Dropout(0.3)
         )
@@ -486,10 +500,16 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
-            nn.Linear(mlp_input_dim, hidden_dim),
+            nn.Linear(mlp_input_dim, hidden_dim * 2),
             nn.ReLU(),
             nn.Dropout(0.3),
-            nn.Linear(hidden_dim, output_dim)
+            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim // 2, output_dim)
         )
         self.lr = 1e-4
 
@@ -670,11 +690,18 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         self.cnn1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
-            nn.Flatten(),              # Output: (32,)
-            nn.Linear(32, cnn_latent_dim),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveMaxPool2d(1),   # Output: (128, 1, 1)
+            nn.Flatten(),              # Output: (128,)
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(64, cnn_latent_dim),
             nn.ReLU(),
             nn.Dropout(0.3)
         )
@@ -682,11 +709,18 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         self.cnn2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.AdaptiveMaxPool2d(1),   # Output: (32, 1, 1)
-            nn.Flatten(),              # Output: (32,)
-            nn.Linear(32, cnn_latent_dim),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveMaxPool2d(1),   # Output: (128, 1, 1)
+            nn.Flatten(),              # Output: (128,)
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(64, cnn_latent_dim),
             nn.ReLU(),
             nn.Dropout(0.3)
         )
@@ -696,10 +730,16 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
-            nn.Linear(mlp_input_dim, hidden_dim),
+            nn.Linear(mlp_input_dim, hidden_dim * 2),
             nn.ReLU(),
             nn.Dropout(0.3),
-            nn.Linear(hidden_dim, output_dim)
+            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim // 2, output_dim)
         )
         self.lr = 1e-4
 
@@ -794,20 +834,33 @@ class ImageVecMLPNetMSE(nn.Module):
         self.cnn = nn.Sequential(
             nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.AdaptiveAvgPool2d(1),   # Output: (32, 1, 1)
-            nn.Flatten(),              # Output: (32,)
-            nn.Linear(32, cnn_latent_dim),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveAvgPool2d(1),   # Output: (128, 1, 1)
+            nn.Flatten(),              # Output: (128,)
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(64, cnn_latent_dim),
             nn.ReLU(),
             nn.Dropout(0.3)
         )
 
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim, hidden_dim),
+            nn.Linear(cnn_latent_dim, hidden_dim * 2),
             nn.ReLU(),
             nn.Dropout(0.3),
-            nn.Linear(hidden_dim, output_dim)
+            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(hidden_dim // 2, output_dim)
         )
         self.lr = 1e-4
     
