@@ -29,24 +29,24 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecMaxPoolNetCrossEntropy((3, 256, 256), 4, 2),
-        'hl_param_navigate_to_target': ImageVecMaxPoolNetMinLoss((3, 256, 256), 4, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 256, 256), 6, 2)
+        'hl': ImageVecMaxPoolNetCrossEntropy((3, 128, 128), 4, 2),
+        'hl_param_navigate_to_target': ImageVecMaxPoolNetMinLoss((3, 128, 128), 4, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 128, 128), 6, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,
     'num_rollout_servers': 8,
-    'time_before_train': 20 * 60,      # seconds
-    'time_before_rollout': 40 * 60,    # seconds
-    'total_run_time': 40 * 60,         # seconds
+    'time_before_train': 5 * 60,      # seconds
+    'time_before_rollout': 10 * 60,    # seconds
+    'total_run_time': 10 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
     # Training parameters
-    'batch_size': 64,                 # Batch size for training
+    'batch_size': 16,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
-    'img_prefix': 3 * 64 * 64
+    'img_prefix': 3 * 128 * 128
 }
 
 def get_config():
