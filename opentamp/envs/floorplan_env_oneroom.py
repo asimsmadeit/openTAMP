@@ -439,7 +439,7 @@ class FloorplanEnvOneroom(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 32.
+        sq_height = 256.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
@@ -458,7 +458,7 @@ class FloorplanEnvOneroom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 2
+        circle_radius = 8
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, IS_EGOCENTRIC))
