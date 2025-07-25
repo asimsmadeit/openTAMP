@@ -17,8 +17,8 @@ import glob
 import importlib
 import multiprocessing as mp
 mp.set_start_method('spawn', force=True)
-torch.set_num_threads(8)
-torch.set_num_interop_threads(8)
+torch.set_num_threads(2)
+torch.set_num_interop_threads(2)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 60
@@ -1196,9 +1196,6 @@ class TrainServer():
         3. Logs training metrics
         4. Computes and tracks validation loss
         """
-
-        torch.set_num_threads(2)
-        torch.set_num_interop_threads(2)
 
         # Initial training with existing data
         iter_num = 0
