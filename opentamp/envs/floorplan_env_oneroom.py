@@ -478,8 +478,8 @@ class FloorplanEnvOneroom(gym.Env):
                 pygame.draw.line(screen, black, tuple(wall[0] * interior/8 + edge_width), tuple(wall[1] * interior/8 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        if np.linalg.norm(self.position - self.target) < 2.0:
-            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        # if np.linalg.norm(self.position - self.target) < 2.0:
+        pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
         # Draw the first 100 particles as very faint dots
@@ -498,7 +498,7 @@ class FloorplanEnvOneroom(gym.Env):
 
         if pixel_particles.shape[0] > 0:
             avg_pixel_pos = tuple(map(int, np.mean(pixel_particles, axis=0)))
-            pygame.draw.circle(particle_surface, particle_color, avg_pixel_pos, 2)
+            # pygame.draw.circle(particle_surface, particle_color, avg_pixel_pos, 2)
         
         # Blit the particle surface onto the main screen
         screen.blit(particle_surface, (0, 0))
