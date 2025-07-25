@@ -439,11 +439,11 @@ class FloorplanEnvOneroom(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 64.
+        sq_height = 32.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
-        edge_width = 6.
+        edge_width = 2.
 
         # Set up colors
         black = (0, 0, 0)

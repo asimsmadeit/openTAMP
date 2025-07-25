@@ -29,9 +29,9 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecMaxPoolNetCrossEntropy((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_target': ImageVecMaxPoolNetMinLoss((3, 64, 64), 4, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2)
+        'hl': ImageVecMaxPoolNetCrossEntropy((3, 32, 32), 4, 2),
+        'hl_param_navigate_to_target': ImageVecMaxPoolNetMinLoss((3, 32, 32), 4, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 32, 32), 6, 2)
     },
     # Experiment control parameters
     'num_plan_servers': 8,
