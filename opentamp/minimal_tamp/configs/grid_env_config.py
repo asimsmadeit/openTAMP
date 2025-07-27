@@ -11,13 +11,11 @@ from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, M
 
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
-    x0_particles = env.get_state()[2:4].reshape(1, 2).repeat(5000, 0)
-    print(x0_particles.shape)
+    x0_particles = env.get_state()[-10000:].reshape(5000, 2)
     belief_dict["rob"] = x0_particles
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
-
 
 config = {
     'trial_name': 'sample_grid_belief_maxpool_longrun',
@@ -30,7 +28,9 @@ config = {
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
         'hl': ImageVecMaxPoolNetCrossEntropy((3, 128, 128), 4, 2),
+        'hl_param_navigate_to_vantage_and_observe': ImageVecMaxPoolNetMinLoss((3, 128, 128), 4, 2),
         'hl_param_navigate_to_target': ImageVecMaxPoolNetMinLoss((3, 128, 128), 4, 2),
+        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 128, 128), 6, 2),
         'navigate_to_target': ImageVecMLPNetMSE((3, 128, 128), 6, 2)
     },
     # Experiment control parameters

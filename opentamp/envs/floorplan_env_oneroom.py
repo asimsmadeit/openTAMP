@@ -478,12 +478,12 @@ class FloorplanEnvOneroom(gym.Env):
                 pygame.draw.line(screen, black, tuple(wall[0] * interior/12 + edge_width), tuple(wall[1] * interior/12 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        # if np.linalg.norm(self.position - self.target) < 2.0:
-        pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        if np.linalg.norm(self.position - self.target) < 2.0:
+            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
         # Draw the first 100 particles as very faint dots
-        particle_color = (128, 128, 128)  # Gray with low alpha for faintness
+        particle_color = (128, 128, 128, 100)  # Gray with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         pixel_particles = []
@@ -491,7 +491,7 @@ class FloorplanEnvOneroom(gym.Env):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
             # Draw small circles for particles with radius 2
-            # pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
+            pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
             pixel_particles.append(pixel_particle)
 
         pixel_particles = np.stack(pixel_particles)
