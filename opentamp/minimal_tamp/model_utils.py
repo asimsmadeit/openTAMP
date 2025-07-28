@@ -817,7 +817,7 @@ class ImageVecMLPNetMSE(nn.Module):
         )
 
         # Vector feature normalization
-        self.vec_norm = nn.LayerNorm(vec_dim)
+        self.vec_norm = nn.LayerNorm(2)
         
         # Wider MLP with less aggressive dropout
         self.mlp = nn.Sequential(
