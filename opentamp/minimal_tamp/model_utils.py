@@ -433,7 +433,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         last_valid_indices = lengths - 1
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
+        x_out_with_skip = torch.cat([x_out, last_img_latents], dim=-1)
         
         logits = self.output_projection(x_out_with_skip)
         
@@ -636,7 +636,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         last_valid_indices = lengths - 1
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
+        x_out_with_skip = torch.cat([x_out, last_img_latents], dim=-1)
         
         output = self.output_projection(x_out_with_skip)
         
