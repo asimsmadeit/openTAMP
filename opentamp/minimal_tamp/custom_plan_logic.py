@@ -64,7 +64,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             # Find the nearest particle with more than 100 samples within radius 2
             # Calculate density for all particles
             particle_densities = []
-            density_threshold = 2.0
+            density_threshold = 1.0
             
             for i, particle in enumerate(particles):
                 # Calculate density by counting nearby particles within radius 2

@@ -377,7 +377,6 @@ class FloorplanEnvOneroom(gym.Env):
         samps = np.array(samps)
 
         rand2 = samps[np.random.randint(0, 5000)]
-
         rand_mid = np.random.rand(2,)
         rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
         rand_mid[1] = rand_mid[1] * 8.0  # y between 0 and 8
@@ -438,7 +437,7 @@ class FloorplanEnvOneroom(gym.Env):
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 128.
+        sq_height = 64.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
@@ -457,7 +456,7 @@ class FloorplanEnvOneroom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 2
+        circle_radius = 1.5
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, IS_EGOCENTRIC))
@@ -480,7 +479,7 @@ class FloorplanEnvOneroom(gym.Env):
         if np.linalg.norm(self.position - self.target) < 2.0:
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
-        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius * 1.5)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
         # Draw the first 100 particles as very faint dots
         particle_color = (128, 128, 128, 100)  # Gray with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
