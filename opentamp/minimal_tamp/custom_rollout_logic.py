@@ -116,6 +116,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         elif act_name == 'navigate_to_target':
             target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
             return target_reldist
+        elif act_name == 'navigate_to_other_room':
+            return np.array([0.0, 0.0])
     
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
@@ -138,7 +140,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 density = np.sum(distances <= 2.0)
                 densities.append((density, i, point))
             
-            # Take 10 densest points
+            # Take 100 densest points
             if len(densities) > 0:
                 if env.trajectory is not None:
                     rob_pos = plan.params['rob'].pose[:, ts[1]] # guide to robot pose at end of action
@@ -155,7 +157,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
                 closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
                 
-                sampled_high_density_points = [point - plan.params['rob'].pose[:, ts[0]] for _, _, _, point in closest_100]
+                sampled_high_density_points = [point for _, _, _, point in closest_100]
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
@@ -188,7 +190,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             # populate hl info after transition points, done in separate loop otherwise
             # if t > ts[0]+2*act_idx:
             sample_dict['hl'].append((full_hist_obs, act_lst_idx, t))
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, np.array([task_param_hist_arr[t]] * 100), t))
+            if t > ts[1] + 2*act_idx:
+                targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, t - 2*act_idx]
+            else:
+                targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, ts[1]]
+            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs_rel, t))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
