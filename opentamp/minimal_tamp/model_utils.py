@@ -532,15 +532,16 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         for i in range(batch):
             mask[i, :lengths[i]] = True
         
-        # Apply mask to image latents before max pooling
+        # Apply mask to image latents before mean pooling
         masked_img_latents = img_latents.clone()
-        masked_img_latents[~mask] = float('-inf')  # Set padded positions to -inf for max pooling
+        masked_img_latents[~mask] = 0.0  # Set padded positions to 0 for mean pooling
         
-        # Max pool across valid timesteps for image features only
-        max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        # Mean pool across valid timesteps for image features only
+        valid_counts = mask.sum(dim=1, keepdim=True).float()  # [batch, 1]
+        mean_pooled_img_features = masked_img_latents.sum(dim=1) / valid_counts  # [batch, cnn_latent_dim]
         
-        # Apply layer norm to max pooled features
-        max_pooled_img_features = self.max_pool_norm(max_pooled_img_features)
+        # Apply layer norm to mean pooled features
+        mean_pooled_img_features = self.max_pool_norm(mean_pooled_img_features)
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
@@ -549,7 +550,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
-        mlp_input = torch.cat([max_pooled_img_features, last_img_latents], dim=-1)
+        mlp_input = torch.cat([mean_pooled_img_features, last_img_latents], dim=-1)
         
         logits = self.mlp(mlp_input)
         
@@ -744,14 +745,16 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         for i in range(batch):
             mask[i, :lengths[i]] = True
         
-        # Apply mask to image latents before max pooling
+        # Apply mask to image latents before mean pooling
         masked_img_latents = img_latents.clone()
-        masked_img_latents[~mask] = float('-inf')  # Set padded positions to -inf for max pooling
-        # Max pool across valid timesteps for image features only
-        max_pooled_img_features, _ = torch.max(masked_img_latents, dim=1)  # [batch, cnn_latent_dim]
+        masked_img_latents[~mask] = 0.0  # Set padded positions to 0 for mean pooling
         
-        # Apply layer norm to max pooled features
-        max_pooled_img_features = self.max_pool_norm(max_pooled_img_features)
+        # Mean pool across valid timesteps for image features only
+        valid_counts = mask.sum(dim=1, keepdim=True).float()  # [batch, 1]
+        mean_pooled_img_features = masked_img_latents.sum(dim=1) / valid_counts  # [batch, cnn_latent_dim]
+        
+        # Apply layer norm to mean pooled features
+        mean_pooled_img_features = self.max_pool_norm(mean_pooled_img_features)
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
@@ -761,7 +764,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         
         # Concatenate max pooled image features with last valid features
-        mlp_input = torch.cat([max_pooled_img_features, last_img_latents], dim=-1)
+        mlp_input = torch.cat([mean_pooled_img_features, last_img_latents], dim=-1)
         
         output = self.mlp(mlp_input)
         
