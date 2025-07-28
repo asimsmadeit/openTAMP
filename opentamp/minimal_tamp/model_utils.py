@@ -361,25 +361,26 @@ class MultimodalGaussianTransformerNet(nn.Module):
         return nll
 
 class ImageVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
+        # Simpler CNN with 2 layers
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
-        self.lstm_input_dim = cnn_latent_dim + vec_dim
+        self.lstm_input_dim = cnn_latent_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-3
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim, output_dim)
+        self.lr = 5e-5
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -405,7 +406,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
-        vec = x_unpacked[..., img_dim:]       # [batch, seq, vec_dim]
+        vec = x_unpacked[..., -2:]       # [batch, seq, vec_dim]
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
@@ -413,7 +414,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         img_latents = img_latents.view(batch, seq, -1)
         
         # Concat with vector features
-        lstm_input = torch.cat([img_latents, vec], dim=-1)  # [batch, seq, lstm_input_dim]
+        lstm_input = img_latents # [batch, seq, lstm_input_dim]
         
         if packed:
             # Repack
@@ -490,7 +491,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-5  # Higher learning rate for faster learning
+        self.lr = 1e-4  # Higher learning rate for faster learning
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -568,25 +569,26 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
+        # Simpler CNN with 2 layers
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
-        self.lstm_input_dim = cnn_latent_dim + vec_dim
+        self.lstm_input_dim = cnn_latent_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-4
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim, output_dim)
+        self.lr = 5e-5
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -612,11 +614,11 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]
-        vec = x_unpacked[..., img_dim:]
+        vec = x_unpacked[..., -2:]
         imgs = img_flat.reshape(-1, *self.img_shape)
         img_latents = self.cnn(imgs)
         img_latents = img_latents.view(batch, seq, -1)
-        lstm_input = torch.cat([img_latents, vec], dim=-1)
+        lstm_input = img_latents
         
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -700,7 +702,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
             nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-5  # Higher learning rate for faster learning
+        self.lr = 1e-4  # Higher learning rate for faster learning
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -820,7 +822,7 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4  # Higher learning rate for faster learning
+        self.lr = 5e-4  # Higher learning rate for faster learning
     
     def forward(self, x):
         # x: [batch, img_dim + vec_dim]
