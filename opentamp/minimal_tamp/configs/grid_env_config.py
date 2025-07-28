@@ -34,7 +34,7 @@ config = {
         'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2)
     },
     # Experiment control parameters
-    'num_plan_servers': 8,
+    'num_plan_servers': 64,
     'num_rollout_servers': 8,
     'time_before_train': 20 * 60,      # seconds
     'time_before_rollout': 40 * 60,    # seconds
