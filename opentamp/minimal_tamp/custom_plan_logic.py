@@ -47,6 +47,10 @@ class AbstractCustomPlanLogic:
         raise NotImplementedError("Subclasses must implement this method")
 
 class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
+    def __init__(self):
+        super().__init__()
+        self.i = 1
+
     def refine_op(self, plan, env, a_num):
         op = plan.actions[a_num]
         ts = op.active_timesteps
@@ -58,7 +62,15 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         if not env.trajectory:
             # Sample 100 random particles
-            particles = env.belief_dict['rob']
+            current_room = 1 if plan.params['rob'].pose[0, ts[0]] < 8 else 2
+            if self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] < 8) if current_room == 1 else (env.belief_dict['rob'][:, 0] > 8)
+                ]
+            else:
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] > 8) if current_room == 1 else (env.belief_dict['rob'][:, 0] < 8)
+                ]
             robot_pos = env.state[:2]  # Current robot position
             
             # Find the nearest particle with more than 100 samples within radius 2
@@ -66,15 +78,15 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             particle_densities = []
             density_threshold = 1.0
             
-            for i, particle in enumerate(particles):
+            for i, particle in enumerate(room_particles):
                 # Calculate density by counting nearby particles within radius 2
-                distances = np.linalg.norm(particles - particle, axis=1)
+                distances = np.linalg.norm(room_particles - particle, axis=1)
                 nearby_count = np.sum(distances < density_threshold)
                 particle_densities.append((nearby_count, i, particle))
             
             # Sort by density (descending) and take top 10
             particle_densities.sort(key=lambda x: x[0], reverse=True)
-            top_10_densest = particle_densities[:100]
+            top_10_densest = particle_densities[:2500]
             
             # Set ml_targ to closest among top 10 densest particles to current robot pose
             if len(top_10_densest) > 0:
@@ -186,8 +198,11 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         fail_info = 'successful refinement found'
 
         if not success:
+            current_room = 1 if plan.params['rob'].pose[0, ts[0]] < 8 else 2
             # logic to add failure information in current action --> can customize this
             fail_info = gather_failure_state_at_anum(plan, a_num)
+            if not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
 
         return success, fail_info
     
@@ -197,6 +212,16 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             return nearest_particle
         else:
             return np.array([-10., -10.])
+        
+    def should_propose_same_room(self, curr_room, beliefs):
+        if curr_room == 1:
+            # Check if 80% of belief samples are in room 1 (x < 8)
+            samples_in_room1 = np.sum(beliefs[:, 0] < 8)
+            return (samples_in_room1 / len(beliefs)) >= 0.2
+        else:
+            # Check if 80% of belief samples are in room 2 (x > 8)
+            samples_in_room2 = np.sum(beliefs[:, 0] > 8)
+            return (samples_in_room2 / len(beliefs)) >= 0.2
     
     def env_step(self, env, plan, a_num):
         # get state, roll out, then create new plan object and reset_to_state(x0)
@@ -245,6 +270,60 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
         
         return new_env
+    
+    def gen_additional_failure_preds(self, plan, act_num, env, current_room_num):
+        if current_room_num == 1:
+            current_room_param = plan.params['room1']
+            other_room_param = plan.params['room2']
+        else:
+            current_room_param = plan.params['room2']
+            other_room_param = plan.params['room1']
+
+        vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+                    name="vpred%d" % self.i,
+                    params=[plan.params['vantage'], other_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'VantageInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+            
+        negated_vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+                    name="nvpred%d" % self.i,
+                    params=[plan.params['vantage'], current_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'VantageInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+
+        room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                    name="rpred%d" % self.i,
+                    params=[plan.params['ml_targ'],other_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'TargetInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+
+        negated_room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                    name="nrpred%d" % self.i,
+                    params=[plan.params['ml_targ'],current_room_param],
+                    expected_param_types=plan.domain.pred_schemas[
+                        'TargetInRoom'
+                    ].expected_params,
+                    env=env,
+                )
+            
+        self.i += 1
+
+        preds = [vantage_pred, room_pred]
+        negated_preds = [negated_vantage_pred, negated_room_pred]
+        dict_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': False} for pred in preds]
+        dict_negated_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': True} for pred in negated_preds]
+        all_dict_preds = dict_preds + dict_negated_preds
+
+        return all_dict_preds
     
 class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
     def __init__(self):
