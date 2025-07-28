@@ -1238,7 +1238,9 @@ class TrainServer():
                             
                     #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
                     # else:
-                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
+                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
+                    if self.policy_name[:2] == 'hl':
+                        optimizer.clip_grad_norm_(self.model.parameters(), 1.0)
 
                     loss = self.model.loss_function(states, actions)
                     
