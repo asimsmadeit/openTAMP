@@ -1,5 +1,4 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
-from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom
 from opentamp.minimal_tamp.env import NavEnv, NavEnvTworoom
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
 from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom
@@ -47,7 +46,7 @@ config = {
     'batch_size': 64,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
-    'img_prefix': 3 * 128 * 128
+    'img_prefix': 3 * 64 * 64
 }
 
 def get_config():
