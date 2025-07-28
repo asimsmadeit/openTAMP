@@ -1239,14 +1239,16 @@ class TrainServer():
                     #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
                     # else:
                     optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
-                    if self.policy_name[:2] == 'hl':
-                        optimizer.clip_grad_norm_(self.model.parameters(), 1.0)
 
                     loss = self.model.loss_function(states, actions)
                     
                     # Backward pass and optimize
                     optimizer.zero_grad()
                     loss.backward()
+                    
+                    # Apply gradient clipping after backward pass but before optimizer step
+                    if self.policy_name[:2] == 'hl':
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                     
                     optimizer.step()
                     
