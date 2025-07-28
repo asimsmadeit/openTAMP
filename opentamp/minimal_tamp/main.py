@@ -1492,7 +1492,7 @@ class TrainServer():
 
 def plot_training_curves(losses_path, save_path=None):
     """
-    Plot training and validation loss curves from saved loss data.
+    Plot training and validation loss curves from saved loss data with smoothed trendlines.
     
     Args:
         losses_path: Path to the pickle file containing loss data
@@ -1501,6 +1501,8 @@ def plot_training_curves(losses_path, save_path=None):
     try:
         import pickle
         import matplotlib.pyplot as plt
+        import numpy as np
+        from scipy.ndimage import gaussian_filter1d
         
         with open(losses_path, 'rb') as f:
             losses_data = pickle.load(f)
@@ -1512,21 +1514,47 @@ def plot_training_curves(losses_path, save_path=None):
             print("No training losses found in the file")
             return
         
-        plt.figure(figsize=(10, 6))
+        plt.figure(figsize=(12, 8))
         
-        # Plot training loss
-        plt.plot(training_losses, label='Training Loss', alpha=0.7, linewidth=1.5)
+        # Convert to numpy arrays for easier manipulation
+        training_losses = np.array(training_losses)
+        training_x = np.arange(len(training_losses))
+        
+        # Plot raw training loss with transparency
+        plt.plot(training_x, training_losses, label='Training Loss (Raw)', alpha=0.3, linewidth=1, color='blue')
+        
+        # Create smoothed trendline for training loss
+        if len(training_losses) > 10:
+            # Use Gaussian smoothing for the trendline
+            window_size = min(50, len(training_losses) // 4)  # Adaptive window size
+            sigma = max(1, window_size // 10)  # Adaptive sigma
+            smoothed_training = gaussian_filter1d(training_losses, sigma=sigma)
+            plt.plot(training_x, smoothed_training, label='Training Loss (Smoothed)', 
+                    color='blue', linewidth=2.5, alpha=0.9)
         
         # Plot validation loss if available
         if validation_losses:
+            validation_losses = np.array(validation_losses)
             # Since validation is computed every 10 iterations, we need to adjust the x-axis
-            validation_x = [i * 10 for i in range(len(validation_losses))]
-            plt.plot(validation_x, validation_losses, label='Validation Loss', color='orange', alpha=0.7, linewidth=1.5, marker='o', markersize=3)
+            validation_x = np.arange(len(validation_losses)) * 10
+            
+            # Plot raw validation loss with transparency
+            plt.plot(validation_x, validation_losses, label='Validation Loss (Raw)', 
+                    color='orange', alpha=0.3, linewidth=1, marker='o', markersize=3)
+            
+            # Create smoothed trendline for validation loss
+            if len(validation_losses) > 5:
+                # Use Gaussian smoothing for the trendline
+                window_size = min(20, len(validation_losses) // 2)  # Adaptive window size
+                sigma = max(1, window_size // 5)  # Adaptive sigma
+                smoothed_validation = gaussian_filter1d(validation_losses, sigma=sigma)
+                plt.plot(validation_x, smoothed_validation, label='Validation Loss (Smoothed)', 
+                        color='orange', linewidth=2.5, alpha=0.9)
         
-        plt.title('Training and Validation Loss Over Time')
-        plt.xlabel('Training Iteration')
-        plt.ylabel('Loss')
-        plt.legend()
+        plt.title('Training and Validation Loss Over Time (with Smoothed Trendlines)', fontsize=14, fontweight='bold')
+        plt.xlabel('Training Iteration', fontsize=12)
+        plt.ylabel('Loss', fontsize=12)
+        plt.legend(fontsize=11)
         plt.grid(True, alpha=0.3)
         
         # Add some styling
@@ -1534,12 +1562,14 @@ def plot_training_curves(losses_path, save_path=None):
         
         if save_path:
             plt.savefig(save_path, dpi=300, bbox_inches='tight')
-            print(f"Training curves saved to {save_path}")
+            print(f"Training curves with smoothed trendlines saved to {save_path}")
         else:
             plt.show()
             
     except Exception as e:
         print(f"Error plotting training curves: {e}")
+        import traceback
+        traceback.print_exc()
 
 def save_dataset_normalization(shared_datasets, model_save_path):
     # Save normalization stats for the 'hl' dataset (or any main dataset)
