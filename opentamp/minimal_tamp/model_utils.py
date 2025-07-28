@@ -809,7 +809,7 @@ class ImageVecMLPNetMSE(nn.Module):
         )
 
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim, hidden_dim * 2),
+            nn.Linear(cnn_latent_dim + 2, hidden_dim * 2),
             nn.ReLU(),
             nn.Dropout(0.3),
             nn.Linear(hidden_dim * 2, hidden_dim),
@@ -826,10 +826,10 @@ class ImageVecMLPNetMSE(nn.Module):
         # x: [batch, img_dim + vec_dim]
         img_dim = np.prod(self.img_shape)
         img_flat = x[..., :img_dim]  # [batch, img_dim]
-        vec = x[..., img_dim:]       # [batch, vec_dim]
+        vec = x[..., -2:]       # [batch, vec_dim]
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch, C, H, W]
         img_latents = self.cnn(imgs)  # [batch, cnn_latent_dim]
-        mlp_input = torch.cat([img_latents], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
+        mlp_input = torch.cat([img_latents, vec], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
         output = self.mlp(mlp_input)
         return output
     
