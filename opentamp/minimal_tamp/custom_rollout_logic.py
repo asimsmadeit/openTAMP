@@ -190,10 +190,13 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             # populate hl info after transition points, done in separate loop otherwise
             # if t > ts[0]+2*act_idx:
             sample_dict['hl'].append((full_hist_obs, act_lst_idx, t))
-            if t < ts[1] + 2*act_idx:
-                targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, t - 2*act_idx]
+            if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
+                if t < ts[1] + 2*act_idx:
+                    targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, t - 2*act_idx]
+                else:
+                    targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, ts[1]]
             else:
-                targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, ts[1]]
+                targ_beliefs_rel = targ_beliefs
             sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs_rel, t))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
