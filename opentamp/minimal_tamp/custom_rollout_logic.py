@@ -151,19 +151,19 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
                 
                 # Take top 1000 densest points, then find 100 closest to robot position
-                top_1000_densest = sorted_densities[:2500] if len(sorted_densities) >= 1000 else sorted_densities
+                top_1000_densest = sorted_densities[:2500] if len(sorted_densities) >= 2500 else sorted_densities
                 
                 # Among the densest points, find the 100 closest to robot position
                 distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
-                closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
+                closest_2500 = sorted(distances_to_rob, key=lambda x: x[0])[:2500]
                 
-                sampled_high_density_points = [point for _, _, _, point in closest_100]
+                sampled_high_density_points = [point for _, _, _, point in closest_2500]
                 targ_beliefs = np.array([point for point in sampled_high_density_points])
             else:
                 # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
+                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 2500)
         else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
+            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 2500)
         
 
         # add high_level samples for each timestep at transition points

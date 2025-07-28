@@ -1,6 +1,6 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
 from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom
-from opentamp.minimal_tamp.env import NavEnv
+from opentamp.minimal_tamp.env import NavEnv, NavEnvTworoom
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
 from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom
 import torch.nn as nn
@@ -37,14 +37,14 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 16,
     'num_rollout_servers': 8,
-    'time_before_train': 40 * 60,      # seconds
-    'time_before_rollout': 60 * 60,    # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 20 * 60,      # seconds
+    'time_before_rollout': 40 * 60,    # seconds
+    'total_run_time': 40 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
     # Training parameters
-    'batch_size': 16,                 # Batch size for training
+    'batch_size': 64,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
     'img_prefix': 3 * 128 * 128
