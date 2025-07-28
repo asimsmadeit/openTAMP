@@ -454,46 +454,47 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=32, hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        self.cnn1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+        
+        # Deeper CNN with more capacity
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
 
-        self.cnn2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
-        )
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
-        # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
+        
+        # Vector feature normalization
+        self.vec_norm = nn.LayerNorm(vec_dim)
+        
+        # Wider MLP with less aggressive dropout
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
-            nn.Linear(mlp_input_dim, hidden_dim * 2),
+            nn.Linear(mlp_input_dim, hidden_dim * 3),  # 256 -> 384
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim // 2, output_dim)
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 5e-4  # Higher learning rate for faster learning
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -523,7 +524,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
-        img_latents = self.cnn1(imgs)  # [batch*seq, cnn_latent_dim]
+        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
         # Create mask for valid timesteps (excluding padding)
@@ -544,9 +545,11 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-        imgs_seq = imgs.reshape(batch, seq, *self.img_shape)
-        last_img_latents = self.cnn2(imgs_seq[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
+        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
+        
+        # Normalize vector features
+        last_vec = self.vec_norm(last_vec)
         
         # Concatenate max pooled image features with last valid features
         mlp_input = torch.cat([max_pooled_img_features, last_img_latents], dim=-1)
@@ -665,47 +668,47 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         return torch.mean(min_losses)
 
 class ImageVecMaxPoolNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=32, hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        self.cnn1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+        
+        # Deeper CNN with more capacity
+        self.cnn = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
-        )
-
-        self.cnn2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
 
         # Add layer norm for max pooled features
         self.max_pool_norm = nn.LayerNorm(cnn_latent_dim)
-        # 4-layer MLP: max_pooled_img_features + last_img_latents + last_vec
+        
+        # Vector feature normalization
+        self.vec_norm = nn.LayerNorm(vec_dim)
+        
+        # Wider MLP with less aggressive dropout
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
-            nn.Linear(mlp_input_dim, hidden_dim * 2),
+            nn.Linear(mlp_input_dim, hidden_dim * 3),  # 256 -> 384
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim // 2, output_dim)
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 5e-4  # Higher learning rate for faster learning
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -735,7 +738,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_latents = self.cnn1(imgs)
+        img_latents = self.cnn(imgs)
         img_latents = img_latents.view(batch, seq, -1)
         
         # Create mask for valid timesteps (excluding padding)
@@ -756,10 +759,11 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Get last valid features for skip connection
         last_valid_indices = lengths - 1
-
-        imgs_seq = imgs.reshape(batch, seq, *self.img_shape)
-        last_img_latents = self.cnn2(imgs_seq[batch_indices, last_valid_indices, :])  # [batch, cnn_latent_dim]
+        last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
+        
+        # Normalize vector features
+        last_vec = self.vec_norm(last_vec)
         
         # Concatenate max pooled image features with last valid features
         mlp_input = torch.cat([max_pooled_img_features, last_img_latents], dim=-1)
@@ -792,41 +796,55 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         return torch.mean(min_losses)
 
 class ImageVecMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=128):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
+        
+        # Deeper CNN with more capacity
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 16, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(),
             nn.Flatten(),
-            nn.Linear(32 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
+            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
 
+        # Vector feature normalization
+        self.vec_norm = nn.LayerNorm(vec_dim)
+        
+        # Wider MLP with less aggressive dropout
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim + 2, hidden_dim * 2),
+            nn.Linear(cnn_latent_dim + 2, hidden_dim * 3),  # 128+vec_dim -> 384
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(hidden_dim // 2, output_dim)
+            nn.Dropout(0.05),                          # Very light dropout
+            nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 5e-4  # Higher learning rate for faster learning
     
     def forward(self, x):
         # x: [batch, img_dim + vec_dim]
         img_dim = np.prod(self.img_shape)
         img_flat = x[..., :img_dim]  # [batch, img_dim]
-        vec = x[..., -2:]       # [batch, vec_dim]
+        vec = x[..., -2:]  # [batch, vec_dim] - use vec_dim instead of hardcoded 2
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch, C, H, W]
         img_latents = self.cnn(imgs)  # [batch, cnn_latent_dim]
+        
+        # Normalize vector features
+        vec = self.vec_norm(vec)
+        
         mlp_input = torch.cat([img_latents, vec], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
         output = self.mlp(mlp_input)
         return output
