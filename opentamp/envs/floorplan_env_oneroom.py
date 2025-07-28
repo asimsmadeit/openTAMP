@@ -456,7 +456,7 @@ class FloorplanEnvOneroom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 1.5
+        circle_radius = 2.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, IS_EGOCENTRIC))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, IS_EGOCENTRIC))
