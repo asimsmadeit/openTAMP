@@ -1,4 +1,5 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
+from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom
 from opentamp.minimal_tamp.env import NavEnv
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
 from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom
@@ -34,11 +35,11 @@ config = {
         'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2)
     },
     # Experiment control parameters
-    'num_plan_servers': 64,
+    'num_plan_servers': 16,
     'num_rollout_servers': 8,
-    'time_before_train': 20 * 60,      # seconds
-    'time_before_rollout': 40 * 60,    # seconds
-    'total_run_time': 40 * 60,         # seconds
+    'time_before_train': 40 * 60,      # seconds
+    'time_before_rollout': 60 * 60,    # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
