@@ -53,8 +53,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
             curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
             retimed_actions.append(curr_action.copy() * 10)
             retimed_task_params.append(curr_task_param.copy())
-            if plan.actions[act_idx].name != 'navigate_to_other_room':
-                curr_task_param -= curr_action.copy()
+            curr_task_param -= curr_action.copy()
             curr_action = np.array([0.0, 0.0])
             curr_considered_action = curr_considered_action.copy() * remainder / act_norm
             if len(retimed_actions) > 1:
