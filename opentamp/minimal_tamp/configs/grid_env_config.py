@@ -28,7 +28,7 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 2),
+        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
