@@ -354,7 +354,7 @@ class AtCenterPosition(ExprPredicate):
         A = np.array([[1, 0], [0, 1]])      
         b = np.zeros((2, 1))
         dummy_expr = AffExpr(A, b)
-        val = np.array([[8.0], [8.0]]) # output of fcn should be zero
+        val = np.array([[8.0], [4.0]]) # output of fcn should be zero
         e = EqExpr(dummy_expr, val)
         super(AtCenterPosition, self).__init__(
             name,
