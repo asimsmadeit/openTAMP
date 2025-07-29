@@ -23,14 +23,14 @@
         {
             "name": "room1",
             "type": "Room",
-            "value": [0.0, 0.0],
+            "value": [4.0, 4.0],
             "low_bound": [0.0, 0.0],
             "high_bound": [8.0, 8.0]
         },
         {
             "name": "room2",
             "type": "Room",
-            "value": [0.0, 0.0],
+            "value": [12.0, 4.0],
             "low_bound": [8.0, 0.0],
             "high_bound": [16.0, 8.0]
         }

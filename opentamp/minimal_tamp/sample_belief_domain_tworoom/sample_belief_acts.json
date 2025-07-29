@@ -125,8 +125,8 @@
                 "active_timesteps": [10, 19]
             },
             {
-                "type": "RobotAtVantage",
-                "args": ["?robot", "?vantage"],
+                "type": "AtRoomCenter",
+                "args": ["?robot", "?other_room"],
                 "active_timesteps": [19, 19]
             }
         ]

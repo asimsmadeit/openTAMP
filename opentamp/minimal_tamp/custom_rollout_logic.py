@@ -117,7 +117,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
             return target_reldist
         elif act_name == 'navigate_to_other_room':
-            return np.array([0.0, 0.0])
+            current_room = 1 if plan.params['rob'].pose[:, t] < 8.0 else 2
+            if current_room == 1:
+                return np.array([12.0, 4.0]) - plan.params['rob'].pose[:, t]
+            else:
+                return np.array([4.0, 4.0]) - plan.params['rob'].pose[:, t]
     
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)

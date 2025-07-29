@@ -380,7 +380,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim, output_dim)
-        self.lr = 3e-4
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -822,7 +822,7 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 5e-4  # Higher learning rate for faster learning
+        self.lr = 3e-4  # Higher learning rate for faster learning
     
     def forward(self, x):
         # x: [batch, img_dim + vec_dim]

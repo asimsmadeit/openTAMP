@@ -200,7 +200,6 @@ class FloorplanEnvTworoom(gym.Env):
                 #     # Optionally, check for wall collision again and stop if needed
                 #     if self.wall_collides_after_action(-small_incr, -action[2] / (ACTION_SCALE * 10), -action[3] / (ACTION_SCALE * 10)):
                 #         break
-                print('collides')
                 break
             else:
                 self.position += small_incr
@@ -364,7 +363,7 @@ class FloorplanEnvTworoom(gym.Env):
         # init_square = random.randrange(self.width * self.heighta
         # Initialize within the rectangle (0,0) and (8,8)
         rand1 = np.random.rand(2,) 
-        rand1[0] = rand1[0] * 8.0 + 8.0  # x between 0 and 8
+        rand1[0] = rand1[0] * 16.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
         mean1 = np.random.uniform([1., 1.], [7., 7.])

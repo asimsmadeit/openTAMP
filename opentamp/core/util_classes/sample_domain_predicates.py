@@ -365,3 +365,25 @@ class AtCenterPosition(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
+class AtRoomCenter(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.room) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.room, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.array([[1, 0, -1, 0], [0, 1, 0, -1]])
+        b = np.zeros((2, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.array([[0.0], [0.0]]) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(AtRoomCenter, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )

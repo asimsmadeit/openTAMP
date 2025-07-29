@@ -36,7 +36,8 @@
         "RobotInRoom": ["Robot", "Room"],
         "TargetInRoom": ["Target", "Room"],
         "VantageInRoom": ["Vantage", "Room"],
-        "AtCenterPosition": ["Robot"]
+        "AtCenterPosition": ["Robot"],
+        "AtRoomCenter": ["Robot", "Room"]
     }
 }
 
