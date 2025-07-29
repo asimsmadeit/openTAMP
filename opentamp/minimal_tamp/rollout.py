@@ -3,7 +3,7 @@ from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
-BUFFER_SIZE = 60 # full length of plan
+BUFFER_SIZE = 50 # full length of plan
 
 def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False):
     """
