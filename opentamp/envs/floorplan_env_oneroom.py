@@ -20,7 +20,7 @@ MOV_INCR = 1
 NUM_OBSTACLES = 1
 OBS_DIM = 15
 ACTION_SCALE = 10
-IS_EGOCENTRIC = True
+IS_EGOCENTRIC = False
 
 class FloorplanEnvOneroom(gym.Env):
     def __init__(self):
@@ -437,7 +437,7 @@ class FloorplanEnvOneroom(gym.Env):
         if is_egocentric:
             return (int((pos[0] - self.position[0] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width), int((pos[1]-self.position[1] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width))
         else:
-            return (int(pos[0] * (sq_height - 2 * edge_width)/12 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/12 + edge_width))
+            return (int(pos[0] * (sq_height - 2 * edge_width)/8 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/8 + edge_width))
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
@@ -477,7 +477,7 @@ class FloorplanEnvOneroom(gym.Env):
             if IS_EGOCENTRIC:
                 pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
             else:
-                pygame.draw.line(screen, black, tuple(wall[0] * interior/12 + edge_width), tuple(wall[1] * interior/12 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple(wall[0] * interior/8 + edge_width), tuple(wall[1] * interior/8 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         if np.linalg.norm(self.position - self.target) < 2.0:
@@ -517,7 +517,7 @@ class FloorplanEnvOneroom(gym.Env):
 
         cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/8)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -527,7 +527,7 @@ class FloorplanEnvOneroom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+        circle_radius = 2 * ((sq_height - 2 * edge_width)/8)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
