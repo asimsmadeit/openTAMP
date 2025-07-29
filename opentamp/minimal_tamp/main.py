@@ -21,7 +21,7 @@ torch.set_num_threads(2)
 torch.set_num_interop_threads(2)
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 100
+MAX_POLICY_TIMESTEP = 200
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
