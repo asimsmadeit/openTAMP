@@ -16,14 +16,14 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     belief_dict["rob"] = x0_particles
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+    return NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
 
 config = {
     'trial_name': 'sample_grid_belief_maxpool_longrun',
-    'domain_file': 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
-    'acts_file': 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
-    'problem_file': 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
-    'sim_cls': FloorplanEnvOneroom,
+    'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json',
+    'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json',
+    'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json',
+    'sim_cls': FloorplanEnvTworoom,
     'pln_ctx_method': get_plan_ctx,
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
@@ -31,8 +31,10 @@ config = {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
         'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_other_room': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
     },
     # Experiment control parameters
     'num_plan_servers': 16,
