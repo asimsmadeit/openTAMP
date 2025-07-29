@@ -167,8 +167,14 @@ class NavEnv(ParticleFilterEnv):
 
 
 class NavEnvTworoom(ParticleFilterEnv):
-    def __init__(self, x0=None, belief_dict=None, trajectory=None):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None, obs_hist=[]):
         self.trajectory = trajectory
+        self.model_save_path = model_save_path
+        self.acts = acts
+        self.config = config
+        self.model_locks = model_locks
+        self.device = device
+        self.obs_hist = obs_hist
         super(NavEnvTworoom, self).__init__(x0, belief_dict=belief_dict, batched=False)
 
     def get_plan_attrs(self):
@@ -200,6 +206,27 @@ class NavEnvTworoom(ParticleFilterEnv):
             cov_matrix = np.eye(2) * v  # 2x2 covariance matrix with v on diagonal
             likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
             return likelihood
+        
+    def populate_problem_file(self, problem_file):
+        for obj in problem_file['init_objs']:
+            for attr, _ in obj.items():
+                if (obj['name'], attr) in self.plan_attrs:
+                    obj[attr] = self.plan_attrs[(obj['name'], attr)]
+
+        # NOTE: this is modifying problem file init facts
+        # room = ''
+        if self.plan_attrs[('rob', 'pose')][0] < 8.0:
+            room = 'room1'
+        else:
+            room = 'room2'
+
+        problem_file['init_preds'].extend(
+            [
+                {'type': 'RobotInRoom', 'args': ['rob', room]}, 
+                {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
+                {'type': 'VantageInRoom', 'args': ['vantage', room]}
+            ]
+        )
 
 class MockPlan():
     pass
