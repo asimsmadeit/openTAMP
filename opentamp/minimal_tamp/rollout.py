@@ -5,7 +5,7 @@ import numpy as np
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 60 # full length of plan
 
-def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, observations, task_params, actions, frames, separate_hl_param=False):
+def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False):
     """
     Executes a single action from the plan.
     
@@ -31,18 +31,50 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, o
     observation = init_observation
     past_task_param = task_params[-1] if len(task_params) > 0 else np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
+    acts_list_idx = acts.index(plan.actions[act_idx].name)
 
-    for t in range(ts[0], ts[1]):
-        task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, t)
+    curr_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, ts[0])
+    retimed_actions = []
+    retimed_task_params = []
+    t = ts[0]
+    curr_action = np.array([0.0, 0.0])
+    curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0])
+    desired_len = .25
+    while t < ts[1]:
+        dist_travelled = np.linalg.norm(curr_action)
+        act_norm = np.linalg.norm(curr_considered_action)
+        if act_norm + dist_travelled < desired_len:
+            curr_action += curr_considered_action
+            t += 1
+            if t < ts[1]:
+                curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t)
+        else:
+            remainder = dist_travelled + act_norm - desired_len
+            curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
+            retimed_actions.append(curr_action.copy())
+            retimed_task_params.append(curr_task_param.copy())
+            curr_task_param -= curr_action.copy()
+            curr_action = np.array([0.0, 0.0])
+            curr_considered_action = curr_considered_action.copy() * remainder / act_norm
+            if len(retimed_actions) > 1:
+                desired_len = .5
+
+    retimed_actions.append(curr_action.copy() / np.linalg.norm(curr_action.copy()) * 0.25)
+    retimed_task_params.append(curr_task_param.copy())
+
+    for idx in range(len(retimed_actions)):
+        task_param = retimed_task_params[idx]
         task_params.append(task_param)
-        action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t)
-        actions.append(action)
+        action = retimed_actions[idx]
         new_observation, reward, done, truncated, info = env.step(action)
+        # trajectory retiming, to smoothen out trajectories
+        actions.append(retimed_actions[idx])
         observations.append(np.concatenate([observation, past_task_param, past_action]))
         past_action = action
         past_task_param = task_param
         frame = env.render()
         frames.append(frame)
+        task_hist_arr.append(acts_list_idx)
         observation = new_observation
     
     # add in no-ops
@@ -51,6 +83,7 @@ def rollout_action(plan, env, custom_rollout_logic, act_idx, init_observation, o
         observations.append(np.concatenate([observation, past_task_param, past_action]))
         actions.append(np.array([0.0, 0.0]))
         task_params.append(np.array([0.0, 0.0]))
+        task_hist_arr.append(acts_list_idx)
         frames.append(env.render())
         past_action = np.array([0.0, 0.0])
         past_task_param = np.array([0.0, 0.0])
@@ -96,6 +129,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
         sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
     
     obs_hist_arr = []
+    task_hist_arr = []
     task_param_hist_arr = []
     frame_hist_arr = []
     actions_hist_arr = []
@@ -116,8 +150,8 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(plan, env, custom_rollout_logic, act_idx, current_obs, obs_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
-            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
+            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
+            
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
             if act_idx == len(plan.actions) - 1:
                 # -1 indicates final action, populate data for termination 
@@ -126,6 +160,8 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
 
         if plan_success:
             print('Execution monitoring rolled out successfully!')
+            print(len(obs_hist_arr), len(task_hist_arr), len(task_param_hist_arr), len(actions_hist_arr))
+            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
             return plan, env, sample_dict, frame_hist_arr
 
         else:

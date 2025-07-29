@@ -122,90 +122,102 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
-    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
-        ts = plan.actions[act_idx].active_timesteps
-        for i, act in enumerate(acts):
-            if act == plan.actions[act_idx].name:
-                act_lst_idx = i
-                break
-
-        if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
-            # Find high density points in robot belief
-            rob_beliefs = env.belief_dict['rob']
-            
-            # Calculate density for each point (number of points within radius 1)
-            densities = []
-            for i, point in enumerate(rob_beliefs):
-                distances = np.linalg.norm(rob_beliefs - point, axis=1)
-                density = np.sum(distances <= 2.0)
-                densities.append((density, i, point))
-            
-            # Take 100 densest points
-            if len(densities) > 0:
-                if env.trajectory is not None:
-                    rob_pos = plan.params['rob'].pose[:, ts[1]] # guide to robot pose at end of action
-                else:
-                    rob_pos = plan.params['rob'].pose[:, ts[0]]  # guide to robot position at start of action
-                
-                # Sort by density first, then by distance to robot position
-                sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
-                
-                # Take top 1000 densest points, then find 100 closest to robot position
-                top_1000_densest = sorted_densities[:2500] if len(sorted_densities) >= 2500 else sorted_densities
-                
-                # Among the densest points, find the 100 closest to robot position
-                distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
-                closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
-                
-                sampled_high_density_points = [point for _, _, _, point in closest_100]
-                targ_beliefs = np.array([point for point in sampled_high_density_points])
-            else:
-                # Fallback if no high density points found
-                targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
-        else:
-            targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
-        
-
-        # add high_level samples for each timestep at transition points
-        for _ in range(5):
-            obs_subset = obs_hist_arr[:ts[0]+2*act_idx+1]
-            # if len(obs_subset) > 200:
-            #     obs_subset = obs_subset[-200:]
-            # elif len(obs_subset) < 200:
-            #     # Pad with zeros to reach length 10
-            #     padding_needed = 200 - len(obs_subset)
-            #     zero_obs = np.zeros_like(obs_hist_arr[0])
-            #     obs_subset = [zero_obs] * padding_needed + obs_subset
-
-            full_hist_obs = np.array(obs_subset)
-            # sample_dict['hl'].append((full_hist_obs, act_lst_idx))
-            # sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
-
-        for t in range(ts[0]+2*act_idx, ts[1]+2*act_idx+2):
-            # Get the last 10 observations with step size 10, padding with zeros if needed
-            obs_subset = obs_hist_arr[:t+1]
-            
-            full_hist_obs = np.array(obs_subset)
-
-            # populate hl info after transition points, done in separate loop otherwise
-            # if t > ts[0]+2*act_idx:
-            sample_dict['hl'].append((full_hist_obs, act_lst_idx, t))
-            if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
-                if t < ts[1] + 2*act_idx:
-                    targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, t - 2*act_idx]
-                else:
-                    targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, ts[1]]
-            else:
-                targ_beliefs_rel = targ_beliefs
-            sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs_rel, t))
+    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
+        for i in range(len(task_hist_arr)):
+            sample_dict['hl'].append((obs_hist_arr[:i+1], task_hist_arr[i], i))
+            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((obs_hist_arr[:i+1], [task_param_hist_arr[i]] * 100, i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
-                obs_hist_arr[t],
-                task_param_hist_arr[t], 
-                acts[act_lst_idx]
+                obs_hist_arr[i],
+                task_param_hist_arr[i], 
+                acts[task_hist_arr[i]]
             )
-            sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t], t))
+            sample_dict[acts[task_hist_arr[i]]].append((processed_obs, actions_hist_arr[i], i))
+
+        # ts = plan.actions[act_idx].active_timesteps
+        # for i, act in enumerate(acts):
+        #     if act == plan.actions[act_idx].name:
+        #         act_lst_idx = i
+        #         break
+
+        # if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
+        #     # Find high density points in robot belief
+        #     rob_beliefs = env.belief_dict['rob']
+            
+        #     # Calculate density for each point (number of points within radius 1)
+        #     densities = []
+        #     for i, point in enumerate(rob_beliefs):
+        #         distances = np.linalg.norm(rob_beliefs - point, axis=1)
+        #         density = np.sum(distances <= 2.0)
+        #         densities.append((density, i, point))
+            
+        #     # Take 100 densest points
+        #     if len(densities) > 0:
+        #         if env.trajectory is not None:
+        #             rob_pos = plan.params['rob'].pose[:, ts[1]] # guide to robot pose at end of action
+        #         else:
+        #             rob_pos = plan.params['rob'].pose[:, ts[0]]  # guide to robot position at start of action
+                
+        #         # Sort by density first, then by distance to robot position
+        #         sorted_densities = sorted(densities, key=lambda x: x[0], reverse=True)
+                
+        #         # Take top 1000 densest points, then find 100 closest to robot position
+        #         top_1000_densest = sorted_densities[:2500] if len(sorted_densities) >= 2500 else sorted_densities
+                
+        #         # Among the densest points, find the 100 closest to robot position
+        #         distances_to_rob = [(np.linalg.norm(point - rob_pos), density, idx, point) for density, idx, point in top_1000_densest]
+        #         closest_100 = sorted(distances_to_rob, key=lambda x: x[0])[:100]
+                
+        #         sampled_high_density_points = [point for _, _, _, point in closest_100]
+        #         targ_beliefs = np.array([point for point in sampled_high_density_points])
+        #     else:
+        #         # Fallback if no high density points found
+        #         targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
+        # else:
+        #     targ_beliefs = np.array([task_param_hist_arr[ts[0] + 2*act_idx]] * 100)
+        
+
+        # # add high_level samples for each timestep at transition points
+        # for _ in range(5):
+        #     obs_subset = obs_hist_arr[:ts[0]+2*act_idx+1]
+        #     # if len(obs_subset) > 200:
+        #     #     obs_subset = obs_subset[-200:]
+        #     # elif len(obs_subset) < 200:
+        #     #     # Pad with zeros to reach length 10
+        #     #     padding_needed = 200 - len(obs_subset)
+        #     #     zero_obs = np.zeros_like(obs_hist_arr[0])
+        #     #     obs_subset = [zero_obs] * padding_needed + obs_subset
+
+        #     full_hist_obs = np.array(obs_subset)
+        #     # sample_dict['hl'].append((full_hist_obs, act_lst_idx))
+        #     # sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs))
+
+        # for t in range(ts[0]+2*act_idx, ts[1]+2*act_idx+2):
+        #     # Get the last 10 observations with step size 10, padding with zeros if needed
+        #     obs_subset = obs_hist_arr[:t+1]
+            
+        #     full_hist_obs = np.array(obs_subset)
+
+        #     # populate hl info after transition points, done in separate loop otherwise
+        #     # if t > ts[0]+2*act_idx:
+        #     sample_dict['hl'].append((full_hist_obs, act_lst_idx, t))
+        #     if plan.actions[act_idx].name == 'navigate_to_vantage_and_observe':
+        #         if t < ts[1] + 2*act_idx:
+        #             targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, t - 2*act_idx]
+        #         else:
+        #             targ_beliefs_rel = targ_beliefs - plan.params['rob'].pose[:, ts[1]]
+        #     else:
+        #         targ_beliefs_rel = targ_beliefs
+        #     sample_dict['hl_param_'+acts[act_lst_idx]].append((full_hist_obs, targ_beliefs_rel, t))
+
+        #     # Process observation and add to action-specific sample dictionary, predicting the actual actions
+        #     processed_obs = self.postproc_obs(
+        #         obs_hist_arr[t],
+        #         task_param_hist_arr[t], 
+        #         acts[act_lst_idx]
+        #     )
+        #     sample_dict[acts[act_lst_idx]].append((processed_obs, actions_hist_arr[t], t))
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]) # here, convert to relative pose, for LL policy
