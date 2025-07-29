@@ -124,8 +124,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
         for i in range(len(task_hist_arr)):
-            sample_dict['hl'].append((obs_hist_arr[:i+1], task_hist_arr[i], i))
-            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((obs_hist_arr[:i+1], np.array([task_param_hist_arr[i]] * 100), i))
+            sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))
+            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), np.array([task_param_hist_arr[i]] * 100), i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(

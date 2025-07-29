@@ -39,7 +39,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     t = ts[0]
     curr_action = np.array([0.0, 0.0])
     curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0])
-    desired_len = .25
+    desired_len = .3
     while t < ts[1]:
         dist_travelled = np.linalg.norm(curr_action)
         act_norm = np.linalg.norm(curr_considered_action)
@@ -57,7 +57,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
             curr_action = np.array([0.0, 0.0])
             curr_considered_action = curr_considered_action.copy() * remainder / act_norm
             if len(retimed_actions) > 1:
-                desired_len = .5
+                desired_len = .75
 
     retimed_actions.append(curr_action.copy() / np.linalg.norm(curr_action.copy()) * 0.25)
     retimed_task_params.append(curr_task_param.copy())
