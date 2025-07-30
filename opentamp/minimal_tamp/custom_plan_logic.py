@@ -187,7 +187,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     # ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
                     act = loaded_models[op.name](hl_param_tensor).squeeze().detach().cpu().numpy()
                     
-                    obs, _, _, _ = tmp_sim.step(act)
+                    obs, _, _, _, _ = tmp_sim.step(act)
                     predicted_pose -= act
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
@@ -210,10 +210,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         for j in range(i + 1, op.active_timesteps[1]):
                             init_traj.append(init_traj[-1].copy())
                         break
-
-            while len(init_traj) < op.active_timesteps[1]:
-                init_traj.append(init_traj[-1].copy())
-
             print('Doing guidance!')
 
             init_traj = np.array(init_traj)
