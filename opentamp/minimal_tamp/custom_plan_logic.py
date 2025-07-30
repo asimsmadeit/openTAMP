@@ -131,6 +131,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
             curr_state = env.state.copy()
             tmp_sim = env.config['sim_cls']()
+            tmp_sim.reset()
             custom_rollout_logic = env.config['custom_rollout_logic_cls']()
 
             init_traj.extend([np.zeros(tmp_sim.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
@@ -209,6 +210,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         for j in range(i + 1, op.active_timesteps[1]):
                             init_traj.append(init_traj[-1].copy())
                         break
+
+            while len(init_traj) < op.active_timesteps[1]:
+                init_traj.append(init_traj[-1].copy())
 
             print('Doing guidance!')
 
