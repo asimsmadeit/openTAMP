@@ -19,7 +19,7 @@ import multiprocessing as mp
 mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 50
+MAX_POLICY_TIMESTEP = 100
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -82,8 +82,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     past_task_param = np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
+    past_acts_list_idx_onehot = np.zeros(len(acts))
     
-    # Load all normalization stats for all policies
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
 
     # Load the trained model
@@ -107,7 +107,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
-        concat_vec = np.concatenate([observation, past_task_param, past_action])
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot])
         if hl_policy_name in norm_means and hl_policy_name in norm_stds:
             concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name] + 1e-8)
         else:
@@ -158,7 +158,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
         
         ll_policy_name = acts[hl_action]
-        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_task_param, past_action]), hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
         # if ll_policy_name in norm_means and ll_policy_name in norm_stds:
         #     ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
         # else:
@@ -180,6 +180,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         actions.append(action)
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
+        past_acts_list_idx_onehot = np.zeros(len(acts))
+        past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
         past_task_param = hl_param
         past_action = action
 

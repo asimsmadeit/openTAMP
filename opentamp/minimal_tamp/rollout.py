@@ -3,7 +3,7 @@ from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
-BUFFER_SIZE = 50 # full length of plan
+BUFFER_SIZE = 100 # full length of plan
 
 
 def retime_trajectory(plan, custom_rollout_logic, act_idx):
@@ -66,6 +66,9 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     past_task_param = task_params[-1] if len(task_params) > 0 else np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     acts_list_idx = acts.index(plan.actions[act_idx].name)
+    past_acts_list_idx_onehot = np.zeros(len(acts))
+    if act_idx > 0:
+        past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
     retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
 
     for idx in range(len(retimed_actions)):
@@ -75,9 +78,11 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         new_observation, reward, done, truncated, info = env.step(action)
         # trajectory retiming, to smoothen out trajectories
         actions.append(retimed_actions[idx])
-        observations.append(np.concatenate([observation, past_task_param, past_action]))
+        observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
         past_action = action
         past_task_param = task_param
+        past_acts_list_idx_onehot = np.zeros(len(acts))
+        past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
         frame = env.render()
         frames.append(frame)
         task_hist_arr.append(acts_list_idx)

@@ -140,7 +140,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
             
             obs = tmp_sim.reset_to_state(env.trajectory[0])
-            pol_observed_hist = [np.concatenate([obs, np.array([0.0, 0.0]), np.array([0.0, 0.0])])]
+            pol_observed_hist = [np.concatenate([obs, np.array([0.0, 0.0, 0.0])])]
             for a in range(a_num):
                 retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
                 past_action = np.array([0.0, 0.0])
@@ -150,10 +150,12 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
                     past_task_param = retimed_task_params[idx]
-                    pol_observed_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    past_acts_list_idx_onehot = np.zeros(len(env.acts))
+                    past_acts_list_idx_onehot[env.acts.index(plan.actions[a].name)] = 1
+                    pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot]))
 
             # Create concatenated observation with proper normalization
-            concat_vec = np.stack(pol_observed_hist)
+            concat_vec = np.stack(pol_observed_hist).copy()
             hl_param_policy_name = 'hl_param_' + op.name
             
             # Apply normalization if available
@@ -195,7 +197,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
                     # Add the latest observation to hl_param_tensor for next iteration
                     pol_observed_hist.append(np.concatenate([obs, past_task_param, past_action]))
-                    concat_vec = np.stack(pol_observed_hist)
+                    concat_vec = np.stack(pol_observed_hist).copy()
                     
                     # Apply normalization if available
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -204,12 +206,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         hl_param_input = concat_vec
                         
                     hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
-                    
-                    if np.linalg.norm(hl_pred) < 0.3:
-                        # task concluded
-                        for j in range(i + 1, op.active_timesteps[1]):
-                            init_traj.append(init_traj[-1].copy())
-                        break
             print('Doing guidance!')
 
             init_traj = np.array(init_traj)
@@ -295,7 +291,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         past_action = np.array([0.0, 0.0])
 
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
-            new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+            past_acts_list_idx_onehot = np.zeros(len(env.acts))
+            past_acts_list_idx_onehot[env.acts.index(plan.actions[a_num].name)] = 1
+            new_obs_hist.append(np.concatenate([obs, past_acts_list_idx_onehot]))
             act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
             obs, _, _, _, _ = sim_cls.step(act)
             past_action = act
@@ -303,7 +301,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         for _ in range(2):
             new_obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
-            new_obs_hist.append(np.concatenate([new_obs, past_task_param, past_action]))
+            past_acts_list_idx_onehot = np.zeros(len(env.acts))
+            past_acts_list_idx_onehot[env.acts.index(plan.actions[a_num].name)] = 1
+            new_obs_hist.append(np.concatenate([new_obs, past_acts_list_idx_onehot]))
             past_action = np.array([0.0, 0.0])
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]

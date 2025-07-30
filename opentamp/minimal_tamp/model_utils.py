@@ -375,11 +375,11 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
-        self.lstm_input_dim = cnn_latent_dim
+        self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim, output_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
@@ -406,7 +406,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
-        vec = x_unpacked[..., -2:]       # [batch, seq, vec_dim]
+        vec = x_unpacked[..., -self.vec_dim:]       # [batch, seq, vec_dim]
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
@@ -414,7 +414,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         img_latents = img_latents.view(batch, seq, -1)
         
         # Concat with vector features
-        lstm_input = img_latents # [batch, seq, lstm_input_dim]
+        lstm_input = torch.cat([img_latents, vec], dim=-1) # [batch, seq, lstm_input_dim]
         
         if packed:
             # Repack
@@ -433,7 +433,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         last_valid_indices = lengths - 1
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        x_out_with_skip = torch.cat([x_out, last_img_latents], dim=-1)
+        x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
         
         logits = self.output_projection(x_out_with_skip)
         
@@ -583,12 +583,12 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
             nn.ReLU()
         )
-        self.lstm_input_dim = cnn_latent_dim
+        self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim, output_dim)
-        self.lr = 3e-4
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
+        self.lr = 1e-4
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -614,11 +614,11 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]
-        vec = x_unpacked[..., -2:]
+        vec = x_unpacked[..., -self.vec_dim:]
         imgs = img_flat.reshape(-1, *self.img_shape)
         img_latents = self.cnn(imgs)
         img_latents = img_latents.view(batch, seq, -1)
-        lstm_input = img_latents
+        lstm_input = torch.cat([img_latents, vec], dim=-1)
         
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -636,7 +636,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         last_valid_indices = lengths - 1
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        x_out_with_skip = torch.cat([x_out, last_img_latents], dim=-1)
+        x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
         
         output = self.output_projection(x_out_with_skip)
         
