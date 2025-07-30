@@ -139,7 +139,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
             
             obs = tmp_sim.reset_to_state(env.trajectory[0])
-            pol_observed_hist = [env.trajectory[0]]
+            pol_observed_hist = [np.concatenate([obs, np.array([0.0, 0.0]), np.array([0.0, 0.0])])]
             for a in range(a_num):
                 retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
                 past_action = np.array([0.0, 0.0])
@@ -184,19 +184,33 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         ll_obs_norm = ll_obs
                     
                     ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
-                    act = loaded_models[op.name](ll_obs_tensor).squeeze().detach().cpu().numpy()
+                    act = loaded_models[op.name](hl_param_tensor).squeeze().detach().cpu().numpy()
                     
                     obs, _, _, _ = tmp_sim.step(act)
                     predicted_pose -= act
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
                     past_task_param = hl_pred
+
+                    # Add the latest observation to hl_param_tensor for next iteration
+                    pol_observed_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    concat_vec = np.stack(pol_observed_hist)
+                    
+                    # Apply normalization if available
+                    if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                        hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                    else:
+                        hl_param_input = concat_vec
+                        
+                    hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
                     
                     if np.linalg.norm(hl_pred) < 0.3:
                         # task concluded
                         for j in range(i + 1, op.active_timesteps[1]):
                             init_traj.append(init_traj[-1].copy())
                         break
+
+            print('Doing guidance!')
 
             init_traj = np.array(init_traj)
 
