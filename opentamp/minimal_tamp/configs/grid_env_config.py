@@ -19,9 +19,9 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     if IS_TWOROOM:
-        return NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+        return NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
     else:
-        return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=None, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+        return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
 
 config = {
     'trial_name': 'sample_grid_belief_maxpool_longrun',
