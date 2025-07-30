@@ -193,10 +193,11 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     predicted_pose -= act
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
-                    past_task_param = hl_pred
+                    past_acts_list_idx_onehot = np.zeros(len(env.acts))
+                    past_acts_list_idx_onehot[env.acts.index(op.name)] = 1
 
                     # Add the latest observation to hl_param_tensor for next iteration
-                    pol_observed_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot]))
                     concat_vec = np.stack(pol_observed_hist).copy()
                     
                     # Apply normalization if available
