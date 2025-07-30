@@ -187,6 +187,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     act = loaded_models[op.name](ll_obs_tensor).squeeze().detach().cpu().numpy()
                     
                     obs, _, _, _ = tmp_sim.step(act)
+                    predicted_pose -= act
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
                     past_task_param = hl_pred
@@ -201,7 +202,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
             # selects nearest particle with sufficient density as ml-targ
             particles = env.belief_dict['rob']
-            robot_pos = predicted_pose + initial_pose
+            robot_pos = hl_init_pred + initial_pose
             
             # Find top 10 densest particles
             densities = []
