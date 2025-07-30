@@ -174,16 +174,16 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     hl_pred = predicted_pose
                     
                     # Create low-level observation with proper normalization
-                    ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_task_param, past_action]), hl_pred, op.name)
+                    # ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_task_param, past_action]), hl_pred, op.name)
                     
                     # Apply normalization for low-level policy
-                    ll_policy_name = op.name
-                    if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-                        ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
-                    else:
-                        ll_obs_norm = ll_obs
+                    # ll_policy_name = op.name
+                    # if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+                    #     ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+                    # else:
+                    #     ll_obs_norm = ll_obs
                     
-                    ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
+                    # ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
                     act = loaded_models[op.name](hl_param_tensor).squeeze().detach().cpu().numpy()
                     
                     obs, _, _, _ = tmp_sim.step(act)
