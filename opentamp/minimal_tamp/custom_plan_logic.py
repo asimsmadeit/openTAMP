@@ -133,7 +133,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             tmp_sim = env.config['sim_cls']()
             custom_rollout_logic = env.config['custom_rollout_logic_cls']()
 
-            init_traj.extend([np.zeros(env.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
+            init_traj.extend([np.zeros(tmp_sim.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
             init_traj.append(curr_state)
             past_action = np.array([0.0, 0.0])
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
