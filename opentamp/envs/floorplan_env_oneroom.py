@@ -20,7 +20,7 @@ MOV_INCR = 1
 NUM_OBSTACLES = 1
 OBS_DIM = 15
 ACTION_SCALE = 10
-IS_EGOCENTRIC = False
+IS_EGOCENTRIC = True
 
 class FloorplanEnvOneroom(gym.Env):
     def __init__(self):

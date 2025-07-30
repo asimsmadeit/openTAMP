@@ -5,6 +5,40 @@ import numpy as np
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 50 # full length of plan
 
+
+def retime_trajectory(plan, custom_rollout_logic, act_idx):
+    retimed_actions = []
+    retimed_task_params = []
+    ts = plan.actions[act_idx].active_timesteps
+    t = ts[0]
+    curr_action = np.array([0.0, 0.0])
+    curr_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, ts[0])
+    curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0]) / 10
+    desired_len = .1
+    while t < ts[1]:
+        dist_travelled = np.linalg.norm(curr_action)
+        act_norm = np.linalg.norm(curr_considered_action)
+        if act_norm + dist_travelled < desired_len:
+            curr_action += curr_considered_action
+            t += 1
+            if t < ts[1]:
+                curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t) / 10
+        else:
+            remainder = dist_travelled + act_norm - desired_len
+            curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
+            retimed_actions.append(curr_action.copy() * 10)
+            retimed_task_params.append(curr_task_param.copy())
+            curr_task_param -= curr_action.copy()
+            curr_action = np.array([0.0, 0.0])
+            curr_considered_action = curr_considered_action.copy() * remainder / act_norm
+            if len(retimed_actions) > 1:
+                desired_len = .3
+
+    retimed_actions.append(curr_action.copy() * 10)
+    retimed_task_params.append(curr_task_param.copy())
+    return retimed_actions, retimed_task_params
+
+
 def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False):
     """
     Executes a single action from the plan.
@@ -32,35 +66,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     past_task_param = task_params[-1] if len(task_params) > 0 else np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     acts_list_idx = acts.index(plan.actions[act_idx].name)
-
-    curr_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, ts[0])
-    retimed_actions = []
-    retimed_task_params = []
-    t = ts[0]
-    curr_action = np.array([0.0, 0.0])
-    curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0]) / 10
-    desired_len = .1
-    while t < ts[1]:
-        dist_travelled = np.linalg.norm(curr_action)
-        act_norm = np.linalg.norm(curr_considered_action)
-        if act_norm + dist_travelled < desired_len:
-            curr_action += curr_considered_action
-            t += 1
-            if t < ts[1]:
-                curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t) / 10
-        else:
-            remainder = dist_travelled + act_norm - desired_len
-            curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
-            retimed_actions.append(curr_action.copy() * 10)
-            retimed_task_params.append(curr_task_param.copy())
-            curr_task_param -= curr_action.copy()
-            curr_action = np.array([0.0, 0.0])
-            curr_considered_action = curr_considered_action.copy() * remainder / act_norm
-            if len(retimed_actions) > 1:
-                desired_len = .3
-
-    retimed_actions.append(curr_action.copy() * 10)
-    retimed_task_params.append(curr_task_param.copy())
+    retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
 
     for idx in range(len(retimed_actions)):
         task_param = retimed_task_params[idx]

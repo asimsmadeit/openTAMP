@@ -833,7 +833,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
         """
         Initializes the PlanServer.
         
@@ -843,6 +843,9 @@ class PlanServer():
             shared_datasets: Dictionary of thread-safe datasets for each policy
             trajectory_dataset: Thread-safe dataset for trajectories (default: None)
             idx: Server index (default: 0)
+            time_before_train: Time before training starts (seconds)
+            time_before_rollout: Time before rollout starts (seconds)
+            total_run_time: Total run time (seconds)
         """
         self.config = config
         self.acts = acts
@@ -855,6 +858,11 @@ class PlanServer():
         self.model_locks = model_locks
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
+        
+        # Store timing parameters
+        self.time_before_train = time_before_train
+        self.time_before_rollout = time_before_rollout
+        self.total_run_time = total_run_time
 
     def run(self):
         """
@@ -866,47 +874,50 @@ class PlanServer():
         3. Shares collected data with the TrainServer
         """
         start_time = time.time()
-        while self.running_flag.value and time.time() - start_time < 60 * 20:
-            # Check if there's a trajectory to use
-            trajectory = None
-            r = random.random()
-            if self.trajectory_dataset is not None:
-                trajectory = self.trajectory_dataset.get_trajectory()
-            
-            env = self.config['sim_cls']()
+        while self.running_flag.value and time.time() - start_time < self.total_run_time:
+            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_rollout and (time.time() - start_time) % (4 * 60) < (2*60)):
+                # Check if there's a trajectory to use
+                trajectory = None
+                r = random.random()
+                if self.trajectory_dataset is not None:
+                    trajectory = self.trajectory_dataset.get_trajectory()
+                
+                env = self.config['sim_cls']()
 
-            if trajectory is not None:
-                print("loading from trajectory")
-                init_obs = env.reset_to_state(trajectory[0].copy())
+                if trajectory is not None:
+                    print("loading from trajectory")
+                    init_obs = env.reset_to_state(trajectory[0].copy())
+                else:
+                    init_obs = env.reset()[0]
+
+                pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
+
+                plan, pln_ctx, samples, frames = produce_plan(
+                    self.config['domain_file'], 
+                    self.config['acts_file'], 
+                    self.config['problem_file'], 
+                    self.acts, 
+                    self.config['custom_plan_logic_cls'](), 
+                    self.config['custom_rollout_logic_cls'](), 
+                    env,
+                    pln_ctx,
+                    init_obs,
+                    label='plan_server_'+str(self.idx),
+                    recur_hl=self.recur_hl,
+                    separate_hl_param=self.separate_hl_param, 
+                    plan_lock=self.plan_lock,
+                )
+
+                print('Plan Done!')
+
+                # populate each training job
+                for pol_name, pol_samples in samples.items():
+                    if pol_samples:
+                        self.shared_datasets[pol_name].add_samples(pol_samples)
+
+                print('Samples added!')
             else:
-                init_obs = env.reset()[0]
-
-            pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
-
-            plan, pln_ctx, samples, frames = produce_plan(
-                self.config['domain_file'], 
-                self.config['acts_file'], 
-                self.config['problem_file'], 
-                self.acts, 
-                self.config['custom_plan_logic_cls'](), 
-                self.config['custom_rollout_logic_cls'](), 
-                env,
-                pln_ctx,
-                init_obs,
-                label='plan_server_'+str(self.idx),
-                recur_hl=self.recur_hl,
-                separate_hl_param=self.separate_hl_param, 
-                plan_lock=self.plan_lock,
-            )
-
-            print('Plan Done!')
-
-            # populate each training job
-            for pol_name, pol_samples in samples.items():
-                if pol_samples:
-                    self.shared_datasets[pol_name].add_samples(pol_samples)
-
-            print('Samples added!')
+                time.sleep(15)
 
     def stop(self):
         """
@@ -927,7 +938,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
         """
         Initializes the RolloutServer.
         
@@ -939,6 +950,9 @@ class RolloutServer():
             trajectory_dataset: Thread-safe dataset for trajectories (default: None)
             idx: Server index (default: 0)
             model_locks: Dictionary of locks for each model
+            time_before_train: Time before training starts (seconds)
+            time_before_rollout: Time before rollout starts (seconds)
+            total_run_time: Total run time (seconds)
         """
         self.config = config
         self.model_save_path = model_save_path
@@ -952,6 +966,12 @@ class RolloutServer():
         self.recur_hl = recur_hl
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         self.separate_hl_param = separate_hl_param
+        
+        # Store timing parameters
+        self.time_before_train = time_before_train
+        self.time_before_rollout = time_before_rollout
+        self.total_run_time = total_run_time
+        
         # Create stats directory if it doesn't exist
         self.stats_dir = os.path.join(os.path.dirname(self.model_save_path), "stats")
         os.makedirs(self.stats_dir, exist_ok=True)
@@ -971,7 +991,8 @@ class RolloutServer():
         2. Collects statistics on policy performance
         3. Saves rollout animations
         """
-        while self.running_flag.value:
+        start_time = time.time()
+        while self.running_flag.value and time.time() - start_time < self.total_run_time:
             try:
                 # Run a rollout with the current model
                 print(f"Server {self.server_idx} running rollout #{self.rollout_count}")
@@ -1119,20 +1140,22 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
         """
         Initializes the TrainServer.
         
         Args:
             model: The neural network model to train
             shared_dataset: Thread-safe dataset for training
-            num_epochs: Number of training epochs
             policy_name: Name of the policy ('hl', 'hl_param', or action name)
             model_save_path: Path to save model weights
             project_name: Name for logging (default: "")
             model_lock: Lock for the model
             running_flag: Shared flag for controlling the server
             manager: Multiprocessing manager for shared objects
+            time_before_train: Time before training starts (seconds)
+            time_before_rollout: Time before rollout starts (seconds)
+            total_run_time: Total run time (seconds)
         """
         self.model = model
         self.shared_dataset = shared_dataset
@@ -1165,6 +1188,11 @@ class TrainServer():
 
         self.model_lock = model_lock
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
+        
+        # Store timing parameters
+        self.time_before_train = time_before_train
+        self.time_before_rollout = time_before_rollout
+        self.total_run_time = total_run_time
 
     def compute_validation_loss(self):
         """
@@ -1201,128 +1229,134 @@ class TrainServer():
         # Initial training with existing data
         iter_num = 0
         iter_num_total = 0
-        while self.running_flag.value and iter_num_total < self.max_num_iter:
-            try:
-                # Get new samples with timeout to allow checking if we should stop
-                # Try to get new samples from queue first
-                # If queue is empty, get random subset from shared dataset
-                states, actions = None, None
-                if len(self.shared_dataset) > 100:  # Only if we have enough samples
-                    states, actions = self.shared_dataset.get_random_subset()
-                    if self.policy_name == 'hl':
-                        actions = actions.long().squeeze()
-             
-                if states is not None and actions is not None:
-                    # Train incrementally on new batch
-                    # Train the model on this batch
+        start_time = time.time()
+        while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
+            if time.time() - start_time < self.time_before_rollout or (time.time() - start_time > self.time_before_rollout and (time.time() - start_time) % (4 * 60) > (2*60)):
+                # Check if there's a trajectory to use
+                trajectory = None
+                r = random.random()
+                if self.trajectory_dataset is not None:
+                    trajectory = self.trajectory_dataset.get_trajectory()
 
-                    # Use cosine scheduling for learning rate if policy name starts with 'hl'
-                    # if self.policy_name[:2] == 'hl':
-                    #     # Cosine annealing schedule
-                    #     # Start with base learning rate and decrease following cosine curve
-                    #     # We'll use a cycle of 1000 iterations
-                    #     import math
-                    #     cycle_length = 1000
-                    #     min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
-                        
-                    #     # Add warmup for 'hl_' prefixed policies
-                    #     warmup_length = 100  # First 200 iterations are warmup
-                    #     if iter_num < warmup_length:
-                    #         # Linear warmup from 10% to 100% of base LR
-                    #         current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
-                    #     else:
-                    #         # Regular cosine annealing after warmup
-                    #         current_iter = (iter_num_total - warmup_length) % cycle_length
-                    #         cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
-                    #         current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
-                            
-                    #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
-                    # else:
-                    optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
-
-                    loss = self.model.loss_function(states, actions)
-                    
-                    # Backward pass and optimize
-                    optimizer.zero_grad()
-                    loss.backward()
-                    
-                    # Apply gradient clipping after backward pass but before optimizer step
-                    if self.policy_name[:2] == 'hl':
-                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
-                    
-                    optimizer.step()
-                    
-                    self.losses.append(loss.item())
-                    
-                    # Compute validation loss periodically (every 10 iterations)
-                    if iter_num % 10 == 0:
-                        val_loss = self.compute_validation_loss()
-                        if val_loss is not None:
-                            self.validation_losses.append(val_loss)
-                    
-                    # Log metrics to wandb
-                    if self.use_wandb:
-                        try:
-                            log_data = {
-                                "loss": loss.item(),
-                                "dataset_size": len(self.shared_dataset),
-                                "iteration": iter_num
-                            }
-                            # Add validation loss if available
-                            if len(self.validation_losses) > 0:
-                                log_data["validation_loss"] = list(self.validation_losses)[-1]
-                            # Also log the learning rate if using cosine scheduling
-                            if self.policy_name[:2] == 'hl':
-                                log_data["learning_rate"] = current_lr
-                            wandb.log(log_data)
-                        except Exception as e:
-                            print(f"Error logging to wandb: {e}")
-
-                    # Save losses periodically (every 10 iterations)
-                    if iter_num % 10 == 0:
-                        try:
-                            # Save training and validation losses to file
-                            losses_data = {
-                                'training_losses': list(self.losses),
-                                'validation_losses': list(self.validation_losses)
-                            }
-                            losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
-                            
-                            # Use a temporary file to avoid partial writes
-                            temp_losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses_temp.pkl")
-                            
-                            import pickle
-                            with open(temp_losses_path, 'wb') as f:
-                                pickle.dump(losses_data, f)
-                            
-                            # Then rename (atomic operation on most file systems)
-                            os.replace(temp_losses_path, losses_path)
-                            
-                            if iter_num % 100 == 0:  # Print less frequently
-                                val_loss_str = f", val_loss: {list(self.validation_losses)[-1]:.6f}" if len(self.validation_losses) > 0 else ""
-                                print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
-                                
-                        except Exception as e:
-                            print(f"Error saving training losses: {e}")
-                    
-
-            except queue.Empty:
-                # No new samples, continue waiting
-                pass
-            except Exception as e:
-                print(f"Error during training: {e}")
-                print(f'Error in model: {self.model}')
-                continue
-            
-            # Save model weights and sample datapoints periodically in a thread-safe way
-            if iter_num % 100 == 0 and len(self.shared_dataset) > 100:
                 try:
-                    with self.model_lock:
-                        temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
-                        final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
-                        torch.save(self.model.state_dict(), temp_path)
-                        os.replace(temp_path, final_path)
-                        print(f"Model weights saved successfully to {final_path}")
+                    # Get new samples with timeout to allow checking if we should stop
+                    # Try to get new samples from queue first
+                    # If queue is empty, get random subset from shared dataset
+                    states, actions = None, None
+                    if len(self.shared_dataset) > 100:  # Only if we have enough samples
+                        states, actions = self.shared_dataset.get_random_subset()
+                        if self.policy_name == 'hl':
+                            actions = actions.long().squeeze()
+                
+                    if states is not None and actions is not None:
+                        # Train incrementally on new batch
+                        # Train the model on this batch
+
+                        # Use cosine scheduling for learning rate if policy name starts with 'hl'
+                        # if self.policy_name[:2] == 'hl':
+                        #     # Cosine annealing schedule
+                        #     # Start with base learning rate and decrease following cosine curve
+                        #     # We'll use a cycle of 1000 iterations
+                        #     import math
+                        #     cycle_length = 1000
+                        #     min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
+                            
+                        #     # Add warmup for 'hl_' prefixed policies
+                        #     warmup_length = 100  # First 200 iterations are warmup
+                        #     if iter_num < warmup_length:
+                        #         # Linear warmup from 10% to 100% of base LR
+                        #         current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
+                        #     else:
+                        #         # Regular cosine annealing after warmup
+                        #         current_iter = (iter_num_total - warmup_length) % cycle_length
+                        #         cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
+                        #         current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                                
+                        #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
+                        # else:
+                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
+
+                        loss = self.model.loss_function(states, actions)
+                        
+                        # Backward pass and optimize
+                        optimizer.zero_grad()
+                        loss.backward()
+                        
+                        # Apply gradient clipping after backward pass but before optimizer step
+                        if self.policy_name[:2] == 'hl':
+                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                        
+                        optimizer.step()
+                        
+                        self.losses.append(loss.item())
+                        
+                        # Compute validation loss periodically (every 10 iterations)
+                        if iter_num % 10 == 0:
+                            val_loss = self.compute_validation_loss()
+                            if val_loss is not None:
+                                self.validation_losses.append(val_loss)
+                        
+                        # Log metrics to wandb
+                        if self.use_wandb:
+                            try:
+                                log_data = {
+                                    "loss": loss.item(),
+                                    "dataset_size": len(self.shared_dataset),
+                                    "iteration": iter_num
+                                }
+                                # Add validation loss if available
+                                if len(self.validation_losses) > 0:
+                                    log_data["validation_loss"] = list(self.validation_losses)[-1]
+                                # Also log the learning rate if using cosine scheduling
+                                if self.policy_name[:2] == 'hl':
+                                    log_data["learning_rate"] = current_lr
+                                wandb.log(log_data)
+                            except Exception as e:
+                                print(f"Error logging to wandb: {e}")
+
+                        # Save losses periodically (every 10 iterations)
+                        if iter_num % 10 == 0:
+                            try:
+                                # Save training and validation losses to file
+                                losses_data = {
+                                    'training_losses': list(self.losses),
+                                    'validation_losses': list(self.validation_losses)
+                                }
+                                losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses.pkl")
+                                
+                                # Use a temporary file to avoid partial writes
+                                temp_losses_path = os.path.join(self.model_save_path, f"{self.policy_name}_training_losses_temp.pkl")
+                                
+                                import pickle
+                                with open(temp_losses_path, 'wb') as f:
+                                    pickle.dump(losses_data, f)
+                                
+                                # Then rename (atomic operation on most file systems)
+                                os.replace(temp_losses_path, losses_path)
+                                
+                                if iter_num % 100 == 0:  # Print less frequently
+                                    val_loss_str = f", val_loss: {list(self.validation_losses)[-1]:.6f}" if len(self.validation_losses) > 0 else ""
+                                    print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
+                                    
+                            except Exception as e:
+                                print(f"Error saving training losses: {e}")                    
+                except queue.Empty:
+                    # No new samples, continue waiting
+                    pass
+                except Exception as e:
+                    print(f"Error during training: {e}")
+                    print(f'Error in model: {self.model}')
+                    continue
+            
+                # Save model weights and sample datapoints periodically in a thread-safe way
+                if iter_num % 100 == 0 and len(self.shared_dataset) > 100:
+                    try:
+                        with self.model_lock:
+                            temp_path = os.path.join(self.model_save_path, f"{self.policy_name}_model_temp.pt")
+                            final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
+                            torch.save(self.model.state_dict(), temp_path)
+                            os.replace(temp_path, final_path)
+                            print(f"Model weights saved successfully to {final_path}")
 
                     # # # # --- Write iteration count to a separate file ---
                     # iter_count_path = os.path.join(self.model_save_path, f"iteration_count_{self.policy_name}.txt")
@@ -1371,17 +1405,20 @@ class TrainServer():
                     #     except Exception as e:
                     #         print(f"Error saving model to wandb: {e}")
 
-                except Exception as e:
-                    print(f"Error saving model weights or samples: {e}")
-                
-                except queue.Empty:
-                    # No new samplestacks, continue waiting
-                    pass
+                    except Exception as e:
+                        print(f"Error saving model weights or samples: {e}")
+                    
+                    except queue.Empty:
+                        # No new samplestacks, continue waiting
+                        pass
 
-                time.sleep(1)
+            
 
-            iter_num = (iter_num + 1) % 100
-            iter_num_total += 1
+                iter_num = (iter_num + 1) % 100
+                iter_num_total += 1
+
+            else:
+                time.sleep(15)
 
     def stop(self):
         """
@@ -1747,7 +1784,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             plan_lock=plan_lock,
             model_locks=model_locks,
             model_save_path=trial_path + "/weights",
-            running_flag=plan_server_flags[i]
+            running_flag=plan_server_flags[i],
+            time_before_train=time_before_train,
+            time_before_rollout=time_before_rollout,
+            total_run_time=total_run_time
         ))
 
     # Move models to GPU if available and enabled in config
@@ -1771,7 +1811,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             model_lock=model_locks[policy],
             running_flag=train_server_flags[i],
             manager=manager,
-            num_gpus=num_gpus
+            num_gpus=num_gpus,
+            time_before_train=time_before_train,
+            time_before_rollout=time_before_rollout,
+            total_run_time=total_run_time
         )
         model_training_servers.append(model_training_server)
 
@@ -1787,7 +1830,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
             idx=i,
             model_locks=model_locks,
             separate_hl_param=separate_hl_param,
-            running_flag=rollout_server_flags[i]
+            running_flag=rollout_server_flags[i],
+            time_before_train=time_before_train,
+            time_before_rollout=time_before_rollout,
+            total_run_time=total_run_time
         ))
 
     # --- Use multiprocessing.Process instead of threading.Thread ---

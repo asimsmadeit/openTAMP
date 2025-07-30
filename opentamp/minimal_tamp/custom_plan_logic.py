@@ -1,10 +1,13 @@
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum, gather_custom_fail_state_at_anum
 from opentamp.pma.custom_solvers.toy_solver import ToySolver
 from opentamp.minimal_tamp.env import NavEnv
+from opentamp.minimal_tamp.main import load_all_policy_normalizations
 import numpy as np
 import copy
 import torch
 import os
+import threading
+from opentamp.minimal_tamp.rollout import retime_trajectory
 
 class AbstractCustomPlanLogic:
     def __init__(self):
@@ -107,46 +110,87 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         init_traj = []
         if env.trajectory:
+            # Load all normalization stats for all policies
+            norm_means, norm_stds = load_all_policy_normalizations(env.model_save_path)
+            
             loaded_models = {}
 
-            act_lst = [op.name, "hl_param_" + op.name]
-            for a in act_lst:
-                with env.model_locks[a]:
-                    loaded_models[a] = copy.deepcopy(env.config['model_dict'][a]) # copy the original model 
-                    loaded_models[a].load_state_dict(torch.load(os.path.join(env.model_save_path, f"{a}_model.pt"), map_location=env.device))
-                    loaded_models[a].to(env.device) # just do CPU loaded for now
-                    loaded_models[a].eval()  # Set to evaluation mode
+            # Load all required models
+            if env.config.get('separate_hl_param', False):
+                act_names = env.acts + ['hl'] + ['hl_param_' + act for act in env.acts]
+            else:
+                act_names = env.acts + ['hl', 'hl_param']
+
+            for pol_name in act_names:
+                lock = env.model_locks[pol_name] if env.model_locks else threading.Lock()
+                with lock:
+                    loaded_models[pol_name] = copy.deepcopy(env.config['model_dict'][pol_name]) # copy the original model 
+                    loaded_models[pol_name].load_state_dict(torch.load(os.path.join(env.model_save_path, f"{pol_name}_model.pt"), map_location=env.device))
+                    loaded_models[pol_name].to(env.device)
+                    loaded_models[pol_name].eval()  # Set to evaluation mode
 
             curr_state = env.state.copy()
             tmp_sim = env.config['sim_cls']()
             custom_rollout_logic = env.config['custom_rollout_logic_cls']()
-            obs = tmp_sim.reset_to_state(curr_state)
-            init_traj.extend(env.trajectory[:ts[0]])
+
+            init_traj.extend([np.zeros(env.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
             init_traj.append(curr_state)
             past_action = np.array([0.0, 0.0])
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
-            obs_hist = np.array(env.obs_hist + [np.concatenate([obs, past_task_param, past_action])])
+            
+            obs = tmp_sim.reset_to_state(env.trajectory[0])
+            pol_observed_hist = [env.trajectory[0]]
+            for a in range(a_num):
+                retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
+                past_action = np.array([0.0, 0.0])
+                past_task_param = np.array([0.0, 0.0])
+                for idx, act in enumerate(retimed_actions):
+                    obs, _, _, _, _ = tmp_sim.step(act)
+                    init_traj.append(tmp_sim.get_state())
+                    past_action = act
+                    past_task_param = retimed_task_params[idx]
+                    pol_observed_hist.append(np.concatenate([obs, past_task_param, past_action]))
 
-            hl_init_pred = loaded_models['hl_param_' + op.name](torch.FloatTensor(obs_hist).unsqueeze(0).to(env.device))
-            predicted_pose = hl_init_pred.detach().cpu().numpy()
+            # Create concatenated observation with proper normalization
+            concat_vec = np.stack(pol_observed_hist)
+            hl_param_policy_name = 'hl_param_' + op.name
+            
+            # Apply normalization if available
+            if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+            else:
+                hl_param_input = concat_vec
+                
+            hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
+
+            initial_pose = init_traj[-1][:2]
+            
+            with torch.no_grad():
+                hl_init_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
+            predicted_pose = hl_init_pred
 
             for i in range(op.active_timesteps[0], op.active_timesteps[1]):
                 with torch.no_grad():
-                    padding_needed = 200 - len(obs_hist)
-                    zero_obs = np.zeros_like(obs_hist[0])
-                    if len(zero_obs.shape) == 0:
-                        zero_obs = np.zeros((2,))
-                    # padded_obs_hist = np.array([zero_obs] * padding_needed)
-                    # if padding_needed > 0:
-                    #     obs_hist = np.concatenate([padded_obs_hist, obs_hist, past_action])
-                    hl_pred = predicted_pose - init_traj[-1][:2]
-                    ll_obs = custom_rollout_logic.postproc_obs(obs, hl_pred, op.name)
-                    act = loaded_models[op.name](ll_obs)
+                    hl_pred = predicted_pose
+                    
+                    # Create low-level observation with proper normalization
+                    ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_task_param, past_action]), hl_pred, op.name)
+                    
+                    # Apply normalization for low-level policy
+                    ll_policy_name = op.name
+                    if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+                        ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+                    else:
+                        ll_obs_norm = ll_obs
+                    
+                    ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
+                    act = loaded_models[op.name](ll_obs_tensor).squeeze().detach().cpu().numpy()
+                    
                     obs, _, _, _ = tmp_sim.step(act)
                     init_traj.append(tmp_sim.get_state())
                     past_action = act
                     past_task_param = hl_pred
-                    obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+                    
                     if np.linalg.norm(hl_pred) < 0.3:
                         # task concluded
                         for j in range(i + 1, op.active_timesteps[1]):
@@ -157,7 +201,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
             # selects nearest particle with sufficient density as ml-targ
             particles = env.belief_dict['rob']
-            robot_pos = predicted_pose
+            robot_pos = predicted_pose + initial_pose
             
             # Find top 10 densest particles
             densities = []
