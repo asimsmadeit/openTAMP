@@ -1,5 +1,6 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
 from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom
+from opentamp.envs.floorplan_env_fourroom_new import FloorplanEnvFourroom
 from opentamp.minimal_tamp.env import NavEnv, NavEnvTworoom
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
 from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom
@@ -33,13 +34,13 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 5, 3),
-        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
-        'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
-        'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
-        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
-        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
-        'navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 5, 2),
+        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 3),
+        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
