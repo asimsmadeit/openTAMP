@@ -44,8 +44,8 @@ config = {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
-        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 6, 2),
-        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 6, 2),
+        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
     },
     # Experiment control parameters
     'num_plan_servers': 16,
