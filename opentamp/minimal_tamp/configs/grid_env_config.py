@@ -10,7 +10,7 @@ import numpy as np
 from collections import OrderedDict
 from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, MSELSTMNetMinLoss, SimpleNetMSE, ImageVecLSTMNetCrossEntropy, ImageVecLSTMNetMinLoss, ImageVecMLPNetMSE, ImageVecMaxPoolNetCrossEntropy, ImageVecMaxPoolNetMinLoss
 
-IS_TWOROOM = False
+IS_TWOROOM = True
 
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
@@ -37,9 +37,9 @@ config = {
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
-        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_other_room': ImageVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
@@ -50,9 +50,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 16,
     'num_rollout_servers': 8,
-    'time_before_train': 2 * 60,      # seconds
-    'time_before_rollout': 5 * 60,    # seconds
-    'total_run_time': 10 * 60,         # seconds
+    'time_before_train': 15 * 60,      # seconds
+    'time_before_rollout': 20 * 60,    # seconds
+    'total_run_time': 30 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
