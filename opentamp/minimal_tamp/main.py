@@ -1233,8 +1233,6 @@ class TrainServer():
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
-                if self.trajectory_dataset is not None:
-                    trajectory = self.trajectory_dataset.get_trajectory()
 
                 try:
                     # Get new samples with timeout to allow checking if we should stop
