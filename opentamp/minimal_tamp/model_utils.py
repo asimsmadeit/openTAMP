@@ -381,6 +381,33 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
+        
+        # Apply optimal weight initialization
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        """Initialize weights with optimal schemes including forget gate bias trick"""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    # Set forget gate bias to 1
+                    hidden_size = param.size(0) // 4
+                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+        
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -492,6 +519,21 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4  # Higher learning rate for faster learning
+        
+        # Apply optimal weight initialization
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        """Initialize weights with optimal schemes"""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -589,6 +631,33 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         self.dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
+        
+        # Apply optimal weight initialization
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        """Initialize weights with optimal schemes including forget gate bias trick"""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    # Set forget gate bias to 1
+                    hidden_size = param.size(0) // 4
+                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+        
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -703,6 +772,21 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning
+        
+        # Apply optimal weight initialization
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        """Initialize weights with optimal schemes"""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
 
     def forward(self, x, is_sequential=True):
         # x: [batch, seq, img_dim + vec_dim] or [seq, img_dim + vec_dim] or packed
@@ -823,6 +907,21 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning
+        
+        # Apply optimal weight initialization
+        self.apply(self.init_weights)
+    
+    def init_weights(self, module):
+        """Initialize weights with optimal schemes"""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
     
     def forward(self, x):
         # x: [batch, img_dim + vec_dim]

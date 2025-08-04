@@ -39,8 +39,8 @@ config = {
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
         'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
         'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
-        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
-        'navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
+        'navigate_to_other_room': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
@@ -52,7 +52,7 @@ config = {
     'num_plan_servers': 16,
     'num_rollout_servers': 8,
     'time_before_train': 15 * 60,      # seconds
-    'time_before_rollout': 20 * 60,    # seconds
+    'time_before_rollout': 30 * 60,    # seconds
     'total_run_time': 30 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available

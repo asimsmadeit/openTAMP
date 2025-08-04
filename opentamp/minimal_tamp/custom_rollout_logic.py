@@ -137,7 +137,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 task_param_hist_arr[i], 
                 acts[task_hist_arr[i]]
             )
-            sample_dict[acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), np.array([actions_hist_arr[i]] * 100), i))
+            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
 
         # ts = plan.actions[act_idx].active_timesteps
         # for i, act in enumerate(acts):
