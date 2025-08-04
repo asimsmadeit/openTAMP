@@ -38,7 +38,7 @@ config = {
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
         'hl_param_navigate_to_other_room': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
-        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 3, 2),
+        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
         'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
         'navigate_to_other_room': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
     } if IS_TWOROOM else {
