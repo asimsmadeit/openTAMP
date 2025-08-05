@@ -897,13 +897,10 @@ class ImageVecMLPNetMSE(nn.Module):
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim + 2, hidden_dim * 3),  # 128+vec_dim -> 384
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning

@@ -51,9 +51,9 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 16,
     'num_rollout_servers': 8,
-    'time_before_train': 15 * 60,      # seconds
-    'time_before_rollout': 30 * 60,    # seconds
-    'total_run_time': 30 * 60,         # seconds
+    'time_before_train': 30 * 60,      # seconds
+    'time_before_rollout': 35 * 60,    # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,

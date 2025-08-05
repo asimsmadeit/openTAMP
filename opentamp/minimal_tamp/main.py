@@ -159,14 +159,14 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         
         ll_policy_name = acts[hl_action]
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
-        # if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-        #     ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
-        # else:
-        #     ll_obs_norm = ll_obs
-        # ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+        if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+        else:
+            ll_obs_norm = ll_obs
+        ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
         with torch.no_grad():
-            action = loaded_models[acts[hl_action]](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
     
         # Take step in environment
         next_observation, reward, done, truncated, info = env.step(action)
