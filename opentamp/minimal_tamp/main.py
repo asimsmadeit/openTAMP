@@ -1250,29 +1250,36 @@ class TrainServer():
                         # Train incrementally on new batch
                         # Train the model on this batch
 
-                        # Use cosine scheduling for learning rate if policy name starts with 'hl'
-                        # if self.policy_name[:2] == 'hl':
-                        #     # Cosine annealing schedule
-                        #     # Start with base learning rate and decrease following cosine curve
-                        #     # We'll use a cycle of 1000 iterations
-                        #     import math
-                        #     cycle_length = 1000
-                        #     min_lr = self.learning_rate * 0.1  # Minimum LR is 10% of base LR
+                        # Use warmup and cosine scheduling for learning rate if policy name starts with 'hl'
+                        if self.policy_name[:2] == 'hl':
+                            # LSTM-specific learning rate schedule with reduced weight decay
+                            import math
+                            warmup_steps = 500
+                            cycle_length = 3000  # Longer cycles for LSTM stability
+                            min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
                             
-                        #     # Add warmup for 'hl_' prefixed policies
-                        #     warmup_length = 100  # First 200 iterations are warmup
-                        #     if iter_num < warmup_length:
-                        #         # Linear warmup from 10% to 100% of base LR
-                        #         current_lr = min_lr + (self.learning_rate - min_lr) * (iter_num_total / warmup_length)
-                        #     else:
-                        #         # Regular cosine annealing after warmup
-                        #         current_iter = (iter_num_total - warmup_length) % cycle_length
-                        #         cosine_factor = 0.5 * (1 + math.cos(math.pi * current_iter / cycle_length))
-                        #         current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            if iter_num_total < warmup_steps:
+                                # Linear warmup from 5% to 100% of base LR
+                                warmup_lr = self.learning_rate * 0.05
+                                current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
+                            else:
+                                # Cosine annealing with gradual decay over cycles
+                                steps_since_warmup = iter_num_total - warmup_steps
+                                cycle_step = steps_since_warmup % cycle_length
                                 
-                        #     optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=0.001)
-                        # else:
-                        optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
+                                # Cosine annealing within each cycle
+                                cosine_factor = 0.5 * (1 + math.cos(math.pi * cycle_step / cycle_length))
+                                
+                                # Gradual decay over cycles (each cycle starts at slightly lower LR)
+                                cycle_number = steps_since_warmup // cycle_length
+                                decay_factor = max(0.2, 1.0 - (cycle_number * 0.1))  # Decay by 10% per cycle, min 20%
+                                
+                                current_lr = min_lr + (self.learning_rate * decay_factor - min_lr) * cosine_factor
+                                
+                            # Reduced weight decay for LSTM policies to prevent over-regularization
+                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=1e-5)
+                        else:
+                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
 
                         loss = self.model.loss_function(states, actions)
                         
@@ -1293,6 +1300,18 @@ class TrainServer():
                             val_loss = self.compute_validation_loss()
                             if val_loss is not None:
                                 self.validation_losses.append(val_loss)
+                            
+                            # Debug print for hl policies to monitor LR schedule
+                            if self.policy_name[:2] == 'hl' and iter_num_total % 100 == 0:
+                                # Calculate gradient norm for monitoring
+                                total_norm = 0
+                                for p in self.model.parameters():
+                                    if p.grad is not None:
+                                        param_norm = p.grad.data.norm(2)
+                                        total_norm += param_norm.item() ** 2
+                                total_norm = total_norm ** (1. / 2)
+                                
+                                print(f"[{self.policy_name}] Step {iter_num_total}: LR = {current_lr:.2e}, Loss = {loss.item():.6f}, Grad Norm = {total_norm:.4f}")
                         
                         # Log metrics to wandb
                         if self.use_wandb:
