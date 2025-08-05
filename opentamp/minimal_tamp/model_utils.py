@@ -897,7 +897,7 @@ class ImageVecMLPNetMSE(nn.Module):
         
         # Wider MLP with less aggressive dropout
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim + 2, hidden_dim * 3),  # 128+vec_dim -> 384
+            nn.Linear(cnn_latent_dim + self.vec_dim, hidden_dim * 3),  # 128+vec_dim -> 384
             nn.ReLU(),
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
