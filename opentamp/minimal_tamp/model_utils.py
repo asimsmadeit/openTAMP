@@ -923,7 +923,7 @@ class ImageVecMLPNetMSE(nn.Module):
         # x: [batch, img_dim + vec_dim]
         img_dim = np.prod(self.img_shape)
         img_flat = x[..., :img_dim]  # [batch, img_dim]
-        vec = x[..., -2:]  # [batch, vec_dim] - use vec_dim instead of hardcoded 2
+        vec = x[..., -self.vec_dim:]  # [batch, vec_dim] - use vec_dim instead of hardcoded 2
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch, C, H, W]
         img_latents = self.cnn(imgs)  # [batch, cnn_latent_dim]
         
