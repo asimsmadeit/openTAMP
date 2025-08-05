@@ -1277,7 +1277,7 @@ class TrainServer():
                                 current_lr = min_lr + (self.learning_rate * decay_factor - min_lr) * cosine_factor
                                 
                             # Reduced weight decay for LSTM policies to prevent over-regularization
-                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr, weight_decay=1e-5)
+                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr)
                         else:
                             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
 
