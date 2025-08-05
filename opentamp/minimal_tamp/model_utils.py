@@ -378,6 +378,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.dropout = nn.Dropout(0.3)
+        self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
@@ -442,6 +443,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         
         # Concat with vector features
         lstm_input = torch.cat([img_latents, vec], dim=-1) # [batch, seq, lstm_input_dim]
+        lstm_input = self.lstm_input_norm(lstm_input)
         
         if packed:
             # Repack
@@ -627,6 +629,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.dropout = nn.Dropout(0.3)
+        self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
@@ -687,7 +690,8 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         img_latents = self.cnn(imgs)
         img_latents = img_latents.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents, vec], dim=-1)
-        
+        lstm_input = self.lstm_input_norm(lstm_input)
+
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
             lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
@@ -889,7 +893,7 @@ class ImageVecMLPNetMSE(nn.Module):
         )
 
         # Vector feature normalization
-        self.vec_norm = nn.LayerNorm(2)
+        self.vec_norm = nn.LayerNorm(self.vec_dim)
         
         # Wider MLP with less aggressive dropout
         self.mlp = nn.Sequential(
