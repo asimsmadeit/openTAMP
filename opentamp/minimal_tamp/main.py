@@ -1288,8 +1288,8 @@ class TrainServer():
                         loss.backward()
                         
                         # Apply gradient clipping after backward pass but before optimizer step
-                        if self.policy_name[:2] == 'hl':
-                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 25.0)
+                        # if self.policy_name[:2] == 'hl':
+                        #     torch.nn.utils.clip_grad_norm_(self.model.parameters(), 25.0)
                         
                         optimizer.step()
                         
