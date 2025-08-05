@@ -377,8 +377,8 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
         
@@ -452,8 +452,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
         
-        x_out = self.output_norm(x_out)
-        x_out = self.dropout(x_out)
         
         # Skip connection: add last valid image latents and vector input
         batch_indices = torch.arange(batch, device=x_unpacked.device)
@@ -461,7 +459,8 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
-        
+        x_out_with_skip = self.output_norm(x_out_with_skip)
+        x_out_with_skip = self.dropout(x_out_with_skip)
         logits = self.output_projection(x_out_with_skip)
         
         # Remove batch dimension if it was added
@@ -627,8 +626,8 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim)
         self.dropout = nn.Dropout(0.3)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
         
@@ -697,15 +696,14 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
         
-        x_out = self.output_norm(x_out)
-        x_out = self.dropout(x_out)
-        
         # Skip connection: add last valid image latents and vector input
         batch_indices = torch.arange(batch, device=x_unpacked.device)
         last_valid_indices = lengths - 1
         last_img_latents = img_latents[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
+        x_out_with_skip = self.output_norm(x_out_with_skip)
+        x_out_with_skip = self.dropout(x_out_with_skip)
         
         output = self.output_projection(x_out_with_skip)
         
@@ -904,6 +902,7 @@ class ImageVecMLPNetMSE(nn.Module):
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning
+        self.output_norm = nn.LayerNorm(cnn_latent_dim + vec_dim)
         
         # Apply optimal weight initialization
         self.apply(self.init_weights)
@@ -932,6 +931,7 @@ class ImageVecMLPNetMSE(nn.Module):
         vec = self.vec_norm(vec)
         
         mlp_input = torch.cat([img_latents, vec], dim=-1)  # [batch, cnn_latent_dim + vec_dim]
+        mlp_input = self.output_norm(mlp_input)
         output = self.mlp(mlp_input)
         return output
     
