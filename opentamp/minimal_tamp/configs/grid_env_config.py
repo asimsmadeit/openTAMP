@@ -11,7 +11,7 @@ import numpy as np
 from collections import OrderedDict
 from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, MSELSTMNetMinLoss, SimpleNetMSE, ImageVecLSTMNetCrossEntropy, ImageVecLSTMNetMinLoss, ImageVecMLPNetMSE, ImageVecMaxPoolNetCrossEntropy, ImageVecMaxPoolNetMinLoss
 
-IS_TWOROOM = True
+IS_TWOROOM = False
 
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
@@ -45,8 +45,8 @@ config = {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 4, 3),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
         'hl_param_navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
-        'navigate_to_vantage_and_observe': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
-        'navigate_to_target': ImageVecLSTMNetMinLoss((3, 64, 64), 4, 2),
+        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
     },
     # Experiment control parameters
     'num_plan_servers': 16,
