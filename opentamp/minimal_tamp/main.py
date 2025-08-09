@@ -1230,6 +1230,14 @@ class TrainServer():
         iter_num = 0
         iter_num_total = 0
         start_time = time.time()
+        
+        # Create optimizer outside the loop to maintain persistent state
+        if self.policy_name[:2] == 'hl':
+            # LSTM policies use initial learning rate, will be updated in loop
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate)
+        else:
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
+        
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_rollout or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
                 # Check if there's a trajectory to use
@@ -1275,11 +1283,10 @@ class TrainServer():
                                 decay_factor = max(0.2, 1.0 - (cycle_number * 0.1))  # Decay by 10% per cycle, min 20%
                                 
                                 current_lr = min_lr + (self.learning_rate * decay_factor - min_lr) * cosine_factor
-                                
-                            # Reduced weight decay for LSTM policies to prevent over-regularization
-                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=current_lr)
-                        else:
-                            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
+                            
+                            # Update learning rate for LSTM policies
+                            for param_group in optimizer.param_groups:
+                                param_group['lr'] = current_lr
 
                         loss = self.model.loss_function(states, actions)
                         
@@ -1436,7 +1443,6 @@ class TrainServer():
 
             else:
                 time.sleep(15)
-
     def stop(self):
         """
         Stops the training loop and saves final model weights.
