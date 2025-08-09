@@ -361,7 +361,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
         return nll
 
 class ImageVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -382,7 +382,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         # Apply dropout to LSTM input for better regularization
         self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-4
+        self.lr = 1e-3
         
         # Apply optimal weight initialization
         self.apply(self.init_weights)
@@ -614,7 +614,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -635,7 +635,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         # Apply dropout to LSTM input for better regularization
         self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
-        self.lr = 1e-4
+        self.lr = 1e-3
         
         # Apply optimal weight initialization
         self.apply(self.init_weights)
@@ -776,7 +776,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
             nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 3e-4  # Higher learning rate for faster learning
+        self.lr = 1e-3  # Higher learning rate for faster learning
         
         # Apply optimal weight initialization
         self.apply(self.init_weights)

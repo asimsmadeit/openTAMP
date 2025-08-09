@@ -782,8 +782,7 @@ class ThreadSafeDataset(Dataset):
             # Add noise to non-sequential states
             noisy_states = []
             for s in selected_states:
-                noise = torch.normal(0, 0.1, s.shape, device=self.device)
-                noisy_states.append(s + noise)
+                noisy_states.append(s)
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
@@ -1295,8 +1294,7 @@ class TrainServer():
                         loss.backward()
                         
                         # Apply gradient clipping after backward pass but before optimizer step
-                        # if self.policy_name[:2] == 'hl':
-                        #     torch.nn.utils.clip_grad_norm_(self.model.parameters(), 25.0)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 10.0)
                         
                         optimizer.step()
                         
