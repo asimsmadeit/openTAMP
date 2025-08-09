@@ -376,10 +376,11 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU()
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.dropout = nn.Dropout(0.3)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
+        # Apply dropout to LSTM input for better regularization
+        self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
         
@@ -444,6 +445,8 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         # Concat with vector features
         lstm_input = torch.cat([img_latents, vec], dim=-1) # [batch, seq, lstm_input_dim]
         lstm_input = self.lstm_input_norm(lstm_input)
+        # Apply dropout to LSTM input for regularization
+        lstm_input = self.input_dropout(lstm_input)
         
         if packed:
             # Repack
@@ -462,7 +465,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
         x_out_with_skip = self.output_norm(x_out_with_skip)
-        x_out_with_skip = self.dropout(x_out_with_skip)
         logits = self.output_projection(x_out_with_skip)
         
         # Remove batch dimension if it was added
@@ -505,18 +507,18 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         # Vector feature normalization
         self.vec_norm = nn.LayerNorm(vec_dim)
         
-        # Wider MLP with less aggressive dropout
+        # Wider MLP with moderate dropout for regularization
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim * 3),  # 256 -> 384
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4  # Higher learning rate for faster learning
@@ -627,10 +629,11 @@ class ImageVecLSTMNetMinLoss(nn.Module):
             nn.ReLU()
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.dropout = nn.Dropout(0.3)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
+        # Apply dropout to LSTM input for better regularization
+        self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-4
         
@@ -691,6 +694,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         img_latents = img_latents.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents, vec], dim=-1)
         lstm_input = self.lstm_input_norm(lstm_input)
+        lstm_input = self.input_dropout(lstm_input)
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -707,7 +711,6 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         x_out_with_skip = torch.cat([x_out, last_img_latents, last_vec], dim=-1)
         x_out_with_skip = self.output_norm(x_out_with_skip)
-        x_out_with_skip = self.dropout(x_out_with_skip)
         
         output = self.output_projection(x_out_with_skip)
         
@@ -759,18 +762,18 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         # Vector feature normalization
         self.vec_norm = nn.LayerNorm(vec_dim)
         
-        # Wider MLP with less aggressive dropout
+        # Wider MLP with moderate dropout for regularization
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim * 3),  # 256 -> 384
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
-            nn.Dropout(0.05),                          # Very light dropout
+            nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning
@@ -895,14 +898,17 @@ class ImageVecMLPNetMSE(nn.Module):
         # Vector feature normalization
         self.vec_norm = nn.LayerNorm(self.vec_dim)
         
-        # Wider MLP with less aggressive dropout
+        # Wider MLP with moderate dropout for regularization
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim + self.vec_dim, hidden_dim * 3),  # 128+vec_dim -> 384
             nn.ReLU(),
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
             nn.ReLU(),
+            nn.Dropout(0.15),                          # Moderate dropout
             nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
             nn.ReLU(),
+            nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4  # Higher learning rate for faster learning

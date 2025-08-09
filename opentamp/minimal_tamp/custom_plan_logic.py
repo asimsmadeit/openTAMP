@@ -177,7 +177,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     hl_pred = predicted_pose
                     
                     # Create low-level observation with proper normalization
-                    ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_task_param, past_action]), hl_pred, op.name)
+                    ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_acts_list_idx_onehot]), hl_pred, op.name)
                     
                     # Apply normalization for low-level policy
                     ll_policy_name = op.name
