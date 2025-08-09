@@ -215,6 +215,6 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     Returns:
         The result of rollout_and_monitor_plan
     """
-    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx)
+    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
     env.pln_ctx = pln_ctx # planning environment for the planner
     return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock)

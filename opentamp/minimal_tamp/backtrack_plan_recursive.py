@@ -266,7 +266,7 @@ def mod_problem_with_env(problem_file, env_plan_attrs):
 
 
 
-def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env):
+def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_ctx, env):
     """
     Reads planning files and creates OpenTAMP objects for planning.
     
@@ -297,7 +297,7 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
     
     # mod_problem_with_env(problem_file, env.plan_attrs)
 
-    env.populate_problem_file(problem_file)  ## this applies the planning_context attributes to the problem file, for the solver
+    pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
     problem = ParseProblemConfig.parse(problem_file, domain)

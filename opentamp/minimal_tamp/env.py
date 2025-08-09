@@ -145,7 +145,7 @@ class NavEnv(ParticleFilterEnv):
             likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
             return likelihood
         
-    def populate_problem_file(self, problem_file):
+    def populate_problem_file(self, problem_file, env):
         for obj in problem_file['init_objs']:
             for attr, _ in obj.items():
                 if (obj['name'], attr) in self.plan_attrs:
@@ -207,7 +207,7 @@ class NavEnvTworoom(ParticleFilterEnv):
             likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
             return likelihood
         
-    def populate_problem_file(self, problem_file):
+    def populate_problem_file(self, problem_file, env):
         for obj in problem_file['init_objs']:
             for attr, _ in obj.items():
                 if (obj['name'], attr) in self.plan_attrs:
@@ -220,11 +220,39 @@ class NavEnvTworoom(ParticleFilterEnv):
         else:
             room = 'room2'
 
+        # Check if there are sufficient particles in the robot's room to make a confident guess
+        # about the target location, otherwise guess the other room
+        rob_particles = self.belief_dict.get('rob', np.array([]))
+        if len(rob_particles) > 0:
+            if room == 'room1':
+                # Count particles in room1 (x < 8.0)
+                particles_in_same_room = np.sum(rob_particles[:, 0] < 8.0)
+            else:
+                # Count particles in room2 (x >= 8.0)
+                particles_in_same_room = np.sum(rob_particles[:, 0] >= 8.0)
+            
+            # If less than 10% of particles are in the same room as robot, guess target is in other room
+            if particles_in_same_room < 0.1 * len(rob_particles):
+                if room == 'room1':
+                    target_room = 'room2'
+                    vantage_room = 'room2'
+                else:
+                    target_room = 'room1'
+                    vantage_room = 'room1'
+            else:
+                # Sufficient particles in same room, guess target is in same room
+                target_room = room
+                vantage_room = room
+        else:
+            # No particles, default to same room
+            target_room = room
+            vantage_room = room
+
         problem_file['init_preds'].extend(
             [
                 {'type': 'RobotInRoom', 'args': ['rob', room]}, 
-                {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
-                {'type': 'VantageInRoom', 'args': ['vantage', room]}
+                {'type': 'TargetInRoom', 'args': ['ml_targ', target_room]}, 
+                {'type': 'VantageInRoom', 'args': ['vantage', vantage_room]}
             ]
         )
 
