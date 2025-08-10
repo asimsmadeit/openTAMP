@@ -83,7 +83,7 @@
             ["?robot", "Robot"],
             ["?room", "Room"],
             ["?other_room", "Room"] ,
-            ["?vantage", "Vantage"]
+            ["?door", "Door"]
         ],
         "horizon": 20,
         "pre": [
@@ -95,6 +95,11 @@
             {
                 "type": "~RobotInRoom",
                 "args": ["?robot", "?other_room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "DoorConnectsRooms",
+                "args": ["?door", "?room", "?other_room"],
                 "active_timesteps": [0, 0]
             }
         ],
@@ -115,8 +120,8 @@
                 "active_timesteps": [0, 18]
             },
             {
-                "type": "AtCenterPosition",
-                "args": ["?robot"],
+                "type": "RobotInDoorway",
+                "args": ["?robot", "?door"],
                 "active_timesteps": [9, 9]
             },
             {

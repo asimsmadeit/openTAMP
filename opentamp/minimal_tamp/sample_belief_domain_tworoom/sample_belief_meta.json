@@ -4,7 +4,7 @@
         "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
     },
     "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
-    "types": ["Robot", "Target", "Vantage", "Start", "Room"],
+    "types": ["Robot", "Target", "Vantage", "Start", "Room", "Door"],
     "type_attrs": {
         "Robot": {
             "pose": "Vector2d", 
@@ -23,6 +23,11 @@
             "value": "Vector2d",
             "low_bound": "Vector2d",
             "high_bound": "Vector2d"
+        },
+        "Door": {
+            "value": "Vector2d",
+            "low_bound": "Vector2d",
+            "high_bound": "Vector2d"
         }
     },
     "predicates": {
@@ -37,7 +42,9 @@
         "TargetInRoom": ["Target", "Room"],
         "VantageInRoom": ["Vantage", "Room"],
         "AtCenterPosition": ["Robot"],
-        "AtRoomCenter": ["Robot", "Room"]
+        "AtRoomCenter": ["Robot", "Room"],
+        "DoorConnectsRooms": ["Door", "Room", "Room"],
+        "RobotInDoorway": ["Robot", "Door"]
     }
 }
 

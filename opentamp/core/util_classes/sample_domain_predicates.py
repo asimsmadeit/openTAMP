@@ -351,12 +351,35 @@ class AtCenterPosition(ExprPredicate):
         (self.robot, ) = params
         attr_inds = OrderedDict([(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])])
         
-        A = np.array([[1, 0], [0, 1]])      
-        b = np.zeros((2, 1))
+        A = np.array([[1, 0], [0, 1], [-1, 0], [0, -1]])      
+        b = np.zeros((4, 1))
         dummy_expr = AffExpr(A, b)
-        val = np.array([[8.0], [4.0]]) # output of fcn should be zero
-        e = EqExpr(dummy_expr, val)
+        val = np.array([[8.0], [4.75], [8.0], [-3.25]]) # output of fcn should be zero
+        e = LEqExpr(dummy_expr, val)
         super(AtCenterPosition, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class RobotInDoorway(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.door) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.door, [("low_bound", np.array([0, 1], dtype=np.int_)),
+                          ("high_bound", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.array([[1, 0, 0,0,-1, 0], [0, 1, 0,0,0, -1], [-1, 0, 1, 0, 0,0], [0, -1, 0, 1, 0,0]])
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.array([[0.0], [0.0], [0.0], [0.0]]) # output of fcn should be zero
+        e = LEqExpr(dummy_expr, val)
+        super(RobotInDoorway, self).__init__(
             name,
             e,
             attr_inds,
@@ -379,6 +402,29 @@ class AtRoomCenter(ExprPredicate):
         val = np.array([[0.0], [0.0]]) # output of fcn should be zero
         e = EqExpr(dummy_expr, val)
         super(AtRoomCenter, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+class DoorConnectsRooms(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.door, self.room1, self.room2) = params
+        attr_inds = OrderedDict(
+            [(self.door, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.room1, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.room2, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1, 6))
+        b = np.zeros((1, 1))
+        dummy_expr = AffExpr(A, b)  
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(DoorConnectsRooms, self).__init__(
             name,
             e,
             attr_inds,
