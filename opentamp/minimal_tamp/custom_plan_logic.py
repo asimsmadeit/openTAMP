@@ -95,57 +95,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
                 ]
 
-            # else:
-            #     # Find the room with more than 10% of remaining particles whose center is closest to robot
-            #     total_particles = len(env.belief_dict['rob'])
-            #     min_particles = total_particles * 0.1
-            #     robot_pos_2d = np.array([robot_x, robot_y])
-                
-            #     # Check each of the 3 other rooms
-            #     room_candidates = []
-            #     for room_id in [1, 2, 3, 4]:
-            #         if room_id == current_room:
-            #             continue
-                    
-            #         if room_id == 1:
-            #             room_mask = (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8)
-            #         elif room_id == 2:
-            #             room_mask = (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
-            #         elif room_id == 3:
-            #             room_mask = (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
-            #         else:  # room_id == 4
-            #             room_mask = (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
-                    
-            #         room_particles_candidate = env.belief_dict['rob'][room_mask]
-                    
-            #         if len(room_particles_candidate) >= min_particles:
-            #             room_center = np.mean(room_particles_candidate, axis=0)
-            #             distance_to_robot = np.linalg.norm(room_center - robot_pos_2d)
-            #             room_candidates.append((distance_to_robot, room_particles_candidate))
-                
-            #     # Select the room with center closest to robot
-            #     if room_candidates:
-            #         room_candidates.sort(key=lambda x: x[0])
-            #         room_particles = room_candidates[0][1]
-            #     else:
-            #         # Fallback: use all particles not in current room
-            #         if current_room == 1:
-            #             room_particles = env.belief_dict['rob'][
-            #                 ~((env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8))
-            #             ]
-            #         elif current_room == 2:
-            #             room_particles = env.belief_dict['rob'][
-            #                 ~((env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8))
-            #             ]
-            #         elif current_room == 3:
-            #             room_particles = env.belief_dict['rob'][
-            #                 ~((env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8))
-            #             ]
-            #         else:  # current_room == 4
-            #             room_particles = env.belief_dict['rob'][
-            #                 ~((env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8))
-            #             ]
-            
             robot_pos = env.state[:2]  # Current robot position
             
             # Find the nearest particle with more than 100 samples within radius 2
@@ -232,7 +181,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             
             # Apply normalization if available
             if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
             else:
                 hl_param_input = concat_vec
                 
@@ -254,7 +203,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     # Apply normalization for low-level policy
                     ll_policy_name = op.name
                     if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-                        ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+                        ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
                     else:
                         ll_obs_norm = ll_obs
                     
@@ -274,11 +223,13 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     
                     # Apply normalization if available
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                        hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                        hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
                         hl_param_input = concat_vec
                         
                     hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
+                    hl_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
+            
             print('Doing guidance!')
 
             init_traj = np.array(init_traj)
