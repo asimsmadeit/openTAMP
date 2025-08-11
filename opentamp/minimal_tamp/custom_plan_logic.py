@@ -161,7 +161,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
             
             obs = tmp_sim.reset_to_state(env.trajectory[0])
-            pol_observed_hist = [np.concatenate([obs, np.array([0.0, 0.0])])]
+            pol_observed_hist = [np.concatenate([obs, np.zeros(len(env.acts))])]
             for a in range(a_num):
                 retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
                 past_action = np.array([0.0, 0.0])
