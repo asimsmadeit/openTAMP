@@ -162,6 +162,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             
             obs = tmp_sim.reset_to_state(env.trajectory[0])
             pol_observed_hist = [np.concatenate([obs, np.zeros(len(env.acts))])]
+            past_acts_list_idx_onehot = np.zeros(len(env.acts))
             for a in range(a_num):
                 retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
                 past_action = np.array([0.0, 0.0])
