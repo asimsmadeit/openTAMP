@@ -102,22 +102,22 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
             loaded_models[pol_name].to(device)
             loaded_models[pol_name].eval()  # Set to evaluation mode
-    
+
     # Rollout using the learned model
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
         concat_vec = np.concatenate([observation, past_acts_list_idx_onehot])
-        if hl_policy_name in norm_means and hl_policy_name in norm_stds:
-            concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name] + 1e-8)
-        else:
-            concat_vec_norm = concat_vec
-        hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
+        # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+        #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+        # else:
+        #     concat_vec_norm = concat_vec
+        hl_obs_tensor = torch.FloatTensor(concat_vec).unsqueeze(0).to(device)
         # For recurrent HL, store normalized concat_vec in init_states
         if BACKWARD_SAMPLE:
-            init_states.insert(0, concat_vec_norm.copy())
+            init_states.insert(0, concat_vec.copy())
         else:
-            init_states.append(concat_vec_norm.copy())
+            init_states.append(concat_vec.copy())
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
@@ -133,35 +133,47 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     zero_obs = np.zeros((2,))
                 padded_states = np.array([zero_obs] * padding_needed)
                 # if padding_needed > 0:
-                #     stacked_states = np.concatenate([padded_states, stacked_states])
-                hl_obs_tensor = torch.FloatTensor(stacked_states).unsqueeze(0).to(device)
+                #     stacked_states = np.concate([padded_states, stacked_states])
+
+                if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+                    hl_obs = (stacked_states - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+                else:
+                    print('No normalization stats for', hl_policy_name)
+                hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
             else:
-                hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
+                if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+                    hl_obs = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+                else:
+                    print('No normalization stats for', hl_policy_name)
+                hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
             if separate_hl_param:
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                        hl_param_input = concat_vec
-                        hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                        hl_param_input = stacked_states.copy()
+                        hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
-                        hl_param_input = concat_vec
+                        print(f"No normalization stats for {hl_param_policy_name}")
+                        hl_param_input = stacked_states
                     hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
             else:
                 hl_param_policy_name = 'hl_param'
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                    hl_param_input = concat_vec
-                    hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
+                    hl_param_input = stacked_states
+                    hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                 else:
-                    hl_param_input = concat_vec
+                    print(f"No normalization stats for {hl_param_policy_name}")
+                    hl_param_input = stacked_states
                 hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
         
         ll_policy_name = acts[hl_action]
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
         if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name] + 1e-8)
+            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
         else:
+            print('No normalization stats for', ll_policy_name)
             ll_obs_norm = ll_obs
         ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
@@ -690,7 +702,7 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.states), self.batch_size, replace=False)
             
-            selected_states = [torch.tensor(self.normalize(self.states[i]), device=self.device) for i in indices]
+            selected_states = [self.normalize(torch.tensor(self.states[i], device=self.device)) for i in indices]
             selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
             selected_ts = [self.ts[i] for i in indices]
 

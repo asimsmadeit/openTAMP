@@ -81,7 +81,7 @@ class FloorplanEnvTworoom(gym.Env):
             render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
         else:
             render_output = render_output.astype(np.float32).copy()
-        return render_output.flatten() / 127.5 - 1.
+        return render_output.flatten() / 127.5 - 1. # returns standardized image
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
@@ -439,7 +439,7 @@ class FloorplanEnvTworoom(gym.Env):
         if is_egocentric:
             return (int((pos[0] - self.position[0] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width), int((pos[1]-self.position[1] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width))
         else:
-            return (int(pos[0] * (sq_height - 2 * edge_width)/12 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/12 + edge_width))
+            return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb'):
         ## simply do the environment with an added dot for the current location of the objcet
@@ -479,7 +479,7 @@ class FloorplanEnvTworoom(gym.Env):
             if IS_EGOCENTRIC:
                 pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
             else:
-                pygame.draw.line(screen, black, tuple(wall[0] * interior/12 + edge_width), tuple(wall[1] * interior/12 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         if np.linalg.norm(self.position - self.target) < 2.0:
@@ -529,7 +529,7 @@ class FloorplanEnvTworoom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+        circle_radius = 1.5 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 

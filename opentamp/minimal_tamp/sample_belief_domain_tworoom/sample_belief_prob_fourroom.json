@@ -47,6 +47,34 @@
             "value": [4.0, 12.0],
             "low_bound": [0.0, 8.0],
             "high_bound": [8.0, 16.0]
+        },
+        {
+            "name": "door1",
+            "type": "Door",
+            "value": [8.0, 4.0],
+            "low_bound": [8.0, 3.25],
+            "high_bound": [12.0, 4.75]
+        },
+        {
+            "name": "door2",
+            "type": "Door",
+            "value": [12.0, 8.0],
+            "low_bound": [11.25, 8.0],
+            "high_bound": [12.75, 8.0]
+        },
+        {
+            "name": "door3",
+            "type": "Door",
+            "value": [8.0, 12.0],
+            "low_bound": [8.0, 11.25],
+            "high_bound": [8.0, 12.75]
+        },
+        {
+            "name": "door4",
+            "type": "Door",
+            "value": [4.0, 8.0],
+            "low_bound": [3.25, 8.0],
+            "high_bound": [4.75, 8.0]
         }
     ],
     "init_preds": [
@@ -56,42 +84,42 @@
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room1", "room2"],
+            "args": ["door1", "room1", "room2"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room2", "room1"],
+            "args": ["door1", "room2", "room1"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room3", "room4"],
+            "args": ["door3", "room3", "room4"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room4", "room3"],
+            "args": ["door3", "room4", "room3"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room1", "room4"],
+            "args": ["door4", "room1", "room4"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room4", "room1"],
+            "args": ["door4", "room4", "room1"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room2", "room3"],
+            "args": ["door2", "room2", "room3"],
             "active_timesteps": [0, 0]
         },
         {
             "type": "DoorConnectsRooms",
-            "args": ["room3", "room2"],
+            "args": ["door2", "room3", "room2"],
             "active_timesteps": [0, 0]
         }
     ],

@@ -11,7 +11,7 @@ import numpy as np
 from collections import OrderedDict
 from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, MSELSTMNetMinLoss, SimpleNetMSE, ImageVecLSTMNetCrossEntropy, ImageVecLSTMNetMSE, ImageVecMLPNetMSE, ImageVecMaxPoolNetCrossEntropy, ImageVecMaxPoolNetMinLoss
 
-IS_TWOROOM = True
+IS_TWOROOM = False
 
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
@@ -52,7 +52,7 @@ config = {
     'num_plan_servers': 16,
     'num_rollout_servers': 8,
     'time_before_train': 30 * 60,      # seconds
-    'time_before_rollout': 35 * 60,    # seconds
+    'time_before_rollout': 60 * 60,    # seconds
     'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available

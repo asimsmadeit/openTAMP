@@ -256,6 +256,60 @@ class NavEnvTworoom(ParticleFilterEnv):
             ]
         )
 
+class NavEnvFourroom(NavEnvTworoom):
+    def populate_problem_file(self, problem_file, env):
+        for obj in problem_file['init_objs']:
+            for attr, _ in obj.items():
+                if (obj['name'], attr) in self.plan_attrs:
+                    obj[attr] = self.plan_attrs[(obj['name'], attr)]
+
+        # Determine robot's room based on its pose
+        rob_x, rob_y = self.plan_attrs[('rob', 'pose')][0], self.plan_attrs[('rob', 'pose')][1]
+        if rob_x < 8.0 and rob_y < 8.0:
+            rob_room = 'room1'
+        elif rob_x >= 8.0 and rob_y < 8.0:
+            rob_room = 'room2'
+        elif rob_x >= 8.0 and rob_y >= 8.0:
+            rob_room = 'room3'
+        else:  # rob_x < 8.0 and rob_y >= 8.0
+            rob_room = 'room4'
+
+        # Select target/vantage room: closest room to robot among rooms with >10% of particles
+        target_room = rob_room
+        vantage_room = rob_room
+        rob_particles = self.belief_dict.get('rob', np.array([]))
+        if len(rob_particles) > 0:
+            xs = rob_particles[:, 0]
+            ys = rob_particles[:, 1]
+            counts = {
+                'room1': np.sum((xs < 8.0) & (ys < 8.0)),
+                'room2': np.sum((xs >= 8.0) & (ys < 8.0)),
+                'room3': np.sum((xs >= 8.0) & (ys >= 8.0)),
+                'room4': np.sum((xs < 8.0) & (ys >= 8.0)),
+            }
+            total = float(len(rob_particles))
+            candidate_rooms = [r for r, c in counts.items() if c > 0.1 * total]
+            if candidate_rooms:
+                centers = {
+                    'room1': np.array([4.0, 4.0]),
+                    'room2': np.array([12.0, 4.0]),
+                    'room3': np.array([12.0, 12.0]),
+                    'room4': np.array([4.0, 12.0]),
+                }
+                rob_pos = np.array([rob_x, rob_y])
+                closest = min(candidate_rooms, key=lambda r: np.linalg.norm(centers[r] - rob_pos))
+                
+                target_room = closest
+                vantage_room = closest
+
+        problem_file['init_preds'].extend(
+            [
+                {'type': 'RobotInRoom', 'args': ['rob', rob_room]},
+                {'type': 'TargetInRoom', 'args': ['ml_targ', target_room]},
+                {'type': 'VantageInRoom', 'args': ['vantage', vantage_room]},
+            ]
+        )
+
 class MockPlan():
     pass
 
