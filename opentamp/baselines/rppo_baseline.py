@@ -38,6 +38,7 @@ import argparse
 import datetime 
 import importlib
 import traceback 
+import torch
 
 from PIL import Image
 import numpy as np
@@ -229,10 +230,11 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'ent_coef': hyperparams['ent_coef'],
             'policy_kwargs': policy_kwargs,
             'target_kl': 0.02,
-            'clip_range': 0.1,
+            'clip_range': 0.2,
             'max_grad_norm': hyperparams['max_grad_norm'],
             'n_epochs': hyperparams['n_epochs'],
             'n_steps': hyperparams['n_steps'],
+            'optimizer_class': torch.optim.AdamW,
             'device': 'cuda',
             'tensorboard_log': tensorboard_log
         }
