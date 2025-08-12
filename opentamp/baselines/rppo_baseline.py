@@ -214,7 +214,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': [dict(pi=[128, 128, 128, 128], vf=[128, 128, 128, 128], lstm_hidden_size=128)]} 
+        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=128, optimizer_class=torch.optim.AdamW)]} 
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
@@ -234,12 +234,24 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'max_grad_norm': hyperparams['max_grad_norm'],
             'n_epochs': hyperparams['n_epochs'],
             'n_steps': hyperparams['n_steps'],
-            'optimizer_class': torch.optim.AdamW,
             'device': 'cuda',
             'tensorboard_log': tensorboard_log
         }
         
-        model = model_class(**model_params)
+        try:
+            model = model_class(**model_params)
+        except ValueError as e:
+            # Try to find the policy in custom_models module
+            print(f"Policy '{hyperparams['policy']}' not found in SB3. Searching in custom_models...")
+            try:
+                import opentamp.baselines.custom_models
+                policy_class = getattr(opentamp.baselines.custom_models, hyperparams['policy'])
+                model_params['policy'] = policy_class
+                model = model_class(**model_params) 
+                print(f"Successfully loaded custom policy: {hyperparams['policy']}")
+            except (ImportError, AttributeError) as custom_e:
+                print(f"Failed to load custom policy '{hyperparams['policy']}': {custom_e}")
+                raise e
 
     callback = TrainingCallback(model, trial_dir, success_checkpoint, checkpoint_interval, display_metrics)
 
@@ -425,7 +437,6 @@ if __name__ == '__main__':
         print("Trial directory already exists! Aborting.")
         sys.exit(1)
     os.makedirs(trial_dir, exist_ok=True)
-
 
     if args.rollout:
         print(f"\n\nLoading saved RPPO baseline for trial {trial_name}")
