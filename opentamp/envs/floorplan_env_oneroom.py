@@ -489,7 +489,7 @@ class FloorplanEnvOneroom(gym.Env):
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         pixel_particles = []
-        for i in range(min(1000, len(self.particles))):
+        for i in range(min(100, len(self.particles))):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
             # Draw small circles for particles with radius 2
@@ -527,7 +527,7 @@ class FloorplanEnvOneroom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 1 * ((sq_height - 2 * edge_width)/8)  # Radius of 2 in game units
+        circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
