@@ -17,7 +17,7 @@ NUM_TRIALS=1
 
 for i in $(seq 1 $NUM_TRIALS); do
     # Set the trial name with index
-    TRIAL_NAME="oneroom_nonrecurrent_ppo_search_trial_${i}"
+    TRIAL_NAME="oneroom_multimode_servertest_${i}"
     
     echo "Starting trial $i of $NUM_TRIALS: $TRIAL_NAME"
     
@@ -28,12 +28,12 @@ for i in $(seq 1 $NUM_TRIALS); do
         --num_envs $NUM_ENVS \
         --num_timesteps $NUM_TIMESTEPS \
         --num_episodes $NUM_EPISODES \
-	    --policy MlpPolicy \
-        --non_recurrent \
+	    --policy MlpLstmPolicy \
         --display_metrics \
-        --batch_size 4096 \
-        --lr 5e-5 \
-        --ent_coef 0.1
+        --batch_size 32 \
+        --lr 3e-4 \
+        --ent_coef 0.1 \
+        --pixel_feat
     
     echo "RL baseline training completed for trial: $TRIAL_NAME"
     echo "-------------------------------------------"

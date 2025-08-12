@@ -53,6 +53,8 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.logger import configure
 #from stable_baselines3.common.utils import linear_schedule
 
+from opentamp.baselines.custom_models import ImageCNNFeatureExtractor
+
 DETERMINISTIC_ROLLOUT = False
 
 def linear_schedule(initial_value):
@@ -196,7 +198,11 @@ class TrainingCallback(BaseCallback):
 def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, num_episodes, success_checkpoint, checkpoint_interval, display_metrics, hyperparams, load=False):
     
     env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
-    env = VecNormalize(env, norm_obs=True, norm_reward=True)
+    # If using pixel features, disable observation normalization (env already emits CHW images)
+    if hyperparams.get('pixel_feat', False):
+        env = VecNormalize(env, norm_obs=False, norm_reward=True)
+    else:
+        env = VecNormalize(env, norm_obs=True, norm_reward=True)
   
     tensorboard_log = os.path.join(trial_dir, 'tensorboard_logs')
 
@@ -207,6 +213,13 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
+        policy_kwargs = {'net_arch': [dict(pi=[128, 128, 128, 128], vf=[128, 128, 128, 128], lstm_hidden_size=128)]} 
+        
+        if hyperparams.get('pixel_feat', False):
+            policy_kwargs.update({
+                'features_extractor_class': ImageCNNFeatureExtractor,
+                'features_extractor_kwargs': {'features_dim': 128},
+            })
         model_params = {
             'policy': hyperparams['policy'],
             'env': env,
@@ -214,7 +227,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'batch_size': hyperparams['batch_size'],
             'learning_rate': linear_schedule(hyperparams['lr']),
             'ent_coef': hyperparams['ent_coef'],
-            'policy_kwargs': {'net_arch': [dict(pi=[128, 128, 128, 128], vf=[128, 128, 128, 128])]},
+            'policy_kwargs': policy_kwargs,
             'target_kl': 0.02,
             'clip_range': 0.1,
             'max_grad_norm': 0.5,
@@ -234,11 +247,11 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
     model.save(os.path.join(trial_dir, 'saved_model'))
     env.save(os.path.join(trial_dir, 'saved_env_state.pkl'))
 
-    mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes)
+    mean_reward = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes, pixel_feat=hyperparams.get('pixel_feat', False))
     print(f"Mean reward: {mean_reward}")
     env.close()
     
-def load_baseline(trial_dir, num_envs, env_class, num_episodes, non_recurrent=False):
+def load_baseline(trial_dir, num_envs, env_class, num_episodes, non_recurrent=False, pixel_feat: bool = False):
     env = SubprocVecEnv([make_env(env_class) for _ in range(num_envs)])
     env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
     
@@ -249,15 +262,19 @@ def load_baseline(trial_dir, num_envs, env_class, num_episodes, non_recurrent=Fa
     else:
         model = RecurrentPPO.load(model_path, map_location='cpu')
     
-    rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes) 
+    rollout_stats = eval_rollout(model, env_class, trial_dir, n_eval_episodes=num_episodes, pixel_feat=pixel_feat) 
     print(f"Mean episode return: {rollout_stats['mean_total_reward']}")
     env.close()
 
-def eval_rollout(model, env_class, trial_dir, n_eval_episodes):
+def eval_rollout(model, env_class, trial_dir, n_eval_episodes, pixel_feat: bool = False):
     print(f"\n\nRolling out on {n_eval_episodes} episodes.")
     
     env = DummyVecEnv([make_env(env_class)])
-    env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
+    # Try load VecNormalize stats; if absent, keep env as is
+    try:
+        env = VecNormalize.load(os.path.join(trial_dir, 'saved_env_state.pkl'), env)
+    except Exception:
+        pass
     has_episode_metrics = hasattr(env.envs[0], 'get_episode_metrics') 
 
     rollout_stats = {
@@ -371,6 +388,7 @@ if __name__ == '__main__':
     parser.add_argument("--num_episodes", default=20, type=int, help="Number of rollout episodes/saved gifs")
     parser.add_argument("--display_metrics", action="store_true", default=False, help="Show metric plots on training end")
     parser.add_argument("--env", nargs='?', default='opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper', type=str, help='Module path for enviroment to use.')
+    parser.add_argument("--pixel_feat", action="store_true", default=False, help="Use CNN feature extractor for pixel observations (with VecTransposeImage and norm_obs=False)")
     # training configuration. hyperparam defaults match SB3 defaults.
     parser.add_argument("--success_checkpoint", default=1.0, type=float, help="Rollout success rate to save policy version at")
     parser.add_argument("--checkpoint_interval", default=500000, type=int, help="Timestep interval to save model checkpoints")
@@ -406,7 +424,7 @@ if __name__ == '__main__':
 
     if args.rollout:
         print(f"\n\nLoading saved RPPO baseline for trial {trial_name}")
-        load_baseline(trial_dir, args.num_envs, env_class, args.num_episodes, args.non_recurrent)
+        load_baseline(trial_dir, args.num_envs, env_class, args.num_episodes, args.non_recurrent, pixel_feat=args.pixel_feat)
     else:
         print(f"\n\nTraining {'PPO' if args.non_recurrent else 'RecurrentPPO'} baseline for trial {trial_name}")
 
@@ -420,7 +438,8 @@ if __name__ == '__main__':
             'lr':         args.lr,
             'ent_coef':   args.ent_coef,
             'max_grad_norm': args.max_grad_norm,
-            'non_recurrent': args.non_recurrent
+            'non_recurrent': args.non_recurrent,
+            'pixel_feat': args.pixel_feat,
         }
         train_baseline(
             trial_name, trial_dir, 

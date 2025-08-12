@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 15
+OBS_DIM = 3 * 64 * 64
 ACTION_SCALE = 10
 IS_EGOCENTRIC = True
 
@@ -245,7 +245,7 @@ class FloorplanEnvOneroom(gym.Env):
 
         # reward = self.compute_reward_coverage()
 
-        reward = 0.0
+        reward = -np.linalg.norm(self.position - self.target) # at first trial, simple distance to target
 
         ## update the explore locations
         for i, loc in enumerate(self.explore_locations):
@@ -267,7 +267,7 @@ class FloorplanEnvOneroom(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
+        return np.concatenate([observation]), reward, self.t == 100, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
    
     def get_episode_metrics(self):
         return {'dist_to_target': np.linalg.norm(self.position - self.target),
@@ -527,7 +527,7 @@ class FloorplanEnvOneroom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * ((sq_height - 2 * edge_width)/8)  # Radius of 2 in game units
+        circle_radius = 1 * ((sq_height - 2 * edge_width)/8)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
