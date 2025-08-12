@@ -31,6 +31,8 @@ for i in $(seq 1 $NUM_TRIALS); do
 	    --policy MlpLstmPolicy \
         --display_metrics \
         --batch_size 32 \
+        --n_epochs 2 \
+        --n_steps 256 \
         --lr 3e-4 \
         --ent_coef 0.1 \
         --pixel_feat

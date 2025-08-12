@@ -230,7 +230,9 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'policy_kwargs': policy_kwargs,
             'target_kl': 0.02,
             'clip_range': 0.1,
-            'max_grad_norm': 0.5,
+            'max_grad_norm': hyperparams['max_grad_norm'],
+            'n_epochs': hyperparams['n_epochs'],
+            'n_steps': hyperparams['n_steps'],
             'device': 'cuda',
             'tensorboard_log': tensorboard_log
         }
@@ -400,6 +402,7 @@ if __name__ == '__main__':
     parser.add_argument('--clip_range', default=0.25, type=float)
     parser.add_argument('--batch_size', default=2048, type=int)
     parser.add_argument('--n_steps', default=128, type=int)
+    parser.add_argument('--n_epochs', default=4, type=int)
     parser.add_argument('--lr', default=3e-4, type=float)
     parser.add_argument('--ent_coef', default=0.05, type=float)
     parser.add_argument('--max_grad_norm', default=0.5, type=float)
@@ -435,6 +438,7 @@ if __name__ == '__main__':
             'clip_range': args.clip_range,
             'batch_size': args.batch_size,
             'n_steps':    args.n_steps,
+            'n_epochs': args.n_epochs,
             'lr':         args.lr,
             'ent_coef':   args.ent_coef,
             'max_grad_norm': args.max_grad_norm,
