@@ -110,7 +110,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         
         # Sort by density (descending) and take top 10
         particle_densities.sort(key=lambda x: x[0], reverse=True)
-        top_10_densest = particle_densities[:2500]
+        top_10_densest = particle_densities
         
         # Set ml_targ to closest among top 10 densest particles to current robot pose
         if len(top_10_densest) > 0:

@@ -60,6 +60,11 @@ class FloorplanEnvOneroom(gym.Env):
         self.skolem_idx = None
         self.has_seen_midpoint = False
         pygame.init()
+        # particle-path planning state
+        self.sample_path = []
+        self.sample_path_tail = []
+        self.active_waypoint_idx = 0
+        self.view_radius = 2.0
 
     def compute_observation(self):
         # obs_arr = [self.position]
@@ -86,6 +91,12 @@ class FloorplanEnvOneroom(gym.Env):
     # returns true if entry and exit point is above the wall (approximation to remove collisions)
     def in_clearance_region(self, pos1, pos2):
         return (pos1[1] >= 7.0 and pos1[1] <= 9.0) and (pos2[1] >= 7.0 and pos2[1] <= 9.0)
+
+    def is_in_view_from(self, viewpoint, pos):
+        return self.in_same_room(viewpoint, pos) and np.linalg.norm(viewpoint - pos) < self.view_radius
+
+    def is_in_view(self, pos):
+        return self.is_in_view_from(self.position, pos)
 
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
@@ -232,6 +243,9 @@ class FloorplanEnvOneroom(gym.Env):
         if np.linalg.norm(self.target - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.target - self.position)
 
+        if np.linalg.norm(self.position - self.target) < 2.0:
+            self.has_seen_target = True
+
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
         #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
@@ -246,6 +260,7 @@ class FloorplanEnvOneroom(gym.Env):
         # reward = self.compute_reward_coverage()
 
         reward = -np.linalg.norm(self.position - self.target) # at first trial, simple distance to target
+        # reward = self.compute_reward_path_progression()
 
         ## update the explore locations
         for i, loc in enumerate(self.explore_locations):
@@ -353,7 +368,63 @@ class FloorplanEnvOneroom(gym.Env):
         self.skolem_seq.append(box_lls[targ_skolem])
         self.skolem_idx = 0
 
-    
+    def build_particle_waypoint_path(self):
+        # Build a sequence of particle waypoints until the target becomes visible
+        # Start from current position; at each step, pick the closest particle that is
+        # (1) unseen so far and (2) not currently in view from the current viewpoint.
+        if not hasattr(self, 'particles') or self.particles is None or len(self.particles) == 0:
+            self.sample_path = [self.target.copy()]
+            self.sample_path_tail = [0.0]
+            self.active_waypoint_idx = 0
+            return
+        viewpoint = self.position.copy()
+        num_particles = self.particles.shape[0]
+        seen_mask = np.zeros((num_particles,), dtype=bool)
+        # Mark particles currently visible from the start as seen
+        seen_mask |= np.linalg.norm(self.particles - viewpoint, axis=1) < self.view_radius
+        path = []
+        # While the target is not in view from the current viewpoint, select next waypoint
+        while not self.is_in_view_from(viewpoint, self.target):
+            candidates_idx = np.where(~seen_mask)[0]
+            if candidates_idx.size == 0:
+                break
+            candidates = self.particles[candidates_idx]
+            dists = np.linalg.norm(candidates - viewpoint, axis=1)
+            next_rel_idx = int(np.argmin(dists))
+            next_idx = int(candidates_idx[next_rel_idx])
+            next_point = self.particles[next_idx]
+            path.append(next_point.copy())
+            viewpoint = next_point.copy()
+            # Upon moving to this waypoint, mark all particles now in view as seen
+            seen_mask |= np.linalg.norm(self.particles - viewpoint, axis=1) < self.view_radius
+        # Append target as final waypoint
+        path.append(self.target.copy())
+        self.sample_path = path
+        # Precompute tail distances for efficient reward computation
+        self.sample_path_tail = [0.0 for _ in range(len(self.sample_path))]
+        tail = 0.0
+        for i in range(len(self.sample_path) - 2, -1, -1):
+            tail += float(np.linalg.norm(self.sample_path[i+1] - self.sample_path[i]))
+            self.sample_path_tail[i] = tail
+        self.active_waypoint_idx = 0
+
+    def compute_reward_path_progression(self):
+        # If no planned path, fall back to simple distance-to-target
+        if self.sample_path is None or len(self.sample_path) == 0:
+            return -float(np.linalg.norm(self.position - self.target))
+        # Advance active waypoint if it is now in view AND reached closely
+        last_index = len(self.sample_path) - 1
+        while self.active_waypoint_idx < last_index:
+            curr_wp = self.sample_path[self.active_waypoint_idx]
+            if self.is_in_view(curr_wp) and float(np.linalg.norm(self.position - curr_wp)) < 0.3:
+                self.active_waypoint_idx += 1
+            else:
+                break
+        idx = min(self.active_waypoint_idx, last_index)
+        dist_to_next = float(np.linalg.norm(self.position - self.sample_path[idx]))
+        tail_remaining = float(self.sample_path_tail[idx])
+        return -(dist_to_next + tail_remaining)
+
     def reset(self, seed=None):
         self.t = 0
         ## reset position + target
@@ -428,6 +499,7 @@ class FloorplanEnvOneroom(gym.Env):
 
         # Sample 5000 particles from the same distribution as rand2
         self.particles = samps
+        self.build_particle_waypoint_path()
 
         # self.compute_skolem_seq()
 
@@ -601,6 +673,7 @@ class FloorplanEnvOneroom(gym.Env):
                 self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
 
         self.particles = state[-10000:].reshape(5000, 2)
+        self.build_particle_waypoint_path()
 
         observation = self.compute_observation()        
 
@@ -622,7 +695,7 @@ class FloorplanEnvOneroomHighDensity(FloorplanEnvOneroom):
         rand1[0] = rand1[0] * 8.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
-        means = np.random.uniform([1., 1.], [7., 7.], size=(1, 2))
+        means = np.random.uniform([1., 1.], [7., 7.], size=(3, 2))
         # keep resampling until the means are at least 2.0 apart
         # while np.linalg.norm(means[0] - means[1]) < 2.0:
         #     means = np.random.uniform([1., 1.], [7., 7.], size=(1, 2))
@@ -687,6 +760,7 @@ class FloorplanEnvOneroomHighDensity(FloorplanEnvOneroom):
 
         # Sample 5000 particles from the same distribution as rand2
         self.particles = samps
+        self.build_particle_waypoint_path()
 
         # self.compute_skolem_seq()
 
