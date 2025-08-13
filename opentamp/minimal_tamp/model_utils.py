@@ -365,26 +365,32 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        # Simpler CNN with 2 layers
-        self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
-        )
+		# Simpler CNN with 2 layers
+        self.cnn_conv = nn.Sequential(
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Flatten(),
+		)
+        with torch.no_grad():
+            n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear = nn.Sequential(
+			nn.Linear(n_flat, cnn_latent_dim * 2),
+			nn.ReLU(),
+		)
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
-        # Apply dropout to LSTM input for better regularization
+		# Apply dropout to LSTM input for better regularization
         self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-3
-        
-        # Apply optimal weight initialization
+		
+		# Apply optimal weight initialization
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -439,7 +445,8 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
-        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
+        img_feats = self.cnn_conv(imgs)
+        img_latents = self.cnn_linear(img_feats)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
         # Concat with vector features
@@ -618,26 +625,32 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        # Simpler CNN with 2 layers
-        self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
-        )
-        self.lstm_input_dim = cnn_latent_dim + vec_dim
+		# Simpler CNN with 2 layers
+        self.cnn_conv = nn.Sequential(
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Flatten(),
+		)
+        with torch.no_grad():
+            n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear = nn.Sequential(
+			nn.Linear(n_flat, cnn_latent_dim),
+			nn.ReLU(),
+		)
+        self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         # Apply dropout to LSTM input for better regularization
         self.input_dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-3
-        
-        # Apply optimal weight initialization
+		
+		# Apply optimal weight initialization
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -690,7 +703,8 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         img_flat = x_unpacked[..., :img_dim]
         vec = x_unpacked[..., -self.vec_dim:]
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_latents = self.cnn(imgs)
+        img_feats = self.cnn_conv(imgs)
+        img_latents = self.cnn_linear(img_feats)
         img_latents = img_latents.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents, vec], dim=-1)
         lstm_input = self.lstm_input_norm(lstm_input)
@@ -745,23 +759,29 @@ class ImageVecLSTMNetMSE(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-        # Simpler CNN with 2 layers
-        self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+		# Simpler CNN with 2 layers
+        self.cnn_conv = nn.Sequential(
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+			nn.ReLU(inplace=True),
+			nn.Flatten(),
+		)
+        with torch.no_grad():
+            n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim * 2),
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
-            nn.Flatten(),
-            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
-        )
-        self.lstm_input_dim = cnn_latent_dim + vec_dim
+		)
+        self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
-        # Apply dropout to LSTM input for better regularization
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
+		# Apply dropout to LSTM input for better regularization
         self.input_dropout = nn.Dropout(0.3)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-3
         
         # Apply optimal weight initialization
@@ -817,7 +837,8 @@ class ImageVecLSTMNetMSE(nn.Module):
         img_flat = x_unpacked[..., :img_dim]
         vec = x_unpacked[..., -self.vec_dim:]
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_latents = self.cnn(imgs)
+        img_feats = self.cnn_conv(imgs)
+        img_latents = self.cnn_linear(img_feats)
         img_latents = img_latents.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents, vec], dim=-1)
         lstm_input = self.lstm_input_norm(lstm_input)
@@ -938,7 +959,7 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_latents = self.cnn(imgs)
+        img_latents = self.cnn(imgs)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
         # Create mask for valid timesteps (excluding padding)
@@ -1002,14 +1023,20 @@ class ImageVecMLPNetMSE(nn.Module):
         self.vec_dim = vec_dim
         
         # Simpler CNN with 2 layers
-        self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
+        self.cnn_conv = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Flatten(),
-            nn.Linear(64 * (img_shape[1] // 2) * (img_shape[2] // 2), cnn_latent_dim),
-            nn.ReLU()
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(),
         )
 
         # Vector feature normalization
@@ -1052,7 +1079,8 @@ class ImageVecMLPNetMSE(nn.Module):
         img_flat = x[..., :img_dim]  # [batch, img_dim]
         vec = x[..., -self.vec_dim:]  # [batch, vec_dim] - use vec_dim instead of hardcoded 2
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch, C, H, W]
-        img_latents = self.cnn(imgs)  # [batch, cnn_latent_dim]
+        img_feats = self.cnn_conv(imgs)
+        img_latents = self.cnn_linear(img_feats)  # [batch, cnn_latent_dim]
         
         # Normalize vector features
         vec = self.vec_norm(vec)
