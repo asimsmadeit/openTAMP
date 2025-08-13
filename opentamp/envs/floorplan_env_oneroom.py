@@ -612,182 +612,82 @@ class FloorplanEnvOneroom(gym.Env):
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
 
-# class FloorplanEnvWrapper(FloorplanEnv):
-    # def reset_to_state(self, state, render=False):
-        # self.position = state[:2]
-        # self.past_obs = np.ones(OBS_DIM,) * -1.
-        # self.curr_state[:2] = self.position
-        # self.curr_state[3] = state[3]
-        # self.constraint_viol = False
-        # self.t = 0
-        # self.target_offset = state[4:6] - self.target
-        # self.curr_angle = state[2]
-        # self.max_violation = 0.0
-        # self.vel = 0.0
-        # observation = self.compute_observation()
-        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        # return np.concatenate([observation])
+class FloorplanEnvOneroomHighDensity(FloorplanEnvOneroom):
+    def reset(self, seed=None):
+        self.t = 0
+        ## reset position + target
+        # init_square = random.randrange(self.width * self.heighta
+        # Initialize within the rectangle (0,0) and (8,8)
+        rand1 = np.random.rand(2,) 
+        rand1[0] = rand1[0] * 8.0  # x between 0 and 8
+        rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
-    # def get_vector(self):
-        # state_vector_include = {
-            # 'rob': ['pose', 'theta', 'grip'],
-            # 'targ': ['value']
-        # }
+        means = np.random.uniform([1., 1.], [7., 7.], size=(1, 2))
+        # keep resampling until the means are at least 2.0 apart
+        # while np.linalg.norm(means[0] - means[1]) < 2.0:
+        #     means = np.random.uniform([1., 1.], [7., 7.], size=(1, 2))
+
+        # Sample from mixture of Gaussians with 0.5 variance at each mean
+        num_samples = 5000
+        samps = []
         
-        # action_vector_include = {
-            # 'rob': ['pose', 'theta', 'grip']
-        # }
-
-        # target_vector_include = {
-        # }
+        for _ in range(num_samples):
+            # Randomly choose which mode to sample from for each particle
+            mode_idx = np.random.randint(0, len(means))
+            sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+            samps.append(sample)
         
-        # return state_vector_include, action_vector_include, target_vector_include
+        samps = np.array(samps)
 
-    # def get_prim_choices(self, task_list=None):
-        # out = OrderedDict({})
-        # out[utils.TASK_ENUM] = sorted([
-            # 'move_near_loc_and_observe',
-            # 'view_vantage',
-            # 'zzzzz',
-            # 'approach_vantage',
-            # 'approach_origin',
-            # 'approach_targ',
-            # 'approach_pregrasp',
-            # 'approach_grasp_targ',
-            # 'approach_pg_loc',
-            # 'close_gripper',
-            # 'move_in_room_while_grasp',
-            # 'move_to_loc_same_room',
-            # 'move_through_door',
-        # ])
-        # return out
-
-    # # reset without affecting the simulator
-    # def get_random_init_state(self):
-        # # self.doors = []
-        # # self.walls = []
-        # # # init_pose = random.random() * np.pi/2  # give random initial state between 0 and 90 degrees
-        # # init_pose = np.array([0.0,0.0,0.0])
-        # # # init_theta = np.array([random.random() * 2 * np.pi - np.pi]) ## random on -np.pi to np.pi
-        # # # init_vel = np.array([0.0])
-
-        # # is_valid = False
-        # # while not is_valid:
-        # #     proposal_targ = self.dist.sample().detach().numpy()
-
-        # #     if np.linalg.norm(proposal_targ) <= 4.0:
-        # #         continue
-
-        # #     rand = random.random()
-
-        # #     avg_val = torch.tensor(proposal_targ * rand) 
-
-        # #     obstacle_dist = distros.Uniform(avg_val - torch.tensor([1.0, 1.0]), 
-        # #                                     avg_val + torch.tensor([1.0, 1.0]))
-        # #     proposal_obs = obstacle_dist.sample().detach().numpy()
-
-        # #     if np.linalg.norm(proposal_targ-proposal_obs) < 1.5 or np.linalg.norm(proposal_obs) < 1.5 :
-        # #         continue
-                
-        # #     is_valid = True
+        rand2 = samps[np.random.randint(0, 5000)]
+        rand_mid = np.random.rand(2,)
+        rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
+        rand_mid[1] = rand_mid[1] * 8.0  # y between 0 and 8
         
-        # # # by default, point at the obstacle at spawn
-        # # obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
-        # # obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
-        # # init_pose[2] = obstacle_angle
+        self.max_violation = 0.0
+        self.position = rand1
+        self.target = rand2
+        self.target_offset = np.array([0.0,0.0])
+        self.midpoint = rand_mid
+        self.obstacle = np.random.rand(2,) * 5.0
+        self.has_grasped = False
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = self.target + self.target_offset - self.position
+        self.grip_closest_distance = np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0]))
+        self.past_obs = np.ones(OBS_DIM,) * -1.
+        self.vel = 0.0
+        while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
+            self.obstacle = np.random.rand(2,) * 5.0
 
-        # ## initalize to center
-        # arr = self.reset()[0]
+        self.explore_locations = []
 
-        # return np.concatenate([arr[:2], np.array([0.0])])
+        for i in range(4):
+            for j in range(4):
+                self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
+        
+        self.seen_explore_locations = [False for _ in range(len(self.explore_locations))]
+        # while len(self.explore_locations) < 10:
+        #     loc = np.random.rand(2,)
+        #     loc[0] = loc[0] * 8.0  # x between 0 and 8
+        #     loc[1] = loc[1] * 8.0  # y between 0 and 8
+        #     if np.linalg.norm(loc - self.position, ord=np.inf) > 2.0:
+        #         self.explore_locations.append(loc)
+        self.has_seen_target = False
 
-    # def postproc_im(self, base_im, s, t, path, cam_id):
-        # return base_im
+        self.curr_angle = 0.0
+        self.init_angle = 0.0
+        self.curr_state[:2] = self.position
+        self.curr_state[2] = self.curr_angle 
+        self.curr_state[3] = 0.2
+        self.curr_state[3] = 0.2
+        self.curr_state[4:6] = self.target_offset + self.target
+        self.constraint_viol = False
+        self.closest_distance = np.linalg.norm(self.target - self.position)
+        self.has_seen_midpoint = False
 
-    # def sample_belief_true(self):
-        # self.obstacles = []
+        # Sample 5000 particles from the same distribution as rand2
+        self.particles = samps
 
-        # for i in range(NUM_OBSTACLES):
-            # obstacle = np.random.rand(2,) * 5.0
-            # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-                # self.obstacle = np.random.rand(2,) * 5.0
-            # self.obstacles.append(obstacle)
+        # self.compute_skolem_seq()
 
-
-        # # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-        # #     self.obstacle = np.random.rand(2,) * 5.0
-        # belief_true = {'targ': torch.tensor(self.target)}
-        # belief_true.update({'o0': torch.tensor(self.obstacle)})
-        # return belief_true
-
-    # def set_belief_true(self, belief_dict):
-        # self.belief_true = belief_dict
-        # self.target = belief_dict['targ'].numpy()
-
-    # def get_im(self):
-        # return self.render()
-
-    # def populate_sim_with_facts(self, problem):
-       # ## clear all prior info
-        # self.walls = []
-        # self.locations = []
-        # self.obstacles = []
-
-        # for param_name, param in problem.init_state.params.items():
-            # if param._type == 'Wall':
-                # self.walls.append((param.endpoint1.reshape(-1), param.endpoint2.reshape(-1)))
-            # elif param._type == 'DomainSettings':
-                # self.low_bound, self.high_bound = param.low_bound.reshape(-1), param.high_bound.reshape(-1)
-                # # populate with the four boundary walls
-                # self.walls.append((self.low_bound, np.array([self.high_bound[0], self.low_bound[1]])))
-                # self.walls.append((self.low_bound, np.array([self.low_bound[0], self.high_bound[1]])))
-                # self.walls.append((np.array([self.low_bound[0], self.high_bound[1]]), self.high_bound))
-                # self.walls.append((np.array([self.high_bound[0], self.low_bound[1]]), self.high_bound))
-            # elif param._type == 'Location':
-                # if param.name == 'targ':
-                    # self.target = param.value.reshape(-1)
-                # else:
-                    # self.locations.append(param.value.reshape(-1))
-            # elif param._type == 'Target':
-                # self.target = param.value.reshape(-1)
-            # elif param._type == 'Obstacle':
-                # self.obstacles.append(param.value.reshape(-1))
-            # elif param._type == 'Robot':
-                # self.position = param.pose[:,0].reshape(-1)
-
-        # rel_targ = self.target - self.position
-        # # self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
-        # # self.curr_angle = self.init_angle
-
-    # def return_dict_with_facts(self):
-        # return {
-            # 'walls': [[list(w) for w in wall] for wall in self.walls],
-            # 'locations': [list(w) for w in self.locations],
-            # 'obstacles': [list(w) for w in self.obstacles],
-            # 'position': list(self.position),
-            # 'target': list(self.target)
-        # }
-
-    # # determine whether or not a given state satisfies a goal condition
-    # def assess_goal(self, condition, state, targets=None, cont=None):
-
-        # # angle = self.curr_state[2]
-        # # # if pointing directly at the object
-
-        # ## add same room logic here TODO alter for targe TODO alter for targett
-        # if self.is_grasping():
-            # # print(self.target)
-            # # print(self.position)
-            # return 0.0
-        # else:
-            # return 1.0
-        # # return 0.0 ## always succeeds for now
-
-    # # determine whether constraints have been violated since last reset
-    # def assess_constraint_viol(self):
-        # if self.constraint_viol:
-            # return 1.0
-        # else:
-            # return 0.0
-
-    
+        return np.concatenate([self.compute_observation()]), {}
