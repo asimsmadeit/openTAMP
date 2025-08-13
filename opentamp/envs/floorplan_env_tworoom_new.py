@@ -265,11 +265,11 @@ class FloorplanEnvTworoom(gym.Env):
 
         # reward = self.compute_reward_coverage()
 
-        # reward = self.compute_reward_path_progression() if self.use_waypoint_reward else 0.0
-        if self.in_same_room(self.position, self.target):
-            reward = -np.linalg.norm(self.position - self.target)
-        else:
-            reward = -np.linalg.norm(self.position - np.array([8.0, 4.0])) - np.linalg.norm(self.target - np.array([8.0, 4.0]))
+        reward = self.compute_reward_path_progression()
+        #if self.in_same_room(self.position, self.target):
+        #    reward = -np.linalg.norm(self.position - self.target)
+        #else:
+        #    reward = -np.linalg.norm(self.position - np.array([8.0, 4.0])) - np.linalg.norm(self.target - np.array([8.0, 4.0]))
 
         if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
             self.has_seen_target = True
