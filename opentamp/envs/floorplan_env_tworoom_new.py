@@ -366,8 +366,25 @@ class FloorplanEnvTworoom(gym.Env):
         rand1[0] = rand1[0] * 16.0  # x between 0 and 8
         rand1[1] = rand1[1] * 8.0  # y between 0 and 8
 
-        mean1 = np.random.uniform([1., 1.], [7., 7.])
-        mean2 = np.random.uniform([9., 1.], [15., 7.])
+        # Define the two rooms as rectangles
+        room1_bounds = ([1., 1.], [7., 7.])
+        room2_bounds = ([9., 1.], [15., 7.])
+        
+        # Randomly choose rooms for each mean (50% chance each)
+        mean1_room = np.random.choice([0, 1])  # 0 for room1, 1 for room2
+        mean2_room = np.random.choice([0, 1])  # 0 for room1, 1 for room2
+        
+        # Sample means from chosen rooms
+        if mean1_room == 0:
+            mean1 = np.random.uniform(room1_bounds[0], room1_bounds[1])
+        else:
+            mean1 = np.random.uniform(room2_bounds[0], room2_bounds[1])
+            
+        if mean2_room == 0:
+            mean2 = np.random.uniform(room1_bounds[0], room1_bounds[1])
+        else:
+            mean2 = np.random.uniform(room2_bounds[0], room2_bounds[1])
+
         means = np.array([mean1, mean2])
         # Sample from mixture of Gaussians with 0.5 variance at each mean
         num_samples = 5000
