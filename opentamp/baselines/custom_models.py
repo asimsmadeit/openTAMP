@@ -81,6 +81,9 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
         Create the policy and value networks.
         Part of the layers can be shared.
         """
+        # Add learned layer norm for concatenated features
+        self.concat_layer_norm = nn.LayerNorm(self.lstm_output_dim + self.features_dim)
+        
         self.mlp_extractor = MlpExtractor(
             self.lstm_output_dim + self.features_dim,
             net_arch=self.net_arch,
@@ -136,6 +139,10 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
         latent_pi = th.cat([latent_pi, final_pi_features], dim=-1)
         latent_vf = th.cat([latent_vf, final_vf_features], dim=-1)
 
+        # Apply learned layer norm to concatenated features
+        latent_pi = self.concat_layer_norm(latent_pi)
+        latent_vf = self.concat_layer_norm(latent_vf)
+
         latent_pi = self.mlp_extractor.forward_actor(latent_pi)
         latent_vf = self.mlp_extractor.forward_critic(latent_vf)
 
@@ -165,10 +172,10 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
         # Call the method from the parent of the parent class
         features = super(ActorCriticPolicy, self).extract_features(obs, self.pi_features_extractor)
         latent_pi, lstm_states = self._process_sequence(features, lstm_states, episode_starts, self.lstm_actor)
-        latent_pi = th.cat([latent_pi, features[:, -1, :]], dim=-1)
+        latent_pi = th.cat([latent_pi, features], dim=-1)
+        latent_pi = self.concat_layer_norm(latent_pi)
         latent_pi = self.mlp_extractor.forward_actor(latent_pi)
         return self._get_action_dist_from_latent(latent_pi), lstm_states
-
 
 
 
@@ -200,6 +207,7 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
             latent_vf = self.critic(features)
 
         latent_vf = th.cat([latent_vf, features], dim=-1)
+        latent_vf = self.concat_layer_norm(latent_vf)
         latent_vf = self.mlp_extractor.forward_critic(latent_vf)
         return self.value_net(latent_vf)
 
@@ -237,6 +245,9 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
 
         latent_pi = th.cat([latent_pi, pi_features], dim=-1)
         latent_vf = th.cat([latent_vf, vf_features], dim=-1)
+
+        latent_pi = self.concat_layer_norm(latent_pi)
+        latent_vf = self.concat_layer_norm(latent_vf)
 
         latent_pi = self.mlp_extractor.forward_actor(latent_pi)
         latent_vf = self.mlp_extractor.forward_critic(latent_vf)
@@ -334,4 +345,3 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
             actions = actions.squeeze(axis=0)
 
         return actions, states
-
