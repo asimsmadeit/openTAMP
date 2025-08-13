@@ -63,10 +63,30 @@ def linear_schedule(initial_value):
         return progress_remaining * initial_value
     return func
 
-def save_gif(frames, filename='example_baseline.gif', duration=10):
+def save_gif(frames, filename='example_baseline.gif', duration=50):
     try:
-        img = [Image.fromarray(frame) for frame in frames]
-        img[0].save(filename, save_all=True, append_images=img[1:], duration=duration, loop=0)
+        from matplotlib.animation import FuncAnimation
+        import matplotlib.pyplot as plt
+        import os
+
+        # Create output directory if it doesn't exist
+        out_dir = os.path.dirname(filename)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+
+        # Render frames into a Matplotlib figure to standardize resolution/quality
+        fig, ax = plt.subplots(figsize=(8, 8))  # ~800x800 at 100 DPI
+        ax.axis('off')
+
+        def update(frame_idx):
+            ax.clear()
+            ax.imshow(frames[frame_idx], interpolation='nearest')
+            ax.axis('off')
+            return [ax]
+
+        ani = FuncAnimation(fig, update, frames=len(frames), interval=duration)
+        ani.save(filename, writer='pillow', dpi=100)
+        plt.close(fig)
         print(filename + " saved.")
     except Exception as e:
         print(f"Error saving {filename}: {e}")
@@ -434,8 +454,13 @@ if __name__ == '__main__':
     trial_dir = os.path.join(args.save_dir, trial_name)
     os.makedirs(args.save_dir, exist_ok=True)
     if os.path.exists(trial_dir) and not args.rollout:
-        print("Trial directory already exists! Aborting.")
-        sys.exit(1)
+        # Find a unique directory name by incrementing
+        counter = 0
+        original_trial_dir = trial_dir
+        while os.path.exists(trial_dir):
+            trial_dir = f"{original_trial_dir}_{counter}"
+            counter += 1
+        print(f"Trial directory already exists! Using {trial_dir} instead.")
     os.makedirs(trial_dir, exist_ok=True)
 
     if args.rollout:
