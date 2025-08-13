@@ -43,10 +43,12 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
         channels, height, width = 3, 64, 64
 
         self.cnn = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Flatten(),
         )
 
