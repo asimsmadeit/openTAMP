@@ -63,205 +63,205 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         for pred in op.preds:
             pred['pred'].env = env
 
-        if not env.trajectory:
+        # if not env.trajectory:
             # Sample 100 random particles
             # Determine current room based on robot position (4 rooms)
-            robot_x, robot_y = plan.params['rob'].pose[0, ts[0]], plan.params['rob'].pose[1, ts[0]]
-            if robot_x < 8 and robot_y < 8:
-                current_room = 1
-            elif robot_x >= 8 and robot_y < 8:
-                current_room = 2
-            elif robot_x >= 8 and robot_y >= 8:
-                current_room = 3
-            else:  # robot_x < 8 and robot_y >= 8
-                current_room = 4
-            
-            # if self.should_propose_same_room(current_room, env.belief_dict['rob']):
-            # Filter particles in the same room
-            if current_room == 1:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8)
-                ]
-            elif current_room == 2:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
-                ]
-            elif current_room == 3:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
-                ]
-            else:  # current_room == 4
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
-                ]
+        robot_x, robot_y = plan.params['rob'].pose[0, ts[0]], plan.params['rob'].pose[1, ts[0]]
+        if robot_x < 8 and robot_y < 8:
+            current_room = 1
+        elif robot_x >= 8 and robot_y < 8:
+            current_room = 2
+        elif robot_x >= 8 and robot_y >= 8:
+            current_room = 3
+        else:  # robot_x < 8 and robot_y >= 8
+            current_room = 4
+        
+        # if self.should_propose_same_room(current_room, env.belief_dict['rob']):
+        # Filter particles in the same room
+        if current_room == 1:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8)
+            ]
+        elif current_room == 2:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
+            ]
+        elif current_room == 3:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
+            ]
+        else:  # current_room == 4
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
+            ]
 
-            robot_pos = env.state[:2]  # Current robot position
+        robot_pos = env.state[:2]  # Current robot position
+        
+        # Find the nearest particle with more than 100 samples within radius 2
+        # Calculate density for all particles
+        particle_densities = []
+        density_threshold = 1.0
+        
+        for i, particle in enumerate(room_particles):
+            # Calculate density by counting nearby particles within radius 2
+            distances = np.linalg.norm(room_particles - particle, axis=1)
+            nearby_count = np.sum(distances < density_threshold)
+            particle_densities.append((nearby_count, i, particle))
+        
+        # Sort by density (descending) and take top 10
+        particle_densities.sort(key=lambda x: x[0], reverse=True)
+        top_10_densest = particle_densities[:2500]
+        
+        # Set ml_targ to closest among top 10 densest particles to current robot pose
+        if len(top_10_densest) > 0:
+            closest_particle = None
+            min_distance = float('inf')
             
-            # Find the nearest particle with more than 100 samples within radius 2
-            # Calculate density for all particles
-            particle_densities = []
-            density_threshold = 1.0
+            for density, idx, particle in top_10_densest:
+                distance_to_robot = np.linalg.norm(particle - robot_pos)
+                if distance_to_robot < min_distance:
+                    min_distance = distance_to_robot
+                    closest_particle = particle
             
-            for i, particle in enumerate(room_particles):
-                # Calculate density by counting nearby particles within radius 2
-                distances = np.linalg.norm(room_particles - particle, axis=1)
-                nearby_count = np.sum(distances < density_threshold)
-                particle_densities.append((nearby_count, i, particle))
-            
-            # Sort by density (descending) and take top 10
-            particle_densities.sort(key=lambda x: x[0], reverse=True)
-            top_10_densest = particle_densities[:2500]
-            
-            # Set ml_targ to closest among top 10 densest particles to current robot pose
-            if len(top_10_densest) > 0:
-                closest_particle = None
-                min_distance = float('inf')
-                
-                for density, idx, particle in top_10_densest:
-                    distance_to_robot = np.linalg.norm(particle - robot_pos)
-                    if distance_to_robot < min_distance:
-                        min_distance = distance_to_robot
-                        closest_particle = particle
-                
-                plan.params['ml_targ'].value[:, 0] = closest_particle
-            else:
-                plan.params['ml_targ'].value[:, 0] = robot_pos
+            plan.params['ml_targ'].value[:, 0] = closest_particle
+        else:
+            plan.params['ml_targ'].value[:, 0] = robot_pos
 
         plan.state_inds = env.get_state_inds() # to populate the solver
 
         init_traj = []
-        if env.trajectory:
-            # Load all normalization stats for all policies
-            norm_means, norm_stds = load_all_policy_normalizations(env.model_save_path)
+        # if env.trajectory:
+        #     # Load all normalization stats for all policies
+        #     norm_means, norm_stds = load_all_policy_normalizations(env.model_save_path)
             
-            loaded_models = {}
+        #     loaded_models = {}
 
-            # Load all required models
-            if env.config.get('separate_hl_param', False):
-                act_names = env.acts + ['hl'] + ['hl_param_' + act for act in env.acts]
-            else:
-                act_names = env.acts + ['hl', 'hl_param']
+        #     # Load all required models
+        #     if env.config.get('separate_hl_param', False):
+        #         act_names = env.acts + ['hl'] + ['hl_param_' + act for act in env.acts]
+        #     else:
+        #         act_names = env.acts + ['hl', 'hl_param']
 
-            for pol_name in act_names:
-                lock = env.model_locks[pol_name] if env.model_locks else threading.Lock()
-                with lock:
-                    loaded_models[pol_name] = copy.deepcopy(env.config['model_dict'][pol_name]) # copy the original model 
-                    loaded_models[pol_name].load_state_dict(torch.load(os.path.join(env.model_save_path, f"{pol_name}_model.pt"), map_location=env.device))
-                    loaded_models[pol_name].to(env.device)
-                    loaded_models[pol_name].eval()  # Set to evaluation mode
+        #     for pol_name in act_names:
+        #         lock = env.model_locks[pol_name] if env.model_locks else threading.Lock()
+        #         with lock:
+        #             loaded_models[pol_name] = copy.deepcopy(env.config['model_dict'][pol_name]) # copy the original model 
+        #             loaded_models[pol_name].load_state_dict(torch.load(os.path.join(env.model_save_path, f"{pol_name}_model.pt"), map_location=env.device))
+        #             loaded_models[pol_name].to(env.device)
+        #             loaded_models[pol_name].eval()  # Set to evaluation mode
 
-            curr_state = env.state.copy()
-            tmp_sim = env.config['sim_cls']()
-            tmp_sim.reset()
-            custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        #     curr_state = env.state.copy()
+        #     tmp_sim = env.config['sim_cls']()
+        #     tmp_sim.reset()
+        #     custom_rollout_logic = env.config['custom_rollout_logic_cls']()
 
-            init_traj.extend([np.zeros(tmp_sim.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
-            init_traj.append(curr_state)
-            past_action = np.array([0.0, 0.0])
-            past_task_param = np.array([0.0, 0.0])
+        #     init_traj.extend([np.zeros(tmp_sim.get_state().shape)]*ts[0]) # just fed to the solver for data, see below for history construction
+        #     init_traj.append(curr_state)
+        #     past_action = np.array([0.0, 0.0])
+        #     past_task_param = np.array([0.0, 0.0])
             
-            obs = tmp_sim.reset_to_state(env.trajectory[0])
-            pol_observed_hist = [np.concatenate([obs, np.zeros(len(env.acts)), past_task_param])]
-            past_acts_list_idx_onehot = np.zeros(len(env.acts))
-            for a in range(a_num):
-                retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
-                past_action = np.array([0.0, 0.0])
-                for idx, act in enumerate(retimed_actions):
-                    obs, _, _, _, _ = tmp_sim.step(act)
-                    init_traj.append(tmp_sim.get_state())
-                    past_action = act
-                    past_task_param = retimed_task_params[idx]
-                    past_acts_list_idx_onehot = np.zeros(len(env.acts))
-                    past_acts_list_idx_onehot[env.acts.index(plan.actions[a].name)] = 1
-                    pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]))
+        #     obs = tmp_sim.reset_to_state(env.trajectory[0])
+        #     pol_observed_hist = [np.concatenate([obs, np.zeros(len(env.acts)), past_task_param])]
+        #     past_acts_list_idx_onehot = np.zeros(len(env.acts))
+        #     for a in range(a_num):
+        #         retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, a)
+        #         past_action = np.array([0.0, 0.0])
+        #         for idx, act in enumerate(retimed_actions):
+        #             obs, _, _, _, _ = tmp_sim.step(act)
+        #             init_traj.append(tmp_sim.get_state())
+        #             past_action = act
+        #             past_task_param = retimed_task_params[idx]
+        #             past_acts_list_idx_onehot = np.zeros(len(env.acts))
+        #             past_acts_list_idx_onehot[env.acts.index(plan.actions[a].name)] = 1
+        #             pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]))
 
-            # Create concatenated observation with proper normalization
-            concat_vec = np.stack(pol_observed_hist).copy()
-            hl_param_policy_name = 'hl_param_' + op.name
+        #     # Create concatenated observation with proper normalization
+        #     concat_vec = np.stack(pol_observed_hist).copy()
+        #     hl_param_policy_name = 'hl_param_' + op.name
             
-            # Apply normalization if available
-            if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
-            else:
-                hl_param_input = concat_vec
+        #     # Apply normalization if available
+        #     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+        #         hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+        #     else:
+        #         hl_param_input = concat_vec
                 
-            hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
+        #     hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
 
-            initial_pose = init_traj[-1][:2]
+        #     initial_pose = init_traj[-1][:2]
             
-            with torch.no_grad():
-                hl_init_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
-            hl_pred = hl_init_pred
+        #     with torch.no_grad():
+        #         hl_init_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
+        #     hl_pred = hl_init_pred
 
-            for i in range(op.active_timesteps[0], op.active_timesteps[1]):
-                with torch.no_grad():
-                    # Create low-level observation with proper normalization
-                    ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]), hl_pred, op.name)
+        #     for i in range(op.active_timesteps[0], op.active_timesteps[1]):
+        #         with torch.no_grad():
+        #             # Create low-level observation with proper normalization
+        #             ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]), hl_pred, op.name)
                     
-                    # Apply normalization for low-level policy
-                    ll_policy_name = op.name
-                    if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-                        ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
-                    else:
-                        ll_obs_norm = ll_obs
+        #             # Apply normalization for low-level policy
+        #             ll_policy_name = op.name
+        #             if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+        #                 ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
+        #             else:
+        #                 ll_obs_norm = ll_obs
                     
-                    ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
-                    act = loaded_models[op.name](ll_obs_tensor).squeeze().detach().cpu().numpy()
+        #             ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(env.device)
+        #             act = loaded_models[op.name](ll_obs_tensor).squeeze().detach().cpu().numpy()
                     
-                    obs, _, _, _, _ = tmp_sim.step(act)
-                    init_traj.append(tmp_sim.get_state())
-                    past_action = act
-                    past_acts_list_idx_onehot = np.zeros(len(env.acts))
-                    past_acts_list_idx_onehot[env.acts.index(op.name)] = 1
+        #             obs, _, _, _, _ = tmp_sim.step(act)
+        #             init_traj.append(tmp_sim.get_state())
+        #             past_action = act
+        #             past_acts_list_idx_onehot = np.zeros(len(env.acts))
+        #             past_acts_list_idx_onehot[env.acts.index(op.name)] = 1
 
-                    # Add the latest observation to hl_param_tensor for next iteration
-                    pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]))
-                    concat_vec = np.stack(pol_observed_hist).copy()
+        #             # Add the latest observation to hl_param_tensor for next iteration
+        #             pol_observed_hist.append(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]))
+        #             concat_vec = np.stack(pol_observed_hist).copy()
                     
-                    # Apply normalization if available
-                    if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                        hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
-                    else:
-                        hl_param_input = concat_vec
+        #             # Apply normalization if available
+        #             if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+        #                 hl_param_input = (concat_vec - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+        #             else:
+        #                 hl_param_input = concat_vec
                     
-                    past_task_param = hl_pred.copy()
+        #             past_task_param = hl_pred.copy()
 
-                    hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
-                    hl_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
+        #             hl_param_tensor = torch.FloatTensor(hl_param_input).unsqueeze(0).to(env.device)
+        #             hl_pred = loaded_models[hl_param_policy_name](hl_param_tensor).squeeze().detach().cpu().numpy()
             
-            print('Doing guidance!')
+            # print('Doing guidance!')
 
-            init_traj = np.array(init_traj)
+            # init_traj = np.array(init_traj)
 
-            # selects nearest particle with sufficient density as ml-targ
-            particles = env.belief_dict['rob']
-            robot_pos = hl_init_pred + initial_pose
+            # # selects nearest particle with sufficient density as ml-targ
+            # particles = env.belief_dict['rob']
+            # robot_pos = hl_init_pred + initial_pose
             
-            # Find top 10 densest particles
-            densities = []
-            for i, particle in enumerate(particles):
-                distances = np.linalg.norm(particles - particle, axis=1)
-                nearby_count = np.sum(distances < 2.0)
-                densities.append((nearby_count, i, particle))
+            # # Find top 10 densest particles
+            # densities = []
+            # for i, particle in enumerate(particles):
+            #     distances = np.linalg.norm(particles - particle, axis=1)
+            #     nearby_count = np.sum(distances < 2.0)
+            #     densities.append((nearby_count, i, particle))
             
-            # Sort by density and take top 10
-            top_1000_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:1000]
+            # # Sort by density and take top 10
+            # top_1000_densest = sorted(densities, key=lambda x: x[0], reverse=True)[:1000]
             
-            if top_1000_densest:
-                # Among top 10 densest particles, select the nearest to robot position
-                min_distance = float('inf')
-                closest_particle = None
+            # if top_1000_densest:
+            #     # Among top 10 densest particles, select the nearest to robot position
+            #     min_distance = float('inf')
+            #     closest_particle = None
                 
-                for density, idx, particle in top_1000_densest:
-                    distance_to_robot = np.linalg.norm(particle - robot_pos)
-                    if distance_to_robot < min_distance:
-                        min_distance = distance_to_robot
-                        closest_particle = particle
+            #     for density, idx, particle in top_1000_densest:
+            #         distance_to_robot = np.linalg.norm(particle - robot_pos)
+            #         if distance_to_robot < min_distance:
+            #             min_distance = distance_to_robot
+            #             closest_particle = particle
                 
-                plan.params['ml_targ'].value[:, 0] = closest_particle[:2]
-            else:
-                # Fallback: select nearest particle regardless of density
-                plan.params['ml_targ'].value[:, 0] = particles[np.argmin(np.linalg.norm(particles - robot_pos, axis=1)), :2]
+            #     plan.params['ml_targ'].value[:, 0] = closest_particle[:2]
+            # else:
+            #     # Fallback: select nearest particle regardless of density
+            #     plan.params['ml_targ'].value[:, 0] = particles[np.argmin(np.linalg.norm(particles - robot_pos, axis=1)), :2]
 
 
         if op.name == 'navigate_to_vantage_and_observe':

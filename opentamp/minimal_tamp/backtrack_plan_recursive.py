@@ -295,8 +295,6 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
     
-    # mod_problem_with_env(problem_file, env.plan_attrs)
-
     pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
