@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 15
+OBS_DIM = 3 * 64 * 64
 ACTION_SCALE = 10
 IS_EGOCENTRIC = True
 
