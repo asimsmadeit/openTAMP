@@ -378,7 +378,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         with torch.no_grad():
             n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear = nn.Sequential(
-			nn.Linear(n_flat, cnn_latent_dim * 2),
+			nn.Linear(n_flat, cnn_latent_dim),
 			nn.ReLU(),
 		)
         self.lstm_input_dim = cnn_latent_dim + vec_dim
@@ -641,7 +641,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 			nn.Linear(n_flat, cnn_latent_dim),
 			nn.ReLU(),
 		)
-        self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
+        self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
