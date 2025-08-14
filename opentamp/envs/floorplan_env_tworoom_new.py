@@ -607,7 +607,7 @@ class FloorplanEnvTworoom(gym.Env):
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         pixel_particles = []
-        for i in range(min(1000, len(self.particles))):
+        for i in range(min(100, len(self.particles))):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
             # Draw small circles for particles with radius 2
