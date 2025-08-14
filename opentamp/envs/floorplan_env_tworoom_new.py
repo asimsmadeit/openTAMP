@@ -446,7 +446,7 @@ class FloorplanEnvTworoom(gym.Env):
         last_index = len(self.sample_path) - 1
         while self.active_waypoint_idx < last_index:
             curr_wp = self.sample_path[self.active_waypoint_idx]
-            if self.is_in_view(curr_wp) and float(np.linalg.norm(self.position - curr_wp)) < 0.3:
+            if self.is_in_view(curr_wp) and float(np.linalg.norm(self.position - curr_wp)) < 0.5:
                 self.active_waypoint_idx += 1
             else:
                 break
