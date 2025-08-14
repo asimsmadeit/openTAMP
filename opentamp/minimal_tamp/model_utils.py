@@ -216,7 +216,7 @@ class SimpleNetMSEMinLoss(nn.Module):
         return torch.mean(min_losses) 
 
 class SimpleTransformerNetCrossEntropy(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=1):
         super(SimpleTransformerNetCrossEntropy, self).__init__()
         self.input_projection = nn.Linear(input_dim, hidden_dim)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -246,7 +246,7 @@ class SimpleTransformerNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class SimpleTransformerNetMSE(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=2):
+    def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=1):
         super(SimpleTransformerNetMSE, self).__init__()
         self.input_projection = nn.Linear(input_dim, hidden_dim)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -361,17 +361,17 @@ class MultimodalGaussianTransformerNet(nn.Module):
         return nll
 
 class ImageVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-		# Simpler CNN with 2 layers
+		# Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -499,11 +499,11 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         
         # Simpler CNN with 3 layers
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -628,7 +628,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -762,17 +762,17 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 
 
 class ImageVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
 		# Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -892,11 +892,11 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Simpler CNN with 3 layers
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -1038,11 +1038,11 @@ class ImageVecMLPNetMSE(nn.Module):
         
         # Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
