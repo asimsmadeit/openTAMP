@@ -30,8 +30,9 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     CNN feature extractor matching the CNN used in ImageVecLSTM models from minimal_tamp.model_utils:
       - Conv2d(img_channels, 32, kernel_size=3, stride=1, padding=1), ReLU
       - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2), ReLU
       - Flatten
-      - Linear(64 * (H//2) * (W//2) -> features_dim), ReLU
+      - Linear(n_flat -> features_dim), ReLU
 
     Assumes observations are images with shape (C, H, W). If your env emits HWC,
     use VecTransposeImage to convert to CHW.
@@ -43,11 +44,11 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
         channels, height, width = 3, 64, 64
 
         self.cnn = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
