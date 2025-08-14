@@ -38,7 +38,7 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     use VecTransposeImage to convert to CHW.
     """
 
-    def __init__(self, observation_space, features_dim: int = 256):
+    def __init__(self, observation_space, features_dim: int = 128):
         super().__init__(observation_space, features_dim)
         
         channels, height, width = 3, 64, 64

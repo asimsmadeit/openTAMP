@@ -239,7 +239,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
                 'features_extractor_class': ImageCNNFeatureExtractor,
-                'features_extractor_kwargs': {'features_dim': 256},
+                'features_extractor_kwargs': {'features_dim': 128},
             })
         model_params = {
             'policy': hyperparams['policy'],
