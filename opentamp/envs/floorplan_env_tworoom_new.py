@@ -390,7 +390,7 @@ class FloorplanEnvTworoom(gym.Env):
         
         # Subsample particles to around 100 for efficient waypoint assessment
         num_particles = self.particles.shape[0]
-        if num_particles > 100:
+        if num_particles > 10000:
             sample_indices = np.random.choice(num_particles, size=100, replace=False)
             particles_subset = self.particles[sample_indices]
         else:
