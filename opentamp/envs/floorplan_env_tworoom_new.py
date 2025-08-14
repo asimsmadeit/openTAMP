@@ -387,22 +387,31 @@ class FloorplanEnvTworoom(gym.Env):
             self.sample_path_tail = [0.0]
             self.active_waypoint_idx = 0
             return
-        viewpoint = self.position.copy()
+        
+        # Subsample particles to around 100 for efficient waypoint assessment
         num_particles = self.particles.shape[0]
-        seen_mask = np.zeros((num_particles,), dtype=bool)
+        if num_particles > 100:
+            sample_indices = np.random.choice(num_particles, size=100, replace=False)
+            particles_subset = self.particles[sample_indices]
+        else:
+            particles_subset = self.particles
+        
+        viewpoint = self.position.copy()
+        num_subset_particles = particles_subset.shape[0]
+        seen_mask = np.zeros((num_subset_particles,), dtype=bool)
         # Mark particles currently visible from the start as seen
-        seen_mask |= np.linalg.norm(self.particles - viewpoint, axis=1) < self.view_radius
+        seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         path = []
         # While the target is not in view from the current viewpoint, select next waypoint
         while not self.is_in_view_from(viewpoint, self.target):
             candidates_idx = np.where(~seen_mask)[0]
             if candidates_idx.size == 0:
                 break
-            candidates = self.particles[candidates_idx]
+            candidates = particles_subset[candidates_idx]
             dists = np.linalg.norm(candidates - viewpoint, axis=1)
             next_rel_idx = int(np.argmin(dists))
             next_idx = int(candidates_idx[next_rel_idx])
-            next_point = self.particles[next_idx]
+            next_point = particles_subset[next_idx]
             # Skip if already visible from the current viewpoint
             if self.is_in_view_from(viewpoint, next_point):
                 seen_mask[next_idx] = True
@@ -410,7 +419,7 @@ class FloorplanEnvTworoom(gym.Env):
             path.append(next_point.copy())
             viewpoint = next_point.copy()
             # Upon moving to this waypoint, mark all particles now in view as seen
-            seen_mask |= np.linalg.norm(self.particles - viewpoint, axis=1) < self.view_radius
+            seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         # Append target as final waypoint
         path.append(self.target.copy())
         # Insert door waypoint when crossing rooms outside the clearance region
@@ -429,7 +438,6 @@ class FloorplanEnvTworoom(gym.Env):
             tail += float(np.linalg.norm(self.sample_path[i+1] - self.sample_path[i]))
             self.sample_path_tail[i] = tail
         self.active_waypoint_idx = 0
-
     def compute_reward_path_progression(self):
         # If no planned path, fall back to simple distance-to-target
         if self.sample_path is None or len(self.sample_path) == 0:
