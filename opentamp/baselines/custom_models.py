@@ -28,9 +28,9 @@ from sb3_contrib.common.recurrent.type_aliases import RNNStates
 class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     """
     CNN feature extractor matching the CNN used in ImageVecLSTM models from minimal_tamp.model_utils:
-      - Conv2d(img_channels, 32, kernel_size=3, stride=1, padding=1), ReLU
+      - Conv2d(img_channels, 32, kernel_size=3, stride=2, padding=1), ReLU
       - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
-      - Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2), ReLU
+      - Conv2d(64, 128, kernel_size=3, stride=2, padding=1), ReLU
       - Flatten
       - Linear(n_flat -> features_dim), ReLU
 
@@ -38,17 +38,17 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     use VecTransposeImage to convert to CHW.
     """
 
-    def __init__(self, observation_space, features_dim: int = 128):
+    def __init__(self, observation_space, features_dim: int = 256):
         super().__init__(observation_space, features_dim)
         
         channels, height, width = 3, 64, 64
 
         self.cnn = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )

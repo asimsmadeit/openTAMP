@@ -361,7 +361,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
         return nll
 
 class ImageVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -382,10 +382,10 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
 			nn.ReLU(),
 		)
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
-		# Apply dropout to LSTM input for better regularization
+		# Apply dropout to LSTM input for regularization
         self.input_dropout = nn.Dropout(0.3)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-3
@@ -628,7 +628,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -649,7 +649,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 			nn.ReLU(),
 		)
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         # Apply dropout to LSTM input for better regularization
@@ -762,7 +762,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 
 
 class ImageVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=2, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -783,7 +783,7 @@ class ImageVecLSTMNetMSE(nn.Module):
             nn.ReLU(),
 		)
         self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.1 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
 		# Apply dropout to LSTM input for better regularization
