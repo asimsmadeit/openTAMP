@@ -1,6 +1,7 @@
 import numpy as np
 import copy
 from opentamp.minimal_tamp.env import NavEnv
+from opentamp.minimal_tamp.rollout import ADD_NOOP
 
 MAX_SEQ_LEN = 10
 
@@ -126,6 +127,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
         for i in range(len(task_hist_arr)):
             sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))
+            
+            if ADD_NOOP and task_hist_arr[i] == len(acts) - 1:
+                continue
+            
             sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
