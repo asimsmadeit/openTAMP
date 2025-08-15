@@ -68,7 +68,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     env = config['sim_cls']()
     observation, _ = env.reset()
 
-    device = torch.device('cpu')
+    device = 'cpu'
     
     # Initialize variables for rollout
     frames = [env.render()]
@@ -1481,6 +1481,7 @@ class TrainServer():
 
             else:
                 time.sleep(15)
+
     def stop(self):
         """
         Stops the training loop and saves final model weights.
@@ -1493,13 +1494,13 @@ class TrainServer():
         """
         self.running_flag.value = False
         
-        # Save final model weights
-        try:
-            final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
-            torch.save(self.model.state_dict(), final_path)
-            print(f"Final model weights saved successfully to {final_path}")
-        except Exception as e:
-            print(f"Error saving final model weights: {e}")
+        # Save final model weights NOTE IS BUGGY SINCE IT SAVES A DIFFERENT MODEL THAN THE ONE TRAINED
+        # try:
+        #     final_path = os.path.join(self.model_save_path, f"{self.policy_name}_model.pt")
+        #     torch.save(self.model.state_dict(), final_path)
+        #     print(f"Final model weights saved successfully to {final_path}")
+        # except Exception as e:
+        #     print(f"Error saving final model weights: {e}")
         
         # Save training losses
         try:
