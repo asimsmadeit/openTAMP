@@ -645,7 +645,7 @@ class FloorplanEnvTworoom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 1.5 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+        circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
         pygame.draw.circle(cone_surface, yellow_translucent, 
                           arc_center, circle_radius)
 
