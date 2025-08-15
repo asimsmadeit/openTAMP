@@ -1238,6 +1238,7 @@ class TrainServer():
         start_time = time.time()
 
         # Move model to GPU if available
+        torch.cuda.set_per_process_memory_fraction(0.10, device=0)
         cuda_is_available = torch.cuda.is_available()
         self.device = torch.device("cuda" if cuda_is_available else "cpu")
         print(f"Model {self.policy_name} using device: {self.device}")
