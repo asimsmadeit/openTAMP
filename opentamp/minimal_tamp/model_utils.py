@@ -371,7 +371,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -638,7 +638,7 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -772,7 +772,7 @@ class ImageVecLSTMNetMSE(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
