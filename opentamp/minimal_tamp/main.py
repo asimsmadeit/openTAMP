@@ -1211,7 +1211,9 @@ class TrainServer():
         Returns:
             float: Average validation loss, or None if no validation data available
         """
-        val_states, val_actions = self.shared_dataset.get_validation_subset().to(self.device)
+        val_states, val_actions = self.shared_dataset.get_validation_subset()
+        val_states = val_states.to(self.device)
+        val_actions = val_actions.to(self.device)
         if self.policy_name == 'hl':
             val_actions = val_actions.long().squeeze()
 
@@ -1260,7 +1262,9 @@ class TrainServer():
                     # If queue is empty, get random subset from shared dataset
                     states, actions = None, None
                     if len(self.shared_dataset) > 100:  # Only if we have enough samples
-                        states, actions = self.shared_dataset.get_random_subset().to(self.device)
+                        states, actions = self.shared_dataset.get_random_subset()
+                        states = states.to(self.device)
+                        actions = actions.to(self.device)
                         if self.policy_name == 'hl':
                             actions = actions.long().squeeze()
                 
@@ -1489,7 +1493,9 @@ class TrainServer():
             # Save final sample datapoints
             if len(self.shared_dataset) > 0:
                 # Get 20 random samples from the dataset
-                sample_states, sample_actions = self.shared_dataset.get_random_subset().to(self.device)
+                sample_states, sample_actions = self.shared_dataset.get_random_subset()
+                sample_states = sample_states.to(self.device)
+                sample_actions = sample_actions.to(self.device)
                 
                 # Create a dictionary with the samples
                 samples_data = {
