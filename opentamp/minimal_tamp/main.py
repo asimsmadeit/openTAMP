@@ -1183,12 +1183,6 @@ class TrainServer():
         self.learning_rate = model.lr
         self.max_num_iter = 20000
         
-        # Move model to GPU if available
-        cuda_is_available = torch.cuda.is_available()
-        self.device = torch.device("cuda" if cuda_is_available else "cpu")
-        print(f"Model {self.policy_name} using device: {self.device}")
-        self.model.to(self.device)
-
         # Create directory for saving losses if it doesn't exist
         os.makedirs(self.model_save_path, exist_ok=True)
         
@@ -1242,6 +1236,12 @@ class TrainServer():
         iter_num = 0
         iter_num_total = 0
         start_time = time.time()
+
+        # Move model to GPU if available
+        cuda_is_available = torch.cuda.is_available()
+        self.device = torch.device("cuda" if cuda_is_available else "cpu")
+        print(f"Model {self.policy_name} using device: {self.device}")
+        self.model.to(self.device)
         
         # Create optimizer outside the loop to maintain persistent state
         if self.policy_name[:2] == 'hl':
@@ -1829,12 +1829,12 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         ))
 
     # Move models to GPU if available and enabled in config
-    use_cuda = config.get('use_cuda_if_avail', True)
-    device = torch.device("cuda" if use_cuda else "cpu")
-    print(f"Using device: {device}")
-    for policy, model in config['model_dict'].items():
-        print(f"Moving model for policy {policy} to device {device}")
-        model.to(device)
+    # use_cuda = config.get('use_cuda_if_avail', True)
+    # device = torch.device("cuda" if use_cuda else "cpu")
+    # print(f"Using device: {device}")
+    # for policy, model in config['model_dict'].items():
+    #     print(f"Moving model for policy {policy} to device {device}")
+    #     model.to(device)
 
     # Create model training servers
     model_training_servers = []
