@@ -68,7 +68,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     env = config['sim_cls']()
     observation, _ = env.reset()
 
-    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
     device = 'cpu'
     
     # Initialize variables for rollout
@@ -247,7 +246,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     env = config['sim_cls']()
     observation, _ = env.reset()
 
-    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    use_cuda = config.get('use_cuda_if_avail', True)
     device = torch.device("cuda" if use_cuda else "cpu")
     
     # Initialize variables for oollout
@@ -1212,7 +1211,7 @@ class TrainServer():
         Returns:
             float: Average validation loss, or None if no validation data available
         """
-        val_states, val_actions = self.shared_dataset.get_validation_subset()
+        val_states, val_actions = self.shared_dataset.get_validation_subset().to(self.device)
         if self.policy_name == 'hl':
             val_actions = val_actions.long().squeeze()
 
@@ -1261,7 +1260,7 @@ class TrainServer():
                     # If queue is empty, get random subset from shared dataset
                     states, actions = None, None
                     if len(self.shared_dataset) > 100:  # Only if we have enough samples
-                        states, actions = self.shared_dataset.get_random_subset()
+                        states, actions = self.shared_dataset.get_random_subset().to(self.device)
                         if self.policy_name == 'hl':
                             actions = actions.long().squeeze()
                 
@@ -1490,7 +1489,7 @@ class TrainServer():
             # Save final sample datapoints
             if len(self.shared_dataset) > 0:
                 # Get 20 random samples from the dataset
-                sample_states, sample_actions = self.shared_dataset.get_random_subset()
+                sample_states, sample_actions = self.shared_dataset.get_random_subset().to(self.device)
                 
                 # Create a dictionary with the samples
                 samples_data = {
@@ -1677,8 +1676,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     time_before_rollout = config.get('time_before_rollout', 2 * 60)  # seconds
     total_run_time = config.get('total_run_time', 5 * 60)  # seconds
     recur_hl = config.get('recur_hl', False)
-    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
-    device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
+    use_cuda = config.get('use_cuda_if_avail', True)
+    device = torch.device("cuda" if use_cuda else "cpu")
     batch_size = config.get('batch_size', 64)
     learning_rate = config.get('learning_rate', 0.001)
     separate_hl_param = config.get('separate_hl_param', False)
@@ -1780,14 +1779,14 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=10000, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
+    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=10000, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=10000, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
+        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device=device, batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
+        shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
 
     # Create shared trajectory dataset using manager
     trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
@@ -1824,7 +1823,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         ))
 
     # Move models to GPU if available and enabled in config
-    use_cuda = config.get('use_cuda_if_avail', True) and torch.cuda.is_available()
+    use_cuda = config.get('use_cuda_if_avail', True)
     device = torch.device("cuda" if use_cuda else "cpu")
     print(f"Using device: {device}")
     for policy, model in config['model_dict'].items():
