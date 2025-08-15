@@ -17,7 +17,6 @@ import glob
 import importlib
 import multiprocessing as mp
 mp.set_start_method('spawn', force=True)
-torch.cuda.set_per_process_memory_fraction(0.15, device=0)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
