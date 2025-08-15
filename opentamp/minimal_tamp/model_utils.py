@@ -367,11 +367,11 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.vec_dim = vec_dim
 		# Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -768,11 +768,11 @@ class ImageVecLSTMNetMSE(nn.Module):
         self.vec_dim = vec_dim
 		# Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
 			nn.ReLU(inplace=True),
 			nn.Flatten(),
 		)
@@ -892,11 +892,11 @@ class ImageVecMaxPoolNetMinLoss(nn.Module):
         
         # Simpler CNN with 3 layers
         self.cnn = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -1038,11 +1038,11 @@ class ImageVecMLPNetMSE(nn.Module):
         
         # Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
