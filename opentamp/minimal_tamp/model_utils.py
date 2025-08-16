@@ -463,7 +463,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
         img_feats = self.cnn_conv(imgs)  # [batch*seq, 128, H', W']
 
-        img_feats = self.flatten(img_feats)
 
         # # Apply parallel pooling operations
         # max_pooled = self.max_pool(img_feats)  # [batch*seq, 128, 1, 1]
