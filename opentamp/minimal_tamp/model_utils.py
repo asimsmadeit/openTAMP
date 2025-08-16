@@ -373,12 +373,23 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
 			nn.ReLU(inplace=True),
-			nn.Flatten(),
 		)
-        with torch.no_grad():
-            n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        
+        # Add pooling operations in parallel
+        self.max_pool = nn.AdaptiveMaxPool2d(1)
+        self.avg_pool = nn.AdaptiveAvgPool2d(1)
+        
+        # Flatten layer
+        self.flatten = nn.Flatten()
+        
+        # Layer norm for concatenated pooled features
+        self.pool_norm = nn.LayerNorm(256)  # 128 (max) + 128 (avg)
+        
+        # Calculate the total dimension after pooling and normalization
+        pooled_dim = 256  # 128 * 2 for max and avg pooling
+        
         self.cnn_linear = nn.Sequential(
-			nn.Linear(n_flat, cnn_latent_dim),
+			nn.Linear(pooled_dim, cnn_latent_dim),
 			nn.ReLU(),
 		)
         self.lstm_input_dim = cnn_latent_dim + vec_dim
@@ -445,8 +456,23 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
-        img_feats = self.cnn_conv(imgs)
-        img_latents = self.cnn_linear(img_feats)  # [batch*seq, cnn_latent_dim]
+        img_feats = self.cnn_conv(imgs)  # [batch*seq, 128, H', W']
+        
+        # Apply parallel pooling operations
+        max_pooled = self.max_pool(img_feats)  # [batch*seq, 128, 1, 1]
+        avg_pooled = self.avg_pool(img_feats)  # [batch*seq, 128, 1, 1]
+        
+        # Flatten the pooled features
+        max_pooled_flat = self.flatten(max_pooled)  # [batch*seq, 128]
+        avg_pooled_flat = self.flatten(avg_pooled)  # [batch*seq, 128]
+        
+        # Concatenate pooled features
+        pooled_feats = torch.cat([max_pooled_flat, avg_pooled_flat], dim=-1)  # [batch*seq, 256]
+        
+        # Apply layer normalization
+        pooled_feats = self.pool_norm(pooled_feats)
+        
+        img_latents = self.cnn_linear(pooled_feats)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
         # Concat with vector features
@@ -490,7 +516,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         target = target.long()
         target = target.reshape(-1)
         return nn.functional.cross_entropy(logits, target)
-
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
