@@ -371,9 +371,12 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
 			nn.ReLU(inplace=True),
 		)
+        
+        # Add 2D dropout before pooling
+        self.dropout2d = nn.Dropout2d(p=0.1)
         
         # Add pooling operations in parallel
         self.max_pool = nn.AdaptiveMaxPool2d(1)
@@ -457,7 +460,9 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
         img_feats = self.cnn_conv(imgs)  # [batch*seq, 128, H', W']
-        
+
+        img_feats = self.dropout2d(img_feats)
+
         # Apply parallel pooling operations
         max_pooled = self.max_pool(img_feats)  # [batch*seq, 128, 1, 1]
         avg_pooled = self.avg_pool(img_feats)  # [batch*seq, 128, 1, 1]
