@@ -379,17 +379,17 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         self.dropout2d = nn.Dropout2d(p=0.1)
         
         # Add pooling operations in parallel
-        self.max_pool = nn.AdaptiveMaxPool2d(1)
-        self.avg_pool = nn.AdaptiveAvgPool2d(1)
+        self.max_pool = nn.AdaptiveMaxPool2d(4)
+        self.avg_pool = nn.AdaptiveAvgPool2d(4)
         
         # Flatten layer
         self.flatten = nn.Flatten()
         
         # Layer norm for concatenated pooled features
-        self.pool_norm = nn.LayerNorm(256)  # 128 (max) + 128 (avg)
+        self.pool_norm = nn.LayerNorm(128 * 4 * 4 * 2)  # 128 (max) + 128 (avg)
         
         # Calculate the total dimension after pooling and normalization
-        pooled_dim = 256  # 128 * 2 for max and avg pooling
+        pooled_dim = 128 * 4 * 4 * 2  # 128 * 2 for max and avg pooling
         
         self.cnn_linear = nn.Sequential(
 			nn.Linear(pooled_dim, cnn_latent_dim),
@@ -670,8 +670,10 @@ class ImageVecLSTMNetMinLoss(nn.Module):
 			nn.ReLU(inplace=True),
 			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
 			nn.ReLU(inplace=True),
-			nn.Flatten(),
 		)
+        # Add 2D dropout before pooling
+        self.dropout2d = nn.Dropout2d(p=0.1)
+        self.flatten = nn.Flatten()
         with torch.no_grad():
             n_flat = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear = nn.Sequential(
@@ -740,7 +742,8 @@ class ImageVecLSTMNetMinLoss(nn.Module):
         img_flat = x_unpacked[..., :img_dim]
         vec = x_unpacked[..., -self.vec_dim:]
         imgs = img_flat.reshape(-1, *self.img_shape)
-        img_feats = self.cnn_conv(imgs)
+        img_feats = self.dropout2d(self.cnn_conv(imgs))
+        img_feats = self.flatten(img_feats)
         img_latents = self.cnn_linear(img_feats)
         img_latents = img_latents.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents, vec], dim=-1)
