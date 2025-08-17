@@ -18,9 +18,10 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 3 * 64 * 64
 ACTION_SCALE = 10
-IS_EGOCENTRIC = True
+IS_TWOIM = True
+
+OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvTworoom(gym.Env):
     def __init__(self, use_waypoint_reward: bool = False):
@@ -81,13 +82,27 @@ class FloorplanEnvTworoom(gym.Env):
 
         # # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
 
-        render_output = self.render()
-        # Transpose from (H,W,C) to (C,H,W) and flatten
-        if len(render_output.shape) == 3:
-            render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+        if IS_TWOIM:
+            # return two images, one of the full room and one of the egocentric view, for two-view model
+            render_output_fullroom = self.render(is_egocentric=False)
+            render_output_egocentric = self.render(is_egocentric=True)
+            if len(render_output_fullroom.shape) == 3:
+                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output_fullroom = render_output_fullroom.astype(np.float32).copy()
+            if len(render_output_egocentric.shape) == 3:
+                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output_egocentric = render_output_egocentric.astype(np.float32).copy()
+            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) / 127.5 - 1. # returns standardized image
         else:
-            render_output = render_output.astype(np.float32).copy()
-        return render_output.flatten() / 127.5 - 1. # returns standardized image
+            render_output = self.render()
+            # Transpose from (H,W,C) to (C,H,W) and flatten
+            if len(render_output.shape) == 3:
+                render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output = render_output.astype(np.float32).copy()
+            return render_output.flatten() / 127.5 - 1. # returns standardized image
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
@@ -557,7 +572,7 @@ class FloorplanEnvTworoom(gym.Env):
         else:
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
-    def render(self, mode='rgb'):
+    def render(self, mode='rgb', is_egocentric=True):
         ## simply do the environment with an added dot for the current location of the objcet
         sq_height = 64.
         width, height = sq_height, sq_height
@@ -579,10 +594,10 @@ class FloorplanEnvTworoom(gym.Env):
         # for i in range(1):
         screen.fill(white)
         circle_radius = 2.0
-        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width, IS_EGOCENTRIC))
+        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
+        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
+        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
+        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width, is_egocentric))
         circle_positions = {
             "red": pixel_obstacle,
             "green": pixel_target,
@@ -592,13 +607,13 @@ class FloorplanEnvTworoom(gym.Env):
 
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
-            if IS_EGOCENTRIC:
+            if is_egocentric:
                 pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        if np.linalg.norm(self.position - self.target) < 2.0:
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
@@ -609,7 +624,7 @@ class FloorplanEnvTworoom(gym.Env):
         pixel_particles = []
         for i in range(min(100, len(self.particles))):
             particle_pos = self.particles[i]
-            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
+            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
             # Draw small circles for particles with radius 2
             pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
             pixel_particles.append(pixel_particle)
@@ -645,9 +660,14 @@ class FloorplanEnvTworoom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
-        pygame.draw.circle(cone_surface, yellow_translucent, 
-                          arc_center, circle_radius)
+        if is_egocentric:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                            arc_center, circle_radius)
+        else:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                            arc_center, circle_radius)
 
         # Blit the circle onto the main screen
         # screen.blit(cone_surface, (0, 0))

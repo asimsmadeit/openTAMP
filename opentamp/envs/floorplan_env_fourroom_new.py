@@ -18,12 +18,13 @@ from collections import OrderedDict
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
-OBS_DIM = 15
 ACTION_SCALE = 10
 IS_EGOCENTRIC = True
+IS_TWOIM = False
+OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvFourroom(gym.Env):
-    def __init__(self):
+    def __init__(self, use_waypoint_reward: bool = False):
         ## assemble the board, and initialize position of to the center of a random square
         # Outer walls (low and high bounds)
         self.walls = [
@@ -68,7 +69,13 @@ class FloorplanEnvFourroom(gym.Env):
         self.skolem_idx = None
         self.has_seen_midpoint = False
         pygame.init()
-
+        # waypoint reward toggle/state
+        self.use_waypoint_reward = bool(use_waypoint_reward)
+        self.sample_path = []
+        self.sample_path_tail = []
+        self.active_waypoint_idx = 0
+        self.view_radius = 1.5
+ 
     def compute_observation(self):
         # obs_arr = [self.position]
         # if np.linalg.norm(self.position - self.target) < 2.0:
@@ -77,21 +84,35 @@ class FloorplanEnvFourroom(gym.Env):
         # else:
         #     obs_arr.append(np.array([-10., -10.]))
         #     obs_arr.append(np.array([-10., -10.]))
-
+ 
         # # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
-
-        render_output = self.render()
-        # Transpose from (H,W,C) to (C,H,W) and flatten
-        if len(render_output.shape) == 3:
-            render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+ 
+        if IS_TWOIM:
+            # return two images, one of the full room and one of the egocentric view, for two-view model
+            render_output_fullroom = self.render(is_egocentric=False)
+            render_output_egocentric = self.render(is_egocentric=True)
+            if len(render_output_fullroom.shape) == 3:
+                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output_fullroom = render_output_fullroom.astype(np.float32).copy()
+            if len(render_output_egocentric.shape) == 3:
+                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output_egocentric = render_output_egocentric.astype(np.float32).copy()
+            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) / 127.5 - 1.
         else:
-            render_output = render_output.astype(np.float32).copy()
-        return render_output.flatten() / 127.5 - 1.
-
+            render_output = self.render()
+            # Transpose from (H,W,C) to (C,H,W) and flatten
+            if len(render_output.shape) == 3:
+                render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+            else:
+                render_output = render_output.astype(np.float32).copy()
+            return render_output.flatten() / 127.5 - 1.
+ 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
-    
-    # returns true if entry and exit point is above the wall (approximation to remove collisions)
+     
+     # returns true if entry and exit point is above the wall (approximation to remove collisions)
     def in_clearance_region(self, pos1, pos2):
         # Check if both positions are in any of the clearance regions
         clearance_regions = [
@@ -112,7 +133,33 @@ class FloorplanEnvFourroom(gym.Env):
                 
         return False
 
+    def is_in_view_from(self, viewpoint, pos):
+        return (np.linalg.norm(viewpoint - pos) < self.view_radius)
 
+    def is_in_view(self, pos):
+        return self.is_in_view_from(self.position, pos)
+
+    def _nearest_vertical_door_y(self, y: float) -> float:
+        # Two vertical door gaps around x=8: (3,5) and (11,13)
+        low = max(3.0 + 0.25, min(5.0 - 0.25, y))
+        high = max(11.0 + 0.25, min(13.0 - 0.25, y))
+        return low if abs(y - ((3.0+5.0)/2.0)) <= abs(y - ((11.0+13.0)/2.0)) else high
+
+    def _nearest_horizontal_door_x(self, x: float) -> float:
+        # Two horizontal door gaps around y=8: (3,5) and (11,13)
+        left = max(3.0 + 0.25, min(5.0 - 0.25, x))
+        right = max(11.0 + 0.25, min(13.0 - 0.25, x))
+        return left if abs(x - ((3.0+5.0)/2.0)) <= abs(x - ((11.0+13.0)/2.0)) else right
+
+    def door_crossing_point_vertical(self, from_point: np.ndarray) -> np.ndarray:
+        y = float(from_point[1])
+        return np.array([8.0, self._nearest_vertical_door_y(y)], dtype=float)
+
+    def door_crossing_point_horizontal(self, from_point: np.ndarray) -> np.ndarray:
+        x = float(from_point[0])
+        return np.array([self._nearest_horizontal_door_x(x), 8.0], dtype=float)
+
+     
     def compute_reward_1(self):
         rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
         rel_pos = self.target + self.target_offset - self.position
@@ -127,7 +174,7 @@ class FloorplanEnvFourroom(gym.Env):
             grip_bonus = 50.
             self.has_grasped = True
         return dist_to_gripper + grip_bonus
-    
+     
     def compute_reward_2(self):
         reward_1 = self.compute_reward_1()
         obs = self.compute_observation()
@@ -135,7 +182,7 @@ class FloorplanEnvFourroom(gym.Env):
             return reward_1 + 10.0
         else:
             return reward_1
-
+ 
     def get_gripper_endpoints(self, grip_incr=0.0):
         grip_len = 0.4
         grip_base_len = 0.2
@@ -153,14 +200,14 @@ class FloorplanEnvFourroom(gym.Env):
         grip_bot_far = rot_mat @ grip_bot_far
 
         return [grip_base, grip_top_close, grip_bot_close, grip_top_far, grip_bot_far]
-
+ 
     def collides_with_rob(self):
         # define circle objects for collision
         circle1 = Point(self.position).buffer(7.5 * 5. / 232)
         circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
         if circle1.intersects(circle2):
             return True
-        
+         
     def collides_with_gripper(self):
         circle1 = Point(self.position).buffer(7.5 * 5. / 232)
         circle2 = Point(self.target + self.target_offset).buffer(5 * 5. / 232)
@@ -175,8 +222,8 @@ class FloorplanEnvFourroom(gym.Env):
             if line.intersects(circle2):
                 return True
         return False
-
-   # returns whether currently grasping 
+ 
+    # returns whether currently grasping 
     def is_grasping(self):
         grip_endpoints = self.get_gripper_endpoints()
         gripper_area = Polygon([self.position + grip_endpoints[i] for i in [1, 2, 4, 3]])
@@ -258,6 +305,9 @@ class FloorplanEnvFourroom(gym.Env):
         if np.linalg.norm(self.target - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.target - self.position)
 
+        if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
+            self.has_seen_target = True
+
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
         #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
@@ -271,7 +321,7 @@ class FloorplanEnvFourroom(gym.Env):
 
         # reward = self.compute_reward_coverage()
 
-        reward = 0.0
+        reward = self.compute_reward_path_progression() if self.use_waypoint_reward else 0.0
 
         ## update the explore locations
         for i, loc in enumerate(self.explore_locations):
@@ -294,17 +344,17 @@ class FloorplanEnvFourroom(gym.Env):
 
         # reward -- penalty for distance, with constant away from target
         return np.concatenate([observation]), reward, self.t == 400, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
-   
+     
     def get_episode_metrics(self):
         return {'dist_to_target': np.linalg.norm(self.position - self.target),
                 'has_seen_target': 1.0 if self.has_seen_target else 0.0,
                 'min_dist': self.closest_distance}
-    
+     
     def get_step_metrics(self):
         return {'dist_to_target_step': np.linalg.norm(self.position - self.target),
                 'has_seen_target_step': 1.0 if self.has_seen_target else 0.0,
                 'min_dist': self.closest_distance}
-
+ 
     def compute_reward_coverage(self):
         """
         Computes a reward that encourages exploration of the environment.
@@ -341,7 +391,7 @@ class FloorplanEnvFourroom(gym.Env):
                 self.seen_explore_locations[i] = True
         
         return reward  
-    
+     
     def compute_skolem_cost(self):
         # hit all subgoals
         if self.skolem_idx == len(self.skolem_seq):
@@ -379,7 +429,90 @@ class FloorplanEnvFourroom(gym.Env):
         self.skolem_seq.append(box_lls[targ_skolem])
         self.skolem_idx = 0
 
-    
+    def build_particle_waypoint_path(self):
+        # Build a sequence of particle waypoints until the target becomes visible
+        if not hasattr(self, 'particles') or self.particles is None or len(self.particles) == 0:
+            self.sample_path = [self.target.copy()]
+            self.sample_path_tail = [0.0]
+            self.active_waypoint_idx = 0
+            return
+        
+        # Subsample particles to around 100 for efficient waypoint assessment
+        num_particles = self.particles.shape[0]
+        if num_particles > 10000:
+            sample_indices = np.random.choice(num_particles, size=100, replace=False)
+            particles_subset = self.particles[sample_indices]
+        else:
+            particles_subset = self.particles
+        
+        viewpoint = self.position.copy()
+        num_subset_particles = particles_subset.shape[0]
+        seen_mask = np.zeros((num_subset_particles,), dtype=bool)
+        # Mark particles currently visible from the start as seen
+        seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
+        path = []
+        while not self.is_in_view_from(viewpoint, self.target):
+            candidates_idx = np.where(~seen_mask)[0]
+            if candidates_idx.size == 0:
+                break
+            candidates = particles_subset[candidates_idx]
+            dists = np.linalg.norm(candidates - viewpoint, axis=1)
+            next_rel_idx = int(np.argmin(dists))
+            next_idx = int(candidates_idx[next_rel_idx])
+            next_point = particles_subset[next_idx]
+            # Skip if already visible from current viewpoint
+            if self.is_in_view_from(viewpoint, next_point):
+                seen_mask[next_idx] = True
+                continue
+            path.append(next_point.copy())
+            viewpoint = next_point.copy()
+            # Mark all newly visible as seen
+            seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
+        # Append target
+        path.append(self.target.copy())
+        # Stitch with door points for both vertical and horizontal walls as needed
+        stitched = []
+        prev_point = self.position.copy()
+        for node in path:
+            crosses_vertical = (prev_point[0] < 8.0 and node[0] > 8.0) or (prev_point[0] > 8.0 and node[0] < 8.0)
+            crosses_horizontal = (prev_point[1] < 8.0 and node[1] > 8.0) or (prev_point[1] > 8.0 and node[1] < 8.0)
+            if (crosses_vertical or crosses_horizontal) and (not self.in_clearance_region(prev_point, node)):
+                if crosses_vertical:
+                    door_v = self.door_crossing_point_vertical(prev_point)
+                    stitched.append(door_v)
+                    prev_point = door_v
+                # After vertical, we may still need to cross horizontal
+                crosses_horizontal_after = (prev_point[1] < 8.0 and node[1] > 8.0) or (prev_point[1] > 8.0 and node[1] < 8.0)
+                if crosses_horizontal_after:
+                    door_h = self.door_crossing_point_horizontal(prev_point)
+                    stitched.append(door_h)
+                    prev_point = door_h
+            stitched.append(node.copy())
+            prev_point = node.copy()
+        self.sample_path = stitched
+        # Precompute tail distances
+        self.sample_path_tail = [0.0 for _ in range(len(self.sample_path))]
+        tail = 0.0
+        for i in range(len(self.sample_path) - 2, -1, -1):
+            tail += float(np.linalg.norm(self.sample_path[i+1] - self.sample_path[i]))
+            self.sample_path_tail[i] = tail
+        self.active_waypoint_idx = 0
+    def compute_reward_path_progression(self):
+        if self.sample_path is None or len(self.sample_path) == 0:
+            return -float(np.linalg.norm(self.position - self.target))
+        last_index = len(self.sample_path) - 1
+        while self.active_waypoint_idx < last_index:
+            curr_wp = self.sample_path[self.active_waypoint_idx]
+            if self.is_in_view(curr_wp) and float(np.linalg.norm(self.position - curr_wp)) < 0.3:
+                self.active_waypoint_idx += 1
+            else:
+                break
+        idx = min(self.active_waypoint_idx, last_index)
+        dist_to_next = float(np.linalg.norm(self.position - self.sample_path[idx]))
+        tail_remaining = float(self.sample_path_tail[idx])
+        return -(dist_to_next + tail_remaining)
+
+     
     def reset(self, seed=None):
         self.t = 0
         ## reset position + target
@@ -408,7 +541,17 @@ class FloorplanEnvFourroom(gym.Env):
         mean2_room_bounds = rooms[mean2_room_idx]
         mean2 = np.random.uniform(mean2_room_bounds[0], mean2_room_bounds[1])
         
-        means = np.array([mean1, mean2])
+        # Randomly select a room for mean3
+        mean3_room_idx = np.random.randint(0, 4)
+        mean3_room_bounds = rooms[mean3_room_idx]
+        mean3 = np.random.uniform(mean3_room_bounds[0], mean3_room_bounds[1])
+        
+        # Randomly select a room for mean4
+        mean4_room_idx = np.random.randint(0, 4)
+        mean4_room_bounds = rooms[mean4_room_idx]
+        mean4 = np.random.uniform(mean4_room_bounds[0], mean4_room_bounds[1])
+        
+        means = np.array([mean1, mean2, mean3, mean4])
         # Sample from mixture of Gaussians with 0.5 variance at each mean
         num_samples = 5000
         samps = []
@@ -420,13 +563,13 @@ class FloorplanEnvFourroom(gym.Env):
             samps.append(sample)
         
         samps = np.array(samps)
-
+ 
         rand2 = samps[np.random.randint(0, 5000)]
-        
+         
         rand_mid = np.random.rand(2,)
         rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
         rand_mid[1] = rand_mid[1] * 8.0  # y between 0 and 8
-        
+         
         self.max_violation = 0.0
         self.position = rand1
         self.target = rand2
@@ -441,13 +584,13 @@ class FloorplanEnvFourroom(gym.Env):
         self.vel = 0.0
         while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
             self.obstacle = np.random.rand(2,) * 5.0
-
+ 
         self.explore_locations = []
-
+ 
         for i in range(4):
             for j in range(4):
                 self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
-        
+         
         self.seen_explore_locations = [False for _ in range(len(self.explore_locations))]
         # while len(self.explore_locations) < 10:
         #     loc = np.random.rand(2,)
@@ -456,7 +599,7 @@ class FloorplanEnvFourroom(gym.Env):
         #     if np.linalg.norm(loc - self.position, ord=np.inf) > 2.0:
         #         self.explore_locations.append(loc)
         self.has_seen_target = False
-
+ 
         self.curr_angle = 0.0
         self.init_angle = 0.0
         self.curr_state[:2] = self.position
@@ -467,21 +610,22 @@ class FloorplanEnvFourroom(gym.Env):
         self.constraint_viol = False
         self.closest_distance = np.linalg.norm(self.target - self.position)
         self.has_seen_midpoint = False
-
+ 
         # Sample 5000 particles from the same distribution as rand2
         self.particles = samps
+        self.build_particle_waypoint_path()
 
         # self.compute_skolem_seq()
 
         return np.concatenate([self.compute_observation()]), {}
-    
+     
     def get_pixel_position(self, pos, sq_height, edge_width, is_egocentric=False):
         if is_egocentric:
             return (int((pos[0] - self.position[0] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width), int((pos[1]-self.position[1] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width))
         else:
-            return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
-    
-    def render(self, mode='rgb'):
+            return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/16 + edge_width))
+     
+    def render(self, mode='rgb', is_egocentric=False):
         ## simply do the environment with an added dot for the current location of the objcet
         sq_height = 64.
         width, height = sq_height, sq_height
@@ -503,10 +647,10 @@ class FloorplanEnvFourroom(gym.Env):
         # for i in range(1):
         screen.fill(white)
         circle_radius = 2.0
-        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, IS_EGOCENTRIC))
-        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width, IS_EGOCENTRIC))
+        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
+        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
+        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
+        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width, is_egocentric))
         circle_positions = {
             "red": pixel_obstacle,
             "green": pixel_target,
@@ -516,13 +660,13 @@ class FloorplanEnvFourroom(gym.Env):
 
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
-            if IS_EGOCENTRIC:
+            if is_egocentric:
                 pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
             else:
-                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0]) * interior/16 + edge_width), tuple((wall[1]) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        if np.linalg.norm(self.position - self.target) < 2.0:
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
@@ -533,7 +677,7 @@ class FloorplanEnvFourroom(gym.Env):
         pixel_particles = []
         for i in range(min(1000, len(self.particles))):
             particle_pos = self.particles[i]
-            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, IS_EGOCENTRIC))
+            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
             # Draw small circles for particles with radius 2
             pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
             pixel_particles.append(pixel_particle)
@@ -569,9 +713,14 @@ class FloorplanEnvFourroom(gym.Env):
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
         # Draw a translucent circle with radius 2
-        circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
-        pygame.draw.circle(cone_surface, yellow_translucent, 
-                          arc_center, circle_radius)
+        if is_egocentric:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                              arc_center, circle_radius)
+        else:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                              arc_center, circle_radius)
 
         # Blit the circle onto the main screen
         # screen.blit(cone_surface, (0, 0))
@@ -587,7 +736,7 @@ class FloorplanEnvFourroom(gym.Env):
         image_data = np.transpose(image_data, (1, 0, 2))
 
         return image_data
-    
+     
     def compute_stats_dict(self):
         return {'dist_to_targ': np.linalg.norm(self.target - self.position),
                 'min_dist': self.closest_distance,
@@ -643,193 +792,81 @@ class FloorplanEnvFourroom(gym.Env):
                 self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
 
         self.particles = state[-10000:].reshape(5000, 2)
+        self.build_particle_waypoint_path()
 
         observation = self.compute_observation()        
 
         return np.concatenate([observation])
-    
+     
     def get_state(self):
         return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), self.particles.flatten()])
-    
+     
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
 
-# class FloorplanEnvWrapper(FloorplanEnv):
-    # def reset_to_state(self, state, render=False):
-        # self.position = state[:2]
-        # self.past_obs = np.ones(OBS_DIM,) * -1.
-        # self.curr_state[:2] = self.position
-        # self.curr_state[3] = state[3]
-        # self.constraint_viol = False
-        # self.t = 0
-        # self.target_offset = state[4:6] - self.target
-        # self.curr_angle = state[2]
-        # self.max_violation = 0.0
-        # self.vel = 0.0
-        # observation = self.compute_observation()
-        # rot_mat = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
-        # return np.concatenate([observation])
-
-    # def get_vector(self):
-        # state_vector_include = {
-            # 'rob': ['pose', 'theta', 'grip'],
-            # 'targ': ['value']
-        # }
-        
-        # action_vector_include = {
-            # 'rob': ['pose', 'theta', 'grip']
-        # }
-
-        # target_vector_include = {
-        # }
-        
-        # return state_vector_include, action_vector_include, target_vector_include
-
-    # def get_prim_choices(self, task_list=None):
-        # out = OrderedDict({})
-        # out[utils.TASK_ENUM] = sorted([
-            # 'move_near_loc_and_observe',
-            # 'view_vantage',
-            # 'zzzzz',
-            # 'approach_vantage',
-            # 'approach_origin',
-            # 'approach_targ',
-            # 'approach_pregrasp',
-            # 'approach_grasp_targ',
-            # 'approach_pg_loc',
-            # 'close_gripper',
-            # 'move_in_room_while_grasp',
-            # 'move_to_loc_same_room',
-            # 'move_through_door',
-        # ])
-        # return out
-
-    # # reset without affecting the simulator
-    # def get_random_init_state(self):
-        # # self.doors = []
-        # # self.walls = []
-        # # # init_pose = random.random() * np.pi/2  # give random initial state between 0 and 90 degrees
-        # # init_pose = np.array([0.0,0.0,0.0])
-        # # # init_theta = np.array([random.random() * 2 * np.pi - np.pi]) ## random on -np.pi to np.pi
-        # # # init_vel = np.array([0.0])
-
-        # # is_valid = False
-        # # while not is_valid:
-        # #     proposal_targ = self.dist.sample().detach().numpy()
-
-        # #     if np.linalg.norm(proposal_targ) <= 4.0:
-        # #         continue
-
-        # #     rand = random.random()
-
-        # #     avg_val = torch.tensor(proposal_targ * rand) 
-
-        # #     obstacle_dist = distros.Uniform(avg_val - torch.tensor([1.0, 1.0]), 
-        # #                                     avg_val + torch.tensor([1.0, 1.0]))
-        # #     proposal_obs = obstacle_dist.sample().detach().numpy()
-
-        # #     if np.linalg.norm(proposal_targ-proposal_obs) < 1.5 or np.linalg.norm(proposal_obs) < 1.5 :
-        # #         continue
-                
-        # #     is_valid = True
-        
-        # # # by default, point at the obstacle at spawn
-        # # obstacle_abs_angle = np.arctan(proposal_obs[1]/proposal_obs[0]) if np.abs(proposal_obs[0]) > 0.001 else (np.pi/2 if proposal_obs[1]*proposal_obs[0]>0 else -np.pi/2)
-        # # obstacle_angle = obstacle_abs_angle if proposal_obs[0] >= 0  else (obstacle_abs_angle + np.pi if -np.pi/2 <= obstacle_abs_angle < 0 else obstacle_abs_angle - np.pi)
-        # # init_pose[2] = obstacle_angle
-
-        # ## initalize to center
-        # arr = self.reset()[0]
-
-        # return np.concatenate([arr[:2], np.array([0.0])])
-
-    # def postproc_im(self, base_im, s, t, path, cam_id):
-        # return base_im
-
-    # def sample_belief_true(self):
-        # self.obstacles = []
-
-        # for i in range(NUM_OBSTACLES):
-            # obstacle = np.random.rand(2,) * 5.0
-            # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-                # self.obstacle = np.random.rand(2,) * 5.0
-            # self.obstacles.append(obstacle)
-
-
-        # # while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0 :
-        # #     self.obstacle = np.random.rand(2,) * 5.0
-        # belief_true = {'targ': torch.tensor(self.target)}
-        # belief_true.update({'o0': torch.tensor(self.obstacle)})
-        # return belief_true
-
-    # def set_belief_true(self, belief_dict):
-        # self.belief_true = belief_dict
-        # self.target = belief_dict['targ'].numpy()
-
-    # def get_im(self):
-        # return self.render()
-
-    # def populate_sim_with_facts(self, problem):
-       # ## clear all prior info
-        # self.walls = []
-        # self.locations = []
-        # self.obstacles = []
-
-        # for param_name, param in problem.init_state.params.items():
-            # if param._type == 'Wall':
-                # self.walls.append((param.endpoint1.reshape(-1), param.endpoint2.reshape(-1)))
-            # elif param._type == 'DomainSettings':
-                # self.low_bound, self.high_bound = param.low_bound.reshape(-1), param.high_bound.reshape(-1)
-                # # populate with the four boundary walls
-                # self.walls.append((self.low_bound, np.array([self.high_bound[0], self.low_bound[1]])))
-                # self.walls.append((self.low_bound, np.array([self.low_bound[0], self.high_bound[1]])))
-                # self.walls.append((np.array([self.low_bound[0], self.high_bound[1]]), self.high_bound))
-                # self.walls.append((np.array([self.high_bound[0], self.low_bound[1]]), self.high_bound))
-            # elif param._type == 'Location':
-                # if param.name == 'targ':
-                    # self.target = param.value.reshape(-1)
-                # else:
-                    # self.locations.append(param.value.reshape(-1))
-            # elif param._type == 'Target':
-                # self.target = param.value.reshape(-1)
-            # elif param._type == 'Obstacle':
-                # self.obstacles.append(param.value.reshape(-1))
-            # elif param._type == 'Robot':
-                # self.position = param.pose[:,0].reshape(-1)
-
-        # rel_targ = self.target - self.position
-        # # self.init_angle = np.arctan2(rel_targ[1], rel_targ[0])
-        # # self.curr_angle = self.init_angle
-
-    # def return_dict_with_facts(self):
-        # return {
-            # 'walls': [[list(w) for w in wall] for wall in self.walls],
-            # 'locations': [list(w) for w in self.locations],
-            # 'obstacles': [list(w) for w in self.obstacles],
-            # 'position': list(self.position),
-            # 'target': list(self.target)
-        # }
-
-    # # determine whether or not a given state satisfies a goal condition
-    # def assess_goal(self, condition, state, targets=None, cont=None):
-
-        # # angle = self.curr_state[2]
-        # # # if pointing directly at the object
-
-        # ## add same room logic here TODO alter for targe TODO alter for targett
-        # if self.is_grasping():
-            # # print(self.target)
-            # # print(self.position)
-            # return 0.0
-        # else:
-            # return 1.0
-        # # return 0.0 ## always succeeds for now
-
-    # # determine whether constraints have been violated since last reset
-    # def assess_constraint_viol(self):
-        # if self.constraint_viol:
-            # return 1.0
-        # else:
-            # return 0.0
+class FloorplanEnvFourroomSixMode(FloorplanEnvFourroom):
+    def reset(self, seed=None):
+        self.t = 0
+        # Define the four rooms
+        rooms = [
+            ([1., 1.], [7., 7.]),
+            ([9., 1.], [15., 7.]),
+            ([9., 9.], [15., 15.]),
+            ([1., 9.], [7., 15.])
+        ]
+        # Random robot start room/pose
+        robot_room_idx = np.random.randint(0, 4)
+        rand1 = np.random.uniform(rooms[robot_room_idx][0], rooms[robot_room_idx][1])
+        # Create 6 means across rooms
+        means = []
+        for _ in range(12):
+            ridx = np.random.randint(0, 4)
+            means.append(np.random.uniform(rooms[ridx][0], rooms[ridx][1]))
+        means = np.array(means)
+        # Sample mixture
+        num_samples = 5000
+        samps = []
+        for _ in range(num_samples):
+            mode_idx = np.random.randint(0, len(means))
+            sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+            samps.append(sample)
+        samps = np.array(samps)
+        rand2 = samps[np.random.randint(0, 5000)]
+        rand_mid = np.random.rand(2,)
+        rand_mid[0] = rand_mid[0] * 8.0
+        rand_mid[1] = rand_mid[1] * 8.0
+        self.max_violation = 0.0
+        self.position = rand1
+        self.target = rand2
+        self.target_offset = np.array([0.0,0.0])
+        self.midpoint = rand_mid
+        self.obstacle = np.random.rand(2,) * 5.0
+        self.has_grasped = False
+        rot_mat_inv = np.array([[np.cos(-self.curr_angle), -np.sin(-self.curr_angle)], [np.sin(-self.curr_angle), np.cos(-self.curr_angle)]])
+        rel_pos = self.target + self.target_offset - self.position
+        self.grip_closest_distance = np.linalg.norm(rot_mat_inv @ rel_pos - np.array([0.5, 0.0]))
+        self.past_obs = np.ones(OBS_DIM,) * -1.
+        self.vel = 0.0
+        while np.linalg.norm(self.target - self.obstacle) < 1.0 or np.linalg.norm(self.position - self.obstacle) < 1.0:
+            self.obstacle = np.random.rand(2,) * 5.0
+        self.explore_locations = []
+        for i in range(4):
+            for j in range(4):
+                self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
+        self.seen_explore_locations = [False for _ in range(len(self.explore_locations))]
+        self.has_seen_target = False
+        self.curr_angle = 0.0
+        self.init_angle = 0.0
+        self.curr_state[:2] = self.position
+        self.curr_state[2] = self.curr_angle
+        self.curr_state[3] = 0.2
+        self.curr_state[3] = 0.2
+        self.curr_state[4:6] = self.target_offset + self.target
+        self.constraint_viol = False
+        self.closest_distance = np.linalg.norm(self.target - self.position)
+        self.has_seen_midpoint = False
+        self.particles = samps
+        self.build_particle_waypoint_path()
+        return np.concatenate([self.compute_observation()]), {}
 
     

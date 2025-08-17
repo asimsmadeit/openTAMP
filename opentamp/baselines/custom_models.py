@@ -76,6 +76,74 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
         return x 
     
 
+class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
+    """
+    CNN feature extractor matching the CNN used in ImageVecLSTM models from minimal_tamp.model_utils:
+      - Conv2d(img_channels, 32, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(64, 128, kernel_size=3, stride=2, padding=1), ReLU
+      - Flatten
+      - Linear(n_flat -> features_dim), ReLU
+
+    Assumes observations are images with shape (C, H, W). If your env emits HWC,
+    use VecTransposeImage to convert to CHW.
+    """
+
+    def __init__(self, observation_space, features_dim: int = 128):
+        super().__init__(observation_space, features_dim)
+        
+        channels, height, width = 3, 64, 64
+
+        self.cnn1 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
+        )
+        self.cnn2 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
+        )
+        with th.no_grad():
+            n_flat = self.cnn1(th.zeros(1, channels, height, width)).shape[1]
+            n_flat2 = self.cnn2(th.zeros(1, channels, height, width)).shape[1]
+
+        self.linear1 = nn.Sequential(
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(),
+        )
+
+        self.linear2 = nn.Sequential(
+            nn.Linear(n_flat2, features_dim),
+            nn.ReLU(),
+        )
+
+        self._features_dim = features_dim *2
+
+    def forward(self, observations: th.Tensor) -> th.Tensor:
+        # Reshape input to (batch_size, 3, 64, 64) if needed
+        if observations.dim() == 2:
+            # Assuming flattened input: (batch_size, 3*64*64)
+            observations = observations.view(-1, 3, 64, 64)
+        elif observations.dim() == 4 and observations.shape[-1] == 3:
+            # Input is (batch_size, H, W, C) - transpose to (batch_size, C, H, W)
+            observations = observations.permute(0, 3, 1, 2)
+        x1 = self.cnn1(observations)
+        x2 = self.cnn2(observations)
+        x1 = self.linear1(x1)
+        x2 = self.linear2(x2)
+        x = th.cat([x1, x2], dim=-1)
+        return x 
+    
+
 class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
     def _build_mlp_extractor(self) -> None:
         """
