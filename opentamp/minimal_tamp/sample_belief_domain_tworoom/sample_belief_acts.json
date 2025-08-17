@@ -127,7 +127,7 @@
             {
                 "type": "RobotInRoom",
                 "args": ["?robot", "?other_room"],
-                "active_timesteps": [10, 19]
+                "active_timesteps": [12, 19]
             },
             {
                 "type": "AtRoomCenter",
