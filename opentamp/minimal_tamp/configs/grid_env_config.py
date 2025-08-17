@@ -1,5 +1,5 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
-from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom
+from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom, FloorplanEnvTworoomSixMode
 from opentamp.envs.floorplan_env_fourroom_new import FloorplanEnvFourroom
 from opentamp.minimal_tamp.env import NavEnv, NavEnvTworoom
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
@@ -9,7 +9,20 @@ import torch
 import math
 import numpy as np
 from collections import OrderedDict
-from opentamp.minimal_tamp.model_utils import CrossEntropyLSTMNet, MSELSTMNet, MSELSTMNetMinLoss, SimpleNetMSE, ImageVecLSTMNetCrossEntropy, ImageVecLSTMNetMSE, ImageVecMLPNetMSE, ImageVecMaxPoolNetCrossEntropy, ImageVecMaxPoolNetMinLoss
+from opentamp.minimal_tamp.model_utils import (
+    CrossEntropyLSTMNet,
+    MSELSTMNet,
+    MSELSTMNetMinLoss,
+    SimpleNetMSE,
+    ImageVecLSTMNetCrossEntropy,
+    ImageVecLSTMNetMSE,
+    ImageVecMLPNetMSE,
+    ImageVecMaxPoolNetCrossEntropy,
+    ImageVecMaxPoolNetMinLoss,
+    ImagePairVecLSTMNetCrossEntropy,
+    ImagePairVecLSTMNetMSE,
+    ImagePairVecMLPNetMSE
+)
 
 IS_TWOROOM = True
 
@@ -17,7 +30,7 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     belief_dict = OrderedDict()
     x0_particles = env.get_state()[-10000:].reshape(5000, 2)
     belief_dict["rob"] = x0_particles
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = "cpu"
 
     if IS_TWOROOM:
         return NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
@@ -34,13 +47,13 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 3),
-        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_target': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_other_room': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
-        'navigate_to_other_room': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
+        'hl': ImagePairVecLSTMNetCrossEntropy((3, 64, 64), 3, 3),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
+        'hl_param_navigate_to_target': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
+        'navigate_to_target': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
+        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
@@ -49,11 +62,11 @@ config = {
         'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
     },
     # Experiment control parameters
-    'num_plan_servers': 4,
-    'num_rollout_servers': 4,
-    'time_before_train': 5 * 60,      # seconds
-    'time_before_rollout': 10 * 60,    # seconds
-    'total_run_time': 15 * 60,         # seconds
+    'num_plan_servers': 16,
+    'num_rollout_servers': 8,
+    'time_before_train': 30 * 60,      # seconds
+    'time_before_rollout': 60 * 60,    # seconds
+    'total_run_time': 120 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
@@ -61,7 +74,8 @@ config = {
     'batch_size': 16,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
-    'img_prefix': 3 * 64 * 64
+    'img_prefix': 3 * 64 * 64 * 2,
+    'num_rollouts': 20
 }
 
 def get_config():
