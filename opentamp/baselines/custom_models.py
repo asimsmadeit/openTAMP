@@ -126,18 +126,22 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(),
         )
 
-        self._features_dim = features_dim *2
+        self._features_dim = features_dim * 2
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         # Reshape input to (batch_size, 3, 64, 64) if needed
         if observations.dim() == 2:
             # Assuming flattened input: (batch_size, 3*64*64)
-            observations = observations.view(-1, 3, 64, 64)
+            observations = observations.view(-1, 6, 64, 64)
+            observations1 = observations[:, :3, :, :]
+            observations2 = observations[:, 3:, :, :]
         elif observations.dim() == 4 and observations.shape[-1] == 3:
             # Input is (batch_size, H, W, C) - transpose to (batch_size, C, H, W)
             observations = observations.permute(0, 3, 1, 2)
-        x1 = self.cnn1(observations)
-        x2 = self.cnn2(observations)
+            observations1 = observations
+            observations2 = observations
+        x1 = self.cnn1(observations1)
+        x2 = self.cnn2(observations2)
         x1 = self.linear1(x1)
         x2 = self.linear2(x2)
         x = th.cat([x1, x2], dim=-1)
