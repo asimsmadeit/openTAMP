@@ -1292,27 +1292,22 @@ class TrainServer():
                         if self.policy_name[:2] == 'hl':
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
-                            warmup_steps = 500
-                            cycle_length = 3000  # Longer cycles for LSTM stability
+                            warmup_steps = 1000
+                            cycle_length = 5000 
                             min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
                             
                             if iter_num_total < warmup_steps:
                                 # Linear warmup from 5% to 100% of base LR
                                 warmup_lr = self.learning_rate * 0.05
                                 current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
-                            else:
-                                # Cosine annealing with gradual decay over cycles
+                            elif iter_num_total < warmup_steps + cycle_length:
+                                # Single cosine annealing cycle from warmup to minimum
                                 steps_since_warmup = iter_num_total - warmup_steps
-                                cycle_step = steps_since_warmup % cycle_length
-                                
-                                # Cosine annealing within each cycle
-                                cosine_factor = 0.5 * (1 + math.cos(math.pi * cycle_step / cycle_length))
-                                
-                                # Gradual decay over cycles (each cycle starts at slightly lower LR)
-                                cycle_number = steps_since_warmup // cycle_length
-                                decay_factor = max(0.2, 1.0 - (cycle_number * 0.1))  # Decay by 10% per cycle, min 20%
-                                
-                                current_lr = min_lr + (self.learning_rate * decay_factor - min_lr) * cosine_factor
+                                cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
+                                current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            else:
+                                # Stay at minimum learning rate after the cycle completes
+                                current_lr = min_lr
                             
                             # Update learning rate for LSTM policies
                             for param_group in optimizer.param_groups:
