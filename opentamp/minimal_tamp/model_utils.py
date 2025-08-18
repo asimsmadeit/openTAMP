@@ -1157,6 +1157,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1166,6 +1167,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1280,6 +1282,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1289,6 +1292,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1367,6 +1371,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1376,6 +1381,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
+            nn.Dropout(p=0.3)
         )
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
