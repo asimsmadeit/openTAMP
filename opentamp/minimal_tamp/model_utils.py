@@ -1152,20 +1152,18 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1180,7 +1178,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
-        self.lstm_input_dropout = TimeLockedDropout(0.3)
+        self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-3
@@ -1277,20 +1275,18 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1364,20 +1360,18 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
         )
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
@@ -1393,7 +1387,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
-        self.lstm_input_dropout = TimeLockedDropout(0.3)
+        self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-3
