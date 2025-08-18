@@ -1292,8 +1292,8 @@ class TrainServer():
                         if self.policy_name[:2] == 'hl':
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
-                            warmup_steps = 1000
-                            cycle_length = 5000 
+                            warmup_steps = 500
+                            cycle_length = 3000 
                             min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
                             
                             if iter_num_total < warmup_steps:

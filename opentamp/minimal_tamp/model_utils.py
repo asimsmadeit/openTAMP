@@ -1183,7 +1183,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.lstm_input_dropout = TimeLockedDropout(0.3)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1316,7 +1316,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Dropout(0.1),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1396,7 +1396,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.lstm_input_dropout = TimeLockedDropout(0.3)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
