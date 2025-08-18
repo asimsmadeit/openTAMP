@@ -1175,9 +1175,18 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(),
         )
-        self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
-        self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
+        self.fusion_linear = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim * 3),
+            nn.ReLU(),
+            nn.Dropout(0.15),
+            nn.Linear(lstm_hidden_dim * 3, lstm_hidden_dim * 2),
+            nn.ReLU(),
+            nn.Dropout(0.15),
+            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.ReLU(),
+        )
+        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
+        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
@@ -1234,9 +1243,10 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         img_latents2 = self.cnn_linear2(img_feats2)
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
-        lstm_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
-        lstm_input = self.lstm_input_norm(lstm_input)
-        lstm_input = self.lstm_input_dropout(lstm_input)
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fusion_input = self.fusion_norm(fusion_input)
+        fusion_output = self.fusion_linear(fusion_input)
+        lstm_input = self.lstm_input_dropout(fusion_output)
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
             lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
@@ -1249,8 +1259,10 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         last_img_latents1 = img_latents1[batch_indices, last_valid_indices, :]
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]
         last_vec = vec[batch_indices, last_valid_indices, :]
-        x_out_with_skip = torch.cat([x_out, last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        x_out_with_skip = self.output_norm(x_out_with_skip)
+        fusion_input = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
+        fusion_input = self.fusion_norm(fusion_input)
+        fusion_output = self.fusion_linear(fusion_input)
+        x_out_with_skip = torch.cat([x_out, fusion_output], dim=-1)
         output = self.output_projection(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
@@ -1384,12 +1396,20 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Linear(linear_dim, cnn_latent_dim),
             nn.ReLU(),
         )
-        self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
-        self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
+        self.fusion_linear = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim * 3),
+            nn.ReLU(),
+            nn.Dropout(0.15),
+            nn.Linear(lstm_hidden_dim * 3, lstm_hidden_dim * 2),
+            nn.ReLU(),
+            nn.Dropout(0.15),
+            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.ReLU(),
+        )
+        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
+        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
+        self.output_projection = nn.Linear(lstm_hidden_dim * 2, output_dim)
         self.lr = 1e-3
         self.apply(self.init_weights)
 
@@ -1453,11 +1473,10 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         img_latents2 = self.cnn_linear2(img_feats2)
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
-        
-        # Concat with vector features
-        lstm_input = torch.cat([img_latents1, img_latents2, vec], dim=-1) # [batch, seq, lstm_input_dim]
-        lstm_input = self.lstm_input_norm(lstm_input)
-        lstm_input = self.lstm_input_dropout(lstm_input)
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fusion_input = self.fusion_norm(fusion_input)
+        fusion_output = self.fusion_linear(fusion_input)
+        lstm_input = self.lstm_input_dropout(fusion_output)
         
         if packed:
             # Repack
@@ -1474,8 +1493,10 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         last_img_latents1 = img_latents1[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        x_out_with_skip = torch.cat([x_out, last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        x_out_with_skip = self.output_norm(x_out_with_skip)
+        fusion_input = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
+        fusion_input = self.fusion_norm(fusion_input)
+        fusion_output = self.fusion_linear(fusion_input)
+        x_out_with_skip = torch.cat([x_out, fusion_output], dim=-1)
         logits = self.output_projection(x_out_with_skip)
         
         # Remove batch dimension if it was added
