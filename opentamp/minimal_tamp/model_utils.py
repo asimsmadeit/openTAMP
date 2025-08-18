@@ -1156,8 +1156,11 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
-            nn.Dropout(p=0.3)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1166,8 +1169,11 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
-            nn.Dropout(p=0.3)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1281,6 +1287,10 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1290,6 +1300,10 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1368,8 +1382,11 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
-            nn.Dropout(p=0.3)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1378,8 +1395,11 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Dropout2d(p=0.2),
+            nn.AdaptiveAvgPool2d(8),
             nn.Flatten(),
-            nn.Dropout(p=0.3)
         )
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
