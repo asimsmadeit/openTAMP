@@ -1156,6 +1156,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1164,6 +1165,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1188,8 +1190,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
-        self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
+        self.output_projection = nn.Linear(lstm_hidden_dim * 2, output_dim)
         self.lr = 1e-3
         self.apply(self.init_weights)
 
@@ -1259,10 +1261,10 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         last_img_latents1 = img_latents1[batch_indices, last_valid_indices, :]
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]
         last_vec = vec[batch_indices, last_valid_indices, :]
-        fusion_input = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        fusion_input = self.fusion_norm(fusion_input)
-        fusion_output = self.fusion_linear(fusion_input)
-        x_out_with_skip = torch.cat([x_out, fusion_output], dim=-1)
+        fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
+        fusion_input_last = self.fusion_norm(fusion_input_last)
+        fusion_output_last = self.fusion_linear(fusion_input_last)
+        x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
         output = self.output_projection(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
@@ -1291,6 +1293,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1299,6 +1302,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1310,7 +1314,6 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(),
         )
-        self.vec_norm = nn.LayerNorm(self.vec_dim)
         self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim * 3),
@@ -1348,7 +1351,6 @@ class ImagePairVecMLPNetMSE(nn.Module):
         img_feats2 = self.cnn_conv2(imgs2)
         img_latents1 = self.cnn_linear1(img_feats1)
         img_latents2 = self.cnn_linear2(img_feats2)
-        vec = self.vec_norm(vec)
         mlp_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         mlp_input = self.output_norm(mlp_input)
         output = self.mlp(mlp_input)
@@ -1376,6 +1378,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1384,6 +1387,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
@@ -1410,6 +1414,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_projection = nn.Linear(lstm_hidden_dim * 2, output_dim)
+        self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.lr = 1e-3
         self.apply(self.init_weights)
 
@@ -1493,10 +1498,11 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         last_img_latents1 = img_latents1[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
-        fusion_input = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        fusion_input = self.fusion_norm(fusion_input)
-        fusion_output = self.fusion_linear(fusion_input)
-        x_out_with_skip = torch.cat([x_out, fusion_output], dim=-1)
+        fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
+        fusion_input_last = self.fusion_norm(fusion_input_last)
+        fusion_output_last = self.fusion_linear(fusion_input_last)
+        x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
+        x_out_with_skip = self.output_norm(x_out_with_skip)
         logits = self.output_projection(x_out_with_skip)
         
         # Remove batch dimension if it was added
