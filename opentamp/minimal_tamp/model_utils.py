@@ -1156,8 +1156,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1166,8 +1165,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1182,6 +1180,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
+        self.lstm_input_dropout = TimeLockedDropout(0.3)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-4
@@ -1239,6 +1238,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         img_latents2 = img_latents2.view(batch, seq, -1)
         lstm_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         lstm_input = self.lstm_input_norm(lstm_input)
+        lstm_input = self.lstm_input_dropout(lstm_input)
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
             lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
@@ -1281,8 +1281,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32)
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1291,8 +1290,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32)
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
@@ -1370,8 +1368,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1380,8 +1377,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            nn.Flatten(),
-            nn.Dropout(p=0.3)
+            SpatialSoftmax(32, 32),
         )
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
@@ -1397,6 +1393,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.lstm_input_dim = cnn_latent_dim * 2 + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
+        self.lstm_input_dropout = TimeLockedDropout(0.3)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim)
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, output_dim)
         self.lr = 1e-4
@@ -1466,6 +1463,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         # Concat with vector features
         lstm_input = torch.cat([img_latents1, img_latents2, vec], dim=-1) # [batch, seq, lstm_input_dim]
         lstm_input = self.lstm_input_norm(lstm_input)
+        lstm_input = self.lstm_input_dropout(lstm_input)
         
         if packed:
             # Repack
@@ -1502,3 +1500,57 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         target = target.long()
         target = target.reshape(-1)
         return nn.functional.cross_entropy(logits, target)
+
+
+class SpatialSoftmax(nn.Module):
+    def __init__(self, height, width, temperature=None):
+        super().__init__()
+        self.height = height
+        self.width = width
+        self.temperature = nn.Parameter(torch.ones(1)) if temperature is None else temperature
+
+        # Precompute normalized coordinate grids in [-1, 1] range
+        pos_x, pos_y = torch.meshgrid(
+            torch.linspace(-1., 1., width),
+            torch.linspace(-1., 1., height),
+            indexing='xy'
+        )
+        self.register_buffer('pos_x', pos_x.reshape(-1))
+        self.register_buffer('pos_y', pos_y.reshape(-1))
+
+    def forward(self, feature_map):
+        """
+        feature_map: Tensor of shape (B, C, H, W)
+        returns: Tensor of shape (B, C * 2), [x1, y1, x2, y2, ...]
+        """
+        B, C, H, W = feature_map.shape
+        assert H == self.height and W == self.width
+
+        x = feature_map.reshape(B, C, -1)
+        # Temperature scaling (if parameterized)
+        softmax = torch.softmax(x / self.temperature, dim=-1)  # (B, C, H*W)
+
+        # Expectation: weighted sum of normalized coordinates
+        exp_x = torch.sum(self.pos_x * softmax, dim=-1)  # (B, C)
+        exp_y = torch.sum(self.pos_y * softmax, dim=-1)  # (B, C)
+
+        # Interleave x and y: (B, 2C)
+        out = torch.cat([exp_x, exp_y], dim=-1)
+        return out
+
+class TimeLockedDropout(nn.Module):
+    def __init__(self, p=0.5):
+        super().__init__()
+        self.p = p
+
+    def forward(self, x):
+        if not self.training or self.p == 0.0:
+            return x
+        # Expect x to be [batch, seq, feature]
+        if x.dim() == 3:
+            batch_size, _, feature_dim = x.size()
+            mask = x.new_empty(batch_size, 1, feature_dim).bernoulli_(1 - self.p)
+            mask = mask / (1 - self.p)
+            return x * mask
+        # Fallback to regular dropout for other shapes
+        return nn.functional.dropout(x, p=self.p, training=True)
