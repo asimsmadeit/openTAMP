@@ -1262,9 +1262,9 @@ class TrainServer():
         # Create optimizer outside the loop to maintain persistent state
         if self.policy_name[:2] == 'hl':
             # LSTM policies use initial learning rate, will be updated in loop
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
         else:
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_rollout or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
