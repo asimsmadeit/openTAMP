@@ -1655,6 +1655,9 @@ def plot_training_curves(losses_path, save_path=None):
         plt.legend(fontsize=11)
         plt.grid(True, alpha=0.3)
         
+        # Restrict y-axis to maximum of 2
+        plt.ylim(top=2)
+        
         # Add some styling
         plt.tight_layout()
         
@@ -1668,7 +1671,6 @@ def plot_training_curves(losses_path, save_path=None):
         print(f"Error plotting training curves: {e}")
         import traceback
         traceback.print_exc()
-
 def save_dataset_normalization(shared_datasets, model_save_path):
     # Save normalization stats for the 'hl' dataset (or any main dataset)
     if 'hl' in shared_datasets:
