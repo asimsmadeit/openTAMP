@@ -426,6 +426,9 @@ class ThreadSafeDataset(Dataset):
         self.n_samples = 0
         self.model_save_path = model_save_path  # Directory to save normalization stats
         self.policy_name = policy_name  # Unique name for this dataset
+        # Class counts for classification tasks (e.g., 'hl')
+        self.class_counts = manager.dict()  # key: int class id, value: count
+        self.total_class_count = manager.Value('i', 0)
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
@@ -523,6 +526,8 @@ class ThreadSafeDataset(Dataset):
         state_tensors = []
         action_tensors = []
         t_tensors = []
+        # Local class count accumulator
+        local_counts = {}
 
         # Check if state is a sequence (has more than 1 dimension)
         if len(samples[-1][0].shape) > 1 and samples[-1][0].shape[0] > 1:
@@ -549,6 +554,23 @@ class ThreadSafeDataset(Dataset):
             state_tensors.append(state_tensor)
             action_tensors.append(action_tensor)
             t_tensors.append(t)
+            # Update local class counts for HL dataset only
+            if self.policy_name == 'hl':
+                try:
+                    # Try to extract a scalar class id
+                    if isinstance(action, (int, np.integer)):
+                        cid = int(action)
+                        local_counts[cid] = local_counts.get(cid, 0) + 1
+                    else:
+                        arr = np.array(action)
+                        if arr.ndim == 0:
+                            cid = int(arr)
+                            local_counts[cid] = local_counts.get(cid, 0) + 1
+                        elif arr.ndim == 1 and arr.size == 1:
+                            cid = int(arr.item())
+                            local_counts[cid] = local_counts.get(cid, 0) + 1
+                except Exception:
+                    pass
         
         with self.data_lock:
             if is_validation:
@@ -581,6 +603,13 @@ class ThreadSafeDataset(Dataset):
                 del self.states[0]
                 del self.actions[0]
                 del self.ts[0]
+
+            # Merge local class counts into shared counts
+            if self.policy_name == 'hl' and local_counts:
+                for cid, cnt in local_counts.items():
+                    prev = int(self.class_counts.get(cid, 0))
+                    self.class_counts[cid] = prev + cnt
+                    self.total_class_count.value += cnt
 
         print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
 
@@ -1312,6 +1341,41 @@ class TrainServer():
                             # Update learning rate for LSTM policies
                             for param_group in optimizer.param_groups:
                                 param_group['lr'] = current_lr
+
+                            # Update class weights for HL model from dataset class counts
+                            try:
+                                if self.policy_name == 'hl':
+                                    # Snapshot counts
+                                    with self.shared_dataset.data_lock:
+                                        counts_dict = {int(k): int(v) for k, v in self.shared_dataset.class_counts.items()}
+                                    if counts_dict:
+                                        # Determine output dim by scanning last Linear module
+                                        output_dim = None
+                                        last_linear_out = None
+                                        for mod in self.model.modules():
+                                            if isinstance(mod, nn.Linear):
+                                                last_linear_out = mod.out_features
+                                        if last_linear_out is not None:
+                                            output_dim = int(last_linear_out)
+                                        else:
+                                            output_dim = max(counts_dict.keys()) + 1
+                                        weights = np.zeros(output_dim, dtype=np.float32)
+                                        total = float(sum(counts_dict.values()))
+                                        eps = 1e-8
+                                        for cls_idx in range(output_dim):
+                                            c = float(counts_dict.get(cls_idx, 0))
+                                            freq = c / (total + eps)
+                                            # Inverse frequency weighting (normalized later)
+                                            w = 1.0 / max(freq, eps)
+                                            weights[cls_idx] = w
+                                        # Normalize weights to mean 1 for stability
+                                        mean_w = float(np.mean(weights)) if np.any(weights > 0) else 1.0
+                                        if mean_w > 0:
+                                            weights = weights / mean_w
+                                        self.model.use_class_weights = True
+                                        self.model.class_weights = torch.tensor(weights, dtype=torch.float32)
+                            except Exception as e:
+                                print(f"Warning: failed to update HL class weights: {e}")
 
                         loss = self.model.loss_function(states, actions)
                         

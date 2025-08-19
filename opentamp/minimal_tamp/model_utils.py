@@ -27,6 +27,8 @@ class CrossEntropyLSTMNet(nn.Module):
         )
         self.max_seq_len = max_seq_len
         self.lr = 5e-5
+        self.use_class_weights = False
+        self.class_weights = None  # torch.Tensor of shape [output_dim]
     def forward(self, x, is_sequential=True):
         original_input = x
         packed_output, (h_n, c_n) = self.lstm(x)
@@ -49,6 +51,13 @@ class CrossEntropyLSTMNet(nn.Module):
         logits = self.forward(x, is_sequential)
         _, predicted_class = torch.max(logits, dim=1)
         return predicted_class
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long().reshape(-1)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class MSELSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
@@ -170,6 +179,8 @@ class SimpleNetCrossEntropy(nn.Module):
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
         self.lr = 1e-4
+        self.use_class_weights = False
+        self.class_weights = None
     def forward(self, x):
         x = torch.relu(self.fc1(x))
         x = torch.relu(self.fc2(x))
@@ -182,7 +193,10 @@ class SimpleNetCrossEntropy(nn.Module):
     def loss_function(self, x, target):
         logits = self.forward(x)
         target = target.long()
-        return nn.functional.cross_entropy(logits, target)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class SimpleNetMSEMinLoss(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
@@ -228,6 +242,8 @@ class SimpleTransformerNetCrossEntropy(nn.Module):
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         self.output_projection = nn.Linear(hidden_dim, output_dim)
+        self.use_class_weights = False
+        self.class_weights = None
     def forward(self, x, is_sequential=True):
         if len(x.shape) == 2:
             x = x.unsqueeze(1)
@@ -243,7 +259,10 @@ class SimpleTransformerNetCrossEntropy(nn.Module):
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
         target = target.long()
-        return nn.functional.cross_entropy(logits, target)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class SimpleTransformerNetMSE(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=64, num_heads=4, num_layers=1):
@@ -365,48 +384,35 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
-		# Simpler CNN with 3 layers
+        # Simpler CNN with 3 layers
         self.cnn_conv = nn.Sequential(
-			nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-			nn.ReLU(inplace=True),
-			nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-			nn.ReLU(inplace=True),
-			nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-			nn.ReLU(inplace=True),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.ReLU(inplace=True),
             nn.Flatten(),
             nn.Dropout(p=0.3)
-		)
-        
-        # Add 2D dropout before pooling
-        # self.dropout2d = nn.Dropout2d(p=0.1)
-        
-        # # Add pooling operations in parallel
-        # self.max_pool = nn.AdaptiveMaxPool2d(4)
-        # self.avg_pool = nn.AdaptiveAvgPool2d(4)
-        
-        # Flatten layer
-        
-        # Layer norm for concatenated pooled features
-        # self.pool_norm = nn.LayerNorm(128 * 4 * 4 * 2)  # 128 (max) + 128 (avg)
-        
-        # Calculate the total dimension after pooling and normalization
+        )
         with torch.no_grad():
             test_output = self.cnn_conv(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
             linear_dim = test_output.shape[1]
-        
         self.cnn_linear = nn.Sequential(
-			nn.Linear(linear_dim, cnn_latent_dim),
-			nn.ReLU(),
-		)
+            nn.Linear(linear_dim, cnn_latent_dim),
+            nn.ReLU(),
+        )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
         self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
-		# Apply dropout to LSTM input for regularization
+        # Apply dropout to LSTM input for regularization
         self.output_projection = nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, output_dim)
         self.lr = 1e-3
-		
-		# Apply optimal weight initialization
+        self.use_class_weights = False
+        self.class_weights = None
+        
+        # Apply optimal weight initialization
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -463,18 +469,6 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
         img_feats = self.cnn_conv(imgs)  # [batch*seq, 128, H', W']
 
-
-        # # Apply parallel pooling operations
-        # max_pooled = self.max_pool(img_feats)  # [batch*seq, 128, 1, 1]
-        # avg_pooled = self.avg_pool(img_feats)  # [batch*seq, 128, 1, 1]
-        
-        # # Flatten the pooled features
-        # max_pooled_flat = self.flatten(max_pooled)  # [batch*seq, 128]
-        # avg_pooled_flat = self.flatten(avg_pooled)  # [batch*seq, 128]
-        
-        # Concatenate pooled features
-        # pooled_feats = torch.cat([max_pooled_flat, avg_pooled_flat], dim=-1)  # [batch*seq, 256]
-        
         # Apply layer normalization
         img_latents = self.cnn_linear(img_feats)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
@@ -517,7 +511,10 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         logits = self.forward(x, is_sequential)
         target = target.long()
         target = target.reshape(-1)
-        return nn.functional.cross_entropy(logits, target)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=64, num_layers=1, max_seq_len=20):
@@ -563,6 +560,8 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-4  # Higher learning rate for faster learning
+        self.use_class_weights = False
+        self.class_weights = None
         
         # Apply optimal weight initialization
         self.apply(self.init_weights)
@@ -603,11 +602,13 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         batch, seq, total_dim = x_unpacked.shape
         img_dim = np.prod(self.img_shape)
         img_flat = x_unpacked[..., :img_dim]  # [batch, seq, img_dim]
-        vec = x_unpacked[..., img_dim:]       # [batch, seq, vec_dim]
+        vec = x_unpacked[..., -self.vec_dim:]       # [batch, seq, vec_dim]
         
         # CNN on images
         imgs = img_flat.reshape(-1, *self.img_shape)  # [batch*seq, C, H, W]
-        img_feats = self.cnn(imgs)
+        img_feats = self.cnn(imgs)  # [batch*seq, 128, H', W']
+
+        # Apply layer normalization
         img_latents = self.cnn_linear(img_feats)  # [batch*seq, cnn_latent_dim]
         img_latents = img_latents.view(batch, seq, -1)
         
@@ -653,7 +654,10 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
-        return nn.functional.cross_entropy(logits, target)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
@@ -1417,6 +1421,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.lr = 1e-3
         self.apply(self.init_weights)
+        self.use_class_weights = False
+        self.class_weights = None
 
     def init_weights(self, module):
         """Initialize weights with optimal schemes including forget gate bias trick"""
@@ -1520,7 +1526,10 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         logits = self.forward(x, is_sequential)
         target = target.long()
         target = target.reshape(-1)
-        return nn.functional.cross_entropy(logits, target)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 
 class SpatialSoftmax(nn.Module):
