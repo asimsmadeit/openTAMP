@@ -1262,9 +1262,9 @@ class TrainServer():
         # Create optimizer outside the loop to maintain persistent state
         if self.policy_name[:2] == 'hl':
             # LSTM policies use initial learning rate, will be updated in loop
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate)
         else:
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-4)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_rollout or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
@@ -1288,12 +1288,12 @@ class TrainServer():
                         # Train incrementally on new batch
                         # Train the model on this batch
 
-                        # Use warmup and cosine scheduling for learning rate if policy name starts with 'hl'
+                        # Use warmup and cosine scheduling for learning rate if policy name starts with 'hl' (i.e. is recurrent)
                         if self.policy_name[:2] == 'hl':
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
                             warmup_steps = 500
-                            cycle_length = 3000 
+                            cycle_length = 5000 
                             min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
                             
                             if iter_num_total < warmup_steps:
@@ -1320,7 +1320,7 @@ class TrainServer():
                         loss.backward()
                         
                         # Apply gradient clipping after backward pass but before optimizer step
-                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 10.0)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                         
                         optimizer.step()
                         
@@ -1656,7 +1656,7 @@ def plot_training_curves(losses_path, save_path=None):
         plt.grid(True, alpha=0.3)
         
         # Restrict y-axis to maximum of 2
-        plt.ylim(top=2)
+        plt.ylim(bottom=0, top=2)
         
         # Add some styling
         plt.tight_layout()
