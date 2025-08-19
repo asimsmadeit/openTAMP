@@ -1178,7 +1178,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(),
         )
         self.fusion_linear = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim ),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
             nn.ReLU(),
             nn.Dropout(0.15),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
@@ -1316,7 +1316,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         )
         self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim * 3),
+            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim),
             nn.ReLU(),
             nn.Dropout(0.15),
             nn.Linear(hidden_dim, hidden_dim),
