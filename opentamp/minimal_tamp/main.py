@@ -20,6 +20,7 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
+GLOBAL_MEMORY_FRACTION = 0.4
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -48,7 +49,7 @@ def load_all_action_normalizations(model_save_path):
             act_stds[policy_name] = np.load(std_file)
     return act_means, act_stds
 
-def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
+def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
     
@@ -67,6 +68,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         recur_hl: Whether to use recurrent high-level policy (default: False)
         return_frames: Whether to return rendered frames (default: False)
         model_locks: Dictionary of locks for each model
+        separate_hl_param: Whether to use separate hl_param policies per action
+        device_id: Optional CUDA device index to use
         
     Returns:
         tuple: (observations, actions, states, is_success, stats_dict, frames)
@@ -82,8 +85,21 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     observation, _ = env.reset()
 
     use_cuda = config.get('use_cuda_if_avail', True)
-    device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
-    torch.cuda.set_per_process_memory_fraction(0.2, device=0)
+    if use_cuda and torch.cuda.is_available():
+        if device_id is not None:
+            device = torch.device(f"cuda:{device_id}")
+            try:
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=device_id)
+            except Exception:
+                pass
+        else:
+            device = torch.device("cuda")
+            try:
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+            except Exception:
+                pass
+    else:
+        device = torch.device("cpu")
     
     # Initialize variables for rollout
     frames = [env.render()]
@@ -263,7 +279,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     else:
         return observations, actions, states, is_success, stats_dict
 
-def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
+def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment.
     
@@ -282,6 +298,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         recur_hl: Whether to use recurrent high-level policy (default: False)
         return_frames: Whether to return rendered frames (default: False)
         model_locks: Dictionary of locks for each model
+        separate_hl_param: Use separate hl_param policies per action
+        device_id: Optional CUDA device index to use
         
     Returns:
         tuple: (observations, actions, states, is_success, stats_dict, frames)
@@ -297,7 +315,21 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     observation, _ = env.reset()
 
     use_cuda = config.get('use_cuda_if_avail', True)
-    device = torch.device("cuda" if use_cuda else "cpu")
+    if use_cuda and torch.cuda.is_available():
+        if device_id is not None:
+            device = torch.device(f"cuda:{device_id}")
+            try:
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=device_id)
+            except Exception:
+                pass
+        else:
+            device = torch.device("cuda")
+            try:
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+            except Exception:
+                pass
+    else:
+        device = torch.device("cpu")
     
     # Initialize variables for oollout
     frames = [env.render()]
@@ -1098,7 +1130,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300, device_id=None):
         """
         Initializes the RolloutServer.
         
@@ -1113,6 +1145,7 @@ class RolloutServer():
             time_before_train: Time before training starts (seconds)
             time_before_rollout: Time before rollout starts (seconds)
             total_run_time: Total run time (seconds)
+            device_id: Optional CUDA device index to use
         """
         self.config = config
         self.model_save_path = model_save_path
@@ -1126,6 +1159,7 @@ class RolloutServer():
         self.recur_hl = recur_hl
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         self.separate_hl_param = separate_hl_param
+        self.device_id = device_id
         
         # Store timing parameters
         self.time_before_train = time_before_train
@@ -1176,7 +1210,8 @@ class RolloutServer():
                     recur_hl=self.recur_hl,
                     return_frames=True,
                     model_locks=self.model_locks,
-                    separate_hl_param=self.separate_hl_param
+                    separate_hl_param=self.separate_hl_param,
+                    device_id=self.device_id
                 )
                 
                 # Store the trajectory if we have a dataset, and if the rollout was unsuccessful
@@ -1302,7 +1337,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, total_run_time=300, device_id=None):
         """
         Initializes the TrainServer.
         
@@ -1318,6 +1353,7 @@ class TrainServer():
             time_before_train: Time before training starts (seconds)
             time_before_rollout: Time before rollout starts (seconds)
             total_run_time: Total run time (seconds)
+            device_id: Optional CUDA device index to use
         """
         self.model = model
         self.shared_dataset = shared_dataset
@@ -1349,6 +1385,7 @@ class TrainServer():
         self.time_before_train = time_before_train
         self.time_before_rollout = time_before_rollout
         self.total_run_time = total_run_time
+        self.device_id = device_id
 
     def compute_validation_loss(self):
         """
@@ -1390,9 +1427,22 @@ class TrainServer():
         start_time = time.time()
 
         # Move model to GPU if available
-        torch.cuda.set_per_process_memory_fraction(0.20, device=0)
+        try:
+            if torch.cuda.is_available():
+                if self.device_id is not None:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=self.device_id)
+                else:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+        except Exception:
+            pass
         cuda_is_available = torch.cuda.is_available()
-        self.device = torch.device("cuda" if cuda_is_available else "cpu")
+        if cuda_is_available:
+            if self.device_id is not None:
+                self.device = torch.device(f"cuda:{self.device_id}")
+            else:
+                self.device = torch.device("cuda")
+        else:
+            self.device = torch.device("cpu")
         print(f"Model {self.policy_name} using device: {self.device}")
         self.model.to(self.device)
         
@@ -2066,6 +2116,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
         print("Initializing model training server for policy: ", policy)
+        device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus > 0) else None
         model_training_server = TrainServer(
             config['model_dict'][policy],
             shared_datasets[policy],
@@ -2078,7 +2129,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             num_gpus=num_gpus,
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
-            total_run_time=total_run_time
+            total_run_time=total_run_time,
+            device_id=device_id
         )
         model_training_servers.append(model_training_server)
 
@@ -2097,7 +2149,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             running_flag=rollout_server_flags[i],
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
-            total_run_time=total_run_time
+            total_run_time=total_run_time,
+            device_id=(i % num_gpus) if (isinstance(num_gpus, int) and num_gpus > 0) else None
         ))
 
     # --- Use multiprocessing.Process instead of threading.Thread ---
