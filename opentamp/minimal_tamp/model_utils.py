@@ -1156,21 +1156,21 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         # Two independent CNN pipelines (copy of ImageVecLSTMNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
@@ -1293,23 +1293,23 @@ class ImagePairVecMLPNetMSE(nn.Module):
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             SpatialSoftmax(64, 64),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1378,21 +1378,21 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         # Two independent CNN pipelines (copy of ImageVecLSTMNetCrossEntropy CNN)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.ReLU(),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
-            nn.GELU(inplace=True),
+            nn.GELU(),
             SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
