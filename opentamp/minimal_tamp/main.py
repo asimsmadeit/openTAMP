@@ -68,7 +68,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     env = config['sim_cls']()
     observation, _ = env.reset()
 
-    device = 'cpu'
+    use_cuda = config.get('use_cuda_if_avail', True)
+    device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
+    torch.cuda.set_per_process_memory_fraction(0.2, device=device)
     
     # Initialize variables for rollout
     frames = [env.render()]
