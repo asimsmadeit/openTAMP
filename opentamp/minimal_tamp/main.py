@@ -70,7 +70,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
 
     use_cuda = config.get('use_cuda_if_avail', True)
     device = torch.device("cuda" if use_cuda and torch.cuda.is_available() else "cpu")
-    torch.cuda.set_per_process_memory_fraction(0.2, device=device)
+    torch.cuda.set_per_process_memory_fraction(0.2, device=0)
     
     # Initialize variables for rollout
     frames = [env.render()]
@@ -1744,7 +1744,7 @@ def save_dataset_normalization(shared_datasets, model_save_path):
         std_path = os.path.join(model_save_path, 'state_std.npy')
         shared_datasets['hl'].save_normalization(mean_path, std_path)
 
-def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
+def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_training_path=None):
     """
     Main function to run the imitated TAMP system.
     
@@ -1824,6 +1824,32 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None):
         print('Wrote stats_dicts to ', os.path.join(checkpoint_path, 'stats_dicts.json'))
 
         print("Rollouts complete.")
+        return
+    
+    if plot_training_path:
+        # Find all training loss files in the weights subdirectory
+        experiment_path = os.path.join('experiment_logs', plot_training_path.replace('.', '_'))
+        weights_dir = os.path.join(experiment_path, "weights")
+        import glob
+        loss_files = glob.glob(os.path.join(weights_dir, "*_training_losses.pkl"))
+        
+        if not loss_files:
+            print("No training loss files found in weights directory")
+            return
+        
+        print(f"Found {len(loss_files)} training loss files")
+        
+        # Create plots directory
+        plots_dir = os.path.join(experiment_path, "plots")
+        os.makedirs(plots_dir, exist_ok=True)
+        
+        # Create plots for each policy
+        for loss_file in loss_files:
+            policy_name = os.path.basename(loss_file).replace("_training_losses.pkl", "")
+            plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
+            plot_training_curves(loss_file, plot_save_path)
+            print(f"Created plot for {policy_name}: {plot_save_path}")
+        
         return
 
     # Create a unique trial directory path
@@ -2138,9 +2164,10 @@ if __name__ == "__main__":
     parser.add_argument('--plan_only', action='store_true', help='Only plan, no rollouts')
     parser.add_argument('--load_checkpoint', type=str, help='Path to a checkpoint directory to load policy from', default=None)
     parser.add_argument('--analyze', type=str, help='Analyze training results from a trial directory', default=None)
+    parser.add_argument('--plot_training_path', type=str, help='Plot training curves from a trial directory', default=None)
     args = parser.parse_args()
     
     if args.analyze:
         analyze_training_results(args.analyze)
     else:
-        run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint)
+        run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint, plot_training_path=args.plot_training_path)

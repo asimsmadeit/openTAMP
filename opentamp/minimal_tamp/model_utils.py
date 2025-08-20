@@ -1155,9 +1155,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
@@ -1165,9 +1164,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
@@ -1294,9 +1292,8 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
@@ -1304,9 +1301,8 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
@@ -1381,9 +1377,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetCrossEntropy CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
@@ -1391,9 +1386,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),

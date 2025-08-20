@@ -453,6 +453,7 @@ class FloorplanEnvTworoom(gym.Env):
             tail += float(np.linalg.norm(self.sample_path[i+1] - self.sample_path[i]))
             self.sample_path_tail[i] = tail
         self.active_waypoint_idx = 0
+
     def compute_reward_path_progression(self):
         # If no planned path, fall back to simple distance-to-target
         if self.sample_path is None or len(self.sample_path) == 0:
@@ -572,13 +573,13 @@ class FloorplanEnvTworoom(gym.Env):
         else:
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
-    def render(self, mode='rgb', is_egocentric=True):
+    def render(self, mode='rgb', is_egocentric=False):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 64.
+        sq_height = 128.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
-        edge_width = 2.
+        edge_width = 4.
 
         # Set up colors
         black = (0, 0, 0)
@@ -593,7 +594,7 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 2.0
+        circle_radius = 4.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -608,9 +609,9 @@ class FloorplanEnvTworoom(gym.Env):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 4)
             else:
-                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 4)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
@@ -628,9 +629,9 @@ class FloorplanEnvTworoom(gym.Env):
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
             # Draw small circles for particles with radius 2
             if np.linalg.norm(self.position - particle_pos) < 2.0 and self.in_same_room(self.position, particle_pos):
-                pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius * 1.5)
+                pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
             else:
-                pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius * 1.5)
+                pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
 
         pixel_particles = np.stack(pixel_particles)

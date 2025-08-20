@@ -47,26 +47,26 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImagePairVecLSTMNetCrossEntropy((3, 64, 64), 3, 3),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_target': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
-        'navigate_to_target': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
-        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 5, 2),
+        'hl': ImagePairVecLSTMNetCrossEntropy((3, 128, 128), 3, 3),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 128, 128), 3, 2),
+        'hl_param_navigate_to_target': ImagePairVecLSTMNetMSE((3, 128, 128), 3, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 128, 128), 3, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 128, 128), 5, 2),
+        'navigate_to_target': ImagePairVecMLPNetMSE((3, 128, 128), 5, 2),
+        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 128, 128), 5, 2),
     } if IS_TWOROOM else {
-        'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'hl_param_navigate_to_target': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
-        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
-        'navigate_to_target': ImageVecMLPNetMSE((3, 64, 64), 5, 2),
+        'hl': ImageVecLSTMNetCrossEntropy((3, 128, 128), 3, 2),
+        'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 128, 128), 3, 2),
+        'hl_param_navigate_to_target': ImageVecLSTMNetMSE((3, 128, 128), 3, 2),
+        'navigate_to_vantage_and_observe': ImageVecMLPNetMSE((3, 128, 128), 5, 2),
+        'navigate_to_target': ImageVecMLPNetMSE((3, 128, 128), 5, 2),
     },
     # Experiment control parameters
-    'num_plan_servers': 16,
-    'num_rollout_servers': 8,
-    'time_before_train': 30 * 60,      # seconds
-    'time_before_rollout': 60 * 60,    # seconds
-    'total_run_time': 120 * 60,         # seconds
+    'num_plan_servers': 4,
+    'num_rollout_servers': 4,
+    'time_before_train': 5 * 60,      # seconds
+    'time_before_rollout': 10 * 60,    # seconds
+    'total_run_time': 15 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
@@ -74,7 +74,7 @@ config = {
     'batch_size': 16,                 # Batch size for training
     'learning_rate': 0.00001, 
     'separate_hl_param': True,
-    'img_prefix': 3 * 64 * 64 * 2,
+    'img_prefix': 3 * 128 * 128 * 2,
     'num_rollouts': 20
 }
 
