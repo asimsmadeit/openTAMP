@@ -1155,42 +1155,42 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.GELU(inplace=True),
+            SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.GELU(inplace=True),
+            SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.fusion_linear = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim * 3),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(lstm_hidden_dim * 3, lstm_hidden_dim * 2),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
-            nn.ReLU(),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
@@ -1292,44 +1292,44 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.GELU(inplace=True),
+            SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            SpatialSoftmax(64, 64),
+            nn.GELU(inplace=True),
             nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim * 3),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(hidden_dim * 3, hidden_dim * 2),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(hidden_dim * 2, hidden_dim),
-            nn.ReLU(),
-            nn.Dropout(0.1),
+            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 1e-3
@@ -1377,21 +1377,23 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetCrossEntropy CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.GELU(inplace=True),
+            SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.GELU(inplace=True),
+            SpatialSoftmax(64, 64),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1399,21 +1401,19 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             linear_dim = test_output.shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(linear_dim, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(linear_dim, cnn_latent_dim),
-            nn.ReLU(),
+            nn.GELU(),
         )
         self.fusion_linear = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim * 3),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(lstm_hidden_dim * 3, lstm_hidden_dim * 2),
-            nn.ReLU(),
-            nn.Dropout(0.15),
-            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
-            nn.ReLU(),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2)
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
