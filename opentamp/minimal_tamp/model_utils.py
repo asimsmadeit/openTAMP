@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch.nn.utils.rnn import pad_packed_sequence, pack_padded_sequence
 import math
 import numpy as np
@@ -1156,19 +1157,25 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1293,19 +1300,25 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1378,19 +1391,25 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
-            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1584,3 +1603,23 @@ class TimeLockedDropout(nn.Module):
             return x * mask
         # Fallback to regular dropout for other shapes
         return nn.functional.dropout(x, p=self.p, training=True)
+
+class AntiAliasDownsample2D(nn.Module):
+    def __init__(self, channels: int, filt_size: int = 3, stride: int = 2):
+        super().__init__()
+        assert filt_size in (3, 5), "filt_size must be 3 or 5"
+        if filt_size == 3:
+            a = np.array([1., 2., 1.], dtype=np.float32)
+        else:
+            a = np.array([1., 4., 6., 4., 1.], dtype=np.float32)
+        filt_2d = np.outer(a, a)
+        filt_2d = filt_2d / filt_2d.sum()
+        filt = torch.tensor(filt_2d, dtype=torch.float32)
+        self.register_buffer('filt', filt[None, None, :, :].repeat(channels, 1, 1, 1))
+        self.channels = channels
+        self.stride = stride
+        self.pad = (filt_size - 1) // 2
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Depthwise low-pass filter with stride for anti-aliased downsample
+        return F.conv2d(x, self.filt, stride=self.stride, padding=self.pad, groups=self.channels)
