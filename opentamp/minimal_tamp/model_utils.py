@@ -1149,7 +1149,7 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1371,7 +1371,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, lstm_hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1530,7 +1530,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        return nn.functional.cross_entropy(logits, target, weight=weight, label_smoothing=0.1)
 
 
 class SpatialSoftmax(nn.Module):

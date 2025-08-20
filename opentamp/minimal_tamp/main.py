@@ -35,6 +35,19 @@ def load_all_policy_normalizations(model_save_path):
             norm_stds[policy_name] = np.load(std_file)
     return norm_means, norm_stds
 
+def load_all_action_normalizations(model_save_path):
+    """Load per-policy action normalization stats (means/stds) saved by datasets."""
+    act_means = {}
+    act_stds = {}
+    mean_files = glob.glob(os.path.join(model_save_path, 'action_mean_*.npy'))
+    for mean_file in mean_files:
+        policy_name = os.path.basename(mean_file)[len('action_mean_'):-4]
+        std_file = os.path.join(model_save_path, f'action_std_{policy_name}.npy')
+        if os.path.exists(std_file):
+            act_means[policy_name] = np.load(mean_file)
+            act_stds[policy_name] = np.load(std_file)
+    return act_means, act_stds
+
 def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
@@ -87,6 +100,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     is_no_op = False
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
+    # Load action normalization stats for de-normalization of predictions
+    act_means, act_stds = load_all_action_normalizations(model_save_path)
 
     # Load the trained model
 
@@ -169,6 +184,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                         print(f"No normalization stats for {hl_param_policy_name}")
                         hl_param_input = stacked_states
                     hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                    # De-normalize hl_param if action norms are available
+                    if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
+                        try:
+                            hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
+                        except Exception:
+                            pass
             else:
                 hl_param_policy_name = 'hl_param'
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -178,6 +199,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     print(f"No normalization stats for {hl_param_policy_name}")
                     hl_param_input = stacked_states
                 hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                # De-normalize low-level action if norms available
+                if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
+                    try:
+                        hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
+                    except Exception:
+                        pass
         
         if not is_no_op:
             ll_policy_name = acts[hl_action]
@@ -191,6 +218,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             
             with torch.no_grad():
                 action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
+                # De-normalize low-level action if norms available
+                if ll_policy_name in act_means and ll_policy_name in act_stds:
+                    try:
+                        action = action * act_stds[ll_policy_name] + act_means[ll_policy_name]
+                    except Exception:
+                        pass
         
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
@@ -278,6 +311,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     
     # Load all normalization stats for all policies
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
+    # Load action normalization stats for de-normalizing predictions
+    act_means, act_stds = load_all_action_normalizations(model_save_path)
 
     # Load the trained model
     loaded_models = {}
@@ -342,6 +377,13 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         if hl_action == len(acts):
             print("Predicted Termination Action")
             break
+
+        # De-normalize hl_param if norms available
+        if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
+            try:
+                hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
+            except Exception:
+                pass
 
         for _ in range(act_hor):
             ll_policy_name = acts[hl_action]
@@ -431,11 +473,15 @@ class ThreadSafeDataset(Dataset):
         # Class counts for classification tasks (e.g., 'hl')
         self.class_counts = manager.dict()  # key: int class id, value: count
         self.total_class_count = manager.Value('i', 0)
+        # Action normalization (for continuous policies)
+        self.action_mean = None
+        self.action_std = None
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
         with self.data_lock:
             all_states = list(self.states) + list(self.validation_states)
+            all_actions = list(self.actions) + list(self.validation_actions)
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -486,6 +532,51 @@ class ThreadSafeDataset(Dataset):
                     
                 self.n_samples = len(all_states_np)
 
+        # Compute action normalization for continuous policies
+        try:
+            if len(all_actions) > 0:
+                collected = []
+                any_float = False
+                for a in all_actions:
+                    # a may be a list (sequence of actions) or a single array/scalar
+                    if isinstance(a, list):
+                        for ai in a:
+                            ai_np = np.array(ai)
+                            if np.issubdtype(ai_np.dtype, np.floating):
+                                any_float = True
+                            if ai_np.ndim == 0:
+                                ai_np = ai_np.reshape(1)
+                            collected.append(ai_np)
+                    else:
+                        ai_np = np.array(a)
+                        if np.issubdtype(ai_np.dtype, np.floating):
+                            any_float = True
+                        if ai_np.ndim == 0:
+                            ai_np = ai_np.reshape(1)
+                        collected.append(ai_np)
+                if collected and any_float:
+                    # Ensure action dimensions align
+                    try:
+                        acts_mat = np.vstack(collected)
+                        self.action_mean = np.mean(acts_mat, axis=0)
+                        self.action_std = np.std(acts_mat, axis=0) + 1e-8
+                    except Exception:
+                        # Fallback: compute elementwise means if vstack fails
+                        arr0 = collected[0].ravel()
+                        mat = np.zeros((len(collected), arr0.shape[0]))
+                        for i, v in enumerate(collected):
+                            vv = np.array(v).ravel()
+                            m = min(mat.shape[1], vv.shape[0])
+                            mat[i, :m] = vv[:m]
+                        self.action_mean = np.mean(mat, axis=0)
+                        self.action_std = np.std(mat, axis=0) + 1e-8
+                else:
+                    # No float actions detected; skip action normalization
+                    self.action_mean = None
+                    self.action_std = None
+        except Exception:
+            pass
+
     def save_normalization(self, mean_path=None, std_path=None):
         if self.feature_mean is not None and self.feature_std is not None:
             if mean_path is None or std_path is None:
@@ -495,6 +586,12 @@ class ThreadSafeDataset(Dataset):
             if mean_path is not None and std_path is not None:
                 np.save(mean_path, self.feature_mean)
                 np.save(std_path, self.feature_std)
+        # Also save action normalization for continuous policies if available
+        if self.action_mean is not None and self.action_std is not None and self.model_save_path is not None and self.policy_name is not None:
+            act_mean_path = os.path.join(self.model_save_path, f'action_mean_{self.policy_name}.npy')
+            act_std_path = os.path.join(self.model_save_path, f'action_std_{self.policy_name}.npy')
+            np.save(act_mean_path, self.action_mean)
+            np.save(act_std_path, self.action_std)
 
     def load_normalization(self, mean_path=None, std_path=None):
         if mean_path is None or std_path is None:
@@ -504,6 +601,13 @@ class ThreadSafeDataset(Dataset):
         if mean_path is not None and std_path is not None:
             self.feature_mean = np.load(mean_path)
             self.feature_std = np.load(std_path)
+        # Try to load action normalization if present
+        if self.model_save_path is not None and self.policy_name is not None:
+            act_mean_path = os.path.join(self.model_save_path, f'action_mean_{self.policy_name}.npy')
+            act_std_path = os.path.join(self.model_save_path, f'action_std_{self.policy_name}.npy')
+            if os.path.exists(act_mean_path) and os.path.exists(act_std_path):
+                self.action_mean = np.load(act_mean_path)
+                self.action_std = np.load(act_std_path)
 
     def normalize(self, state_tensor):
         if self.feature_mean is not None and self.feature_std is not None:
@@ -1059,6 +1163,8 @@ class RolloutServer():
                 
                 # Load normalization stats if available
                 norm_means, norm_stds = load_all_policy_normalizations(self.model_save_path)
+                # Load action normalization stats for de-normalizing predictions
+                act_means, act_stds = load_all_action_normalizations(self.model_save_path)
 
                 # Run the rollout
                 observations, actions, states, is_success, stats_dict, frames = rollout_policy_hlrepredict(
