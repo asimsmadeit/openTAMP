@@ -573,7 +573,7 @@ class FloorplanEnvTworoom(gym.Env):
         else:
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
-    def render(self, mode='rgb', is_egocentric=False):
+    def render(self, mode='rgb', is_egocentric=True):
         ## simply do the environment with an added dot for the current location of the objcet
         sq_height = 128.
         width, height = sq_height, sq_height
