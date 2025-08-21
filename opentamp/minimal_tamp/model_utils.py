@@ -1381,7 +1381,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            MixedAdaptivePool2d(8),
+            GeM(output_size=1),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1391,7 +1391,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            MixedAdaptivePool2d(8),
+            GeM(output_size=1),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1651,3 +1651,93 @@ class MixedAdaptivePool2d(nn.Module):
         else:
             alpha = torch.sigmoid(self.alpha) if isinstance(self.alpha, nn.Parameter) else self.alpha
             return alpha * mx + (1.0 - alpha) * av
+class GeM(nn.Module):
+    """
+    Generalized Mean (GeM) pooling layer with learnable exponent.
+    
+    GeM pooling computes: (1/|X| * sum(x_i^p))^(1/p) for each channel
+    When p=1, this becomes average pooling.
+    When p→∞, this approaches max pooling.
+    
+    Args:
+        p (float): Initial value for the exponent parameter (default: 3.0)
+        eps (float): Small epsilon to avoid numerical issues (default: 1e-6)
+        learnable (bool): Whether p should be learnable (default: True)
+        output_size (int | tuple): Target output size for adaptive pooling (default: 1)
+        
+    Shapes:
+        In : (B, C, H, W)
+        Out: (B, C, output_h, output_w)
+    """
+    def __init__(self, p=3.0, eps=1e-6, learnable=True, output_size=1):
+        super().__init__()
+        self.eps = eps
+        
+        if isinstance(output_size, int):
+            output_size = (output_size, output_size)
+        self.output_size = output_size
+        
+        if learnable:
+            self.p = nn.Parameter(torch.tensor(float(p)))
+        else:
+            self.register_buffer('p', torch.tensor(float(p)))
+    
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Apply adaptive pooling with GeM
+        if self.output_size == (1, 1):
+            # Global pooling case - more efficient
+            return self._gem_pool_global(x)
+        else:
+            # Spatial pooling case
+            return self._gem_pool_spatial(x)
+    
+    def _gem_pool_global(self, x: torch.Tensor) -> torch.Tensor:
+        """Global GeM pooling"""
+        # Clamp to avoid numerical issues
+        p = torch.clamp(self.p, min=1.0)
+        
+        # Add eps to avoid taking power of 0
+        x_pow = torch.pow(torch.clamp(x, min=self.eps), p)
+        
+        # Global average of powered values
+        pooled = F.adaptive_avg_pool2d(x_pow, (1, 1))
+        
+        # Take the 1/p power
+        return torch.pow(pooled, 1.0 / p)
+    
+    def _gem_pool_spatial(self, x: torch.Tensor) -> torch.Tensor:
+        """Spatial GeM pooling to target output size"""
+        B, C, H, W = x.shape
+        target_h, target_w = self.output_size
+        
+        # Calculate kernel and stride sizes for pooling
+        kernel_h = H // target_h
+        kernel_w = W // target_w
+        stride_h = kernel_h
+        stride_w = kernel_w
+        
+        # Clamp p to avoid numerical issues
+        p = torch.clamp(self.p, min=1.0)
+        
+        # Add eps and take power
+        x_pow = torch.pow(torch.clamp(x, min=self.eps), p)
+        
+        # Use unfold to create sliding windows
+        x_unfolded = F.unfold(x_pow, kernel_size=(kernel_h, kernel_w), stride=(stride_h, stride_w))
+        # x_unfolded shape: (B, C * kernel_h * kernel_w, num_windows)
+        
+        # Reshape to separate channels and spatial dimensions
+        x_unfolded = x_unfolded.view(B, C, kernel_h * kernel_w, -1)
+        
+        # Take mean over spatial dimensions within each window
+        pooled = torch.mean(x_unfolded, dim=2)  # (B, C, num_windows)
+        
+        # Reshape to target spatial dimensions
+        pooled = pooled.view(B, C, target_h, target_w)
+        
+        # Take the 1/p power
+        return torch.pow(pooled, 1.0 / p)
+    
+    def extra_repr(self) -> str:
+        return f'p={self.p.item():.3f}, eps={self.eps}, output_size={self.output_size}'
+
