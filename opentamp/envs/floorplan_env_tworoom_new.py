@@ -614,13 +614,10 @@ class FloorplanEnvTworoom(gym.Env):
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
-            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
-        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
-        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        
         # Draw the first 100 particles as very faint dots
-        particle_color_unseen = (128, 128, 128, 100)  # Gray with low alpha for faintness
-        particle_color_seen = (255, 165, 0, 100)  # Orange with low alpha for faintness
+        particle_color_unseen = (128, 128, 128)  # Gray with low alpha for faintness
+        particle_color_seen = (255, 165, 150)  # Orange with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         pixel_particles = []
@@ -630,10 +627,7 @@ class FloorplanEnvTworoom(gym.Env):
 
             # Draw small circles for particles with radius 2
             if self.in_same_room(self.position, particle_pos):
-                if np.linalg.norm(self.position - particle_pos) < 2.0:
-                    pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
-                else:
-                    pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
+                pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
@@ -677,6 +671,13 @@ class FloorplanEnvTworoom(gym.Env):
             circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
+
+        circle_radius = 3.
+
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
 
         # Blit the circle onto the main screen
         # screen.blit(cone_surface, (0, 0))
