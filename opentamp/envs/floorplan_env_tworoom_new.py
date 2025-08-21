@@ -594,7 +594,7 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 2.
+        circle_radius = 4.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -627,7 +627,7 @@ class FloorplanEnvTworoom(gym.Env):
 
             # Draw small circles for particles with radius 2
             if self.in_same_room(self.position, particle_pos):
-                pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
+                pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
