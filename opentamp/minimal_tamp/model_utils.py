@@ -1280,20 +1280,9 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
 
-    def loss_function(self, x, target_list, is_sequential=True):
-        outputs = self.forward(x, is_sequential)
-        if isinstance(target_list, list):
-            target_tensor = torch.stack(target_list)
-        else:
-            target_tensor = target_list
-        if len(target_tensor.shape) == 2:
-            target_tensor = target_tensor.unsqueeze(1)
-        batch_size, num_targets, output_dim = target_tensor.shape
-        predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
-        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
-        min_losses, _ = torch.min(losses, dim=1)
-        return torch.mean(min_losses)
-
+    def loss_function(self, x, target):
+        output = self.forward(x)
+        return nn.functional.mse_loss(output, target)
 
 class ImagePairVecMLPNetMSE(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256):
@@ -1392,7 +1381,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            MixedAdaptivePool2d(4),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1402,7 +1391,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            MixedAdaptivePool2d(4),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
