@@ -575,11 +575,11 @@ class FloorplanEnvTworoom(gym.Env):
     
     def render(self, mode='rgb', is_egocentric=True):
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 128.
+        sq_height = 64.
         width, height = sq_height, sq_height
         screen = pygame.Surface((sq_height, sq_height))
 
-        edge_width = 4.
+        edge_width = 2.
 
         # Set up colors
         black = (0, 0, 0)
@@ -594,7 +594,7 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 4.
+        circle_radius = 2.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -609,9 +609,9 @@ class FloorplanEnvTworoom(gym.Env):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 4)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
             else:
-                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 4)
+                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:

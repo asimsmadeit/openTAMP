@@ -3,3 +3,6 @@
     url = https://github.com/aibasel/downward.git
     ignore = all
 
+[submodule "opentamp/external/procthor"]
+	path = opentamp/external/procthor
+	url = https://github.com/allenai/procthor
