@@ -1161,7 +1161,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1171,7 +1171,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1298,7 +1298,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1308,8 +1308,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
-            nn.GELU(),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1383,7 +1382,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1393,7 +1392,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(64, 64),
+            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
