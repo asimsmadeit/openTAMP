@@ -627,11 +627,15 @@ class FloorplanEnvTworoom(gym.Env):
         for i in range(min(100, len(self.particles))):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
+
             # Draw small circles for particles with radius 2
-            if np.linalg.norm(self.position - particle_pos) < 2.0 and self.in_same_room(self.position, particle_pos):
-                pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
-            else:
-                pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
+            if self.in_same_room(self.position, particle_pos):
+                if np.linalg.norm(self.position - particle_pos) < 2.0:
+                    pygame.draw.circle(particle_surface, particle_color_seen, pixel_particle, circle_radius)
+                else:
+                    pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
+            # else:
+            #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
 
         pixel_particles = np.stack(pixel_particles)

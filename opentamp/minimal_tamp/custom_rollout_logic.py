@@ -1,6 +1,6 @@
 import numpy as np
 import copy
-from opentamp.minimal_tamp.env import NavEnv
+from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan
 from opentamp.minimal_tamp.rollout import ADD_NOOP
 
 MAX_SEQ_LEN = 10
@@ -125,13 +125,17 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
+        tmp_pos = plan.params['rob'].pose[:, 0]
         for i in range(len(task_hist_arr)):
             sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))
             
             if ADD_NOOP and task_hist_arr[i] == len(acts) - 1:
                 continue
             
-            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
+            beliefs = env.belief_dict['rob']
+            beliefs_rel = beliefs - tmp_pos
+
+            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), beliefs_rel, i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
@@ -140,6 +144,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 acts[task_hist_arr[i]]
             )
             sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
+            tmp_pos += actions_hist_arr[i]
 
         # ts = plan.actions[act_idx].active_timesteps
         # for i, act in enumerate(acts):
@@ -276,4 +281,46 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
         new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
 
         return new_env
+
+class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
+    def env_step_rollout(self, env, plan, a_num):
+        # get state, roll out, then create new plan object and reset_to_state(x0)
+        x0 = env.state.copy()
+
+        sim_cls = env.config['sim_cls']()
+        custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        new_obs_hist = []
+        obs = sim_cls.reset_to_state(x0)
+        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
+        past_action = np.array([0.0, 0.0])
+        
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+            act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
+            obs, _, _, _, _ = sim_cls.step(act)
+            past_action = act
+            past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
+
+        for _ in range(2):
+            new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+            obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
+            past_action = np.array([0.0, 0.0])
+
+        x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
+
+        # update visitation grid
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            for i in range(4):
+                for j in range(4):
+                    if np.linalg.norm(np.array([i, j]) * 2.0 + np.array([1., 1.]) - plan.params['rob'].pose[:, t], ord=np.inf) < 1.0:
+                        x0[6 + i * 4 + j] = 1.
+
+        obs = self.compute_obs(x0[2:4], x0[:2])
+        belief_dict = env.filter_belief_dict_from_obs(plan, plan.actions[a_num].active_timesteps[1], obs)
+
+        plan.params['ml_targ'].value[:, 0] = belief_dict['rob'][0,:] # take an arbitrary element of target belief
+        
+        new_env = NavEnvNineRoomRandomFloorplan(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist, active_rooms=env.active_rooms)
+
+        return new_env        
     

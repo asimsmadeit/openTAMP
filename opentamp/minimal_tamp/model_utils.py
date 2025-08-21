@@ -1280,9 +1280,19 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
 
-    def loss_function(self, x, target, is_sequential=True):
+    def loss_function(self, x, target_list, is_sequential=True):
         outputs = self.forward(x, is_sequential)
-        return nn.functional.mse_loss(outputs, target)
+        if isinstance(target_list, list):
+            target_tensor = torch.stack(target_list)
+        else:
+            target_tensor = target_list
+        if len(target_tensor.shape) == 2:
+            target_tensor = target_tensor.unsqueeze(1)
+        batch_size, num_targets, output_dim = target_tensor.shape
+        predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
+        losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
+        min_losses, _ = torch.min(losses, dim=1)
+        return torch.mean(min_losses)
 
 
 class ImagePairVecMLPNetMSE(nn.Module):
@@ -1382,7 +1392,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
+            MixedAdaptivePool2d(4),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1392,7 +1402,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
+            MixedAdaptivePool2d(4),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1604,3 +1614,51 @@ class AntiAliasDownsample2D(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # Depthwise low-pass filter with stride for anti-aliased downsample
         return F.conv2d(x, self.filt, stride=self.stride, padding=self.pad, groups=self.channels)
+
+
+class MixedAdaptivePool2d(nn.Module):
+    """
+    Mixed adaptive pooling to a fixed grid (default 4x4).
+
+    mode='concat': output = cat([max(x), avg(x)], dim=1)  # channels double
+    mode='sum'   : output = alpha * max(x) + (1 - alpha) * avg(x)
+
+    Args:
+        output_size (int | tuple): target (H, W), e.g. 4 or (4,4)
+        mode (str): 'concat' or 'sum'
+        alpha (float | None): weight for max branch when mode='sum' (default 0.5)
+        learnable_alpha (bool): make alpha a learnable scalar (mode='sum' only)
+    Shapes:
+        In : (B, C, H, W)
+        Out: (B, 2C, h, w) if mode='concat' else (B, C, h, w)
+    """
+    def __init__(self, output_size=4, mode='concat', alpha=None, learnable_alpha=False):
+        super().__init__()
+        assert mode in ('concat', 'sum')
+        self.mode = mode
+
+        if isinstance(output_size, int):
+            output_size = (output_size, output_size)
+
+        self.max_pool = nn.AdaptiveMaxPool2d(output_size)
+        self.avg_pool = nn.AdaptiveAvgPool2d(output_size)
+
+        if mode == 'sum':
+            if alpha is None:
+                alpha = 0.5
+            a = torch.tensor(float(alpha))
+            if learnable_alpha:
+                self.alpha = nn.Parameter(a)
+            else:
+                self.register_buffer('alpha', a)
+        else:
+            self.alpha = None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        mx = self.max_pool(x)
+        av = self.avg_pool(x)
+        if self.mode == 'concat':
+            return torch.cat([mx, av], dim=1)
+        else:
+            alpha = torch.sigmoid(self.alpha) if isinstance(self.alpha, nn.Parameter) else self.alpha
+            return alpha * mx + (1.0 - alpha) * av
