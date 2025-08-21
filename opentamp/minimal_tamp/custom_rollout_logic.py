@@ -132,8 +132,12 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             if ADD_NOOP and task_hist_arr[i] == len(acts) - 1:
                 continue
             
+            rob_room = 0 if tmp_pos[0] < 8. else 1
             beliefs = env.belief_dict['rob']
+            beliefs = beliefs[beliefs[:, 0] < 8. if rob_room == 0 else beliefs[:, 0] >= 8.]
             beliefs_rel = beliefs - tmp_pos
+            
+            # breakpoint()
 
             if acts[task_hist_arr[i]] == 'navigate_to_vantage_and_observe':
                 sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), beliefs_rel[:100], i))
