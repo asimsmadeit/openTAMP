@@ -21,6 +21,7 @@ mp.set_start_method('spawn', force=True)
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
+CLASS_REBALANCE = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -1503,7 +1504,7 @@ class TrainServer():
 
                             # Update class weights for HL model from dataset class counts
                             try:
-                                if self.policy_name == 'hl':
+                                if self.policy_name == 'hl' and CLASS_REBALANCE:
                                     # Snapshot counts
                                     with self.shared_dataset.data_lock:
                                         counts_dict = {int(k): int(v) for k, v in self.shared_dataset.class_counts.items()}
