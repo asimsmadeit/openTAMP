@@ -1196,7 +1196,12 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
-        self.output_projection = nn.Linear(lstm_hidden_dim * 2, output_dim)
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
         self.lr = 1e-3
         self.apply(self.init_weights)
 
@@ -1270,7 +1275,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         fusion_input_last = self.fusion_norm(fusion_input_last)
         fusion_output_last = self.fusion_linear(fusion_input_last)
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
-        output = self.output_projection(x_out_with_skip)
+        output = self.output_head(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
         return output
@@ -1416,7 +1421,12 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(0.2)
-        self.output_projection = nn.Linear(lstm_hidden_dim * 2, output_dim)
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.lr = 1e-3
         self.apply(self.init_weights)
@@ -1508,7 +1518,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         fusion_output_last = self.fusion_linear(fusion_input_last)
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
         x_out_with_skip = self.output_norm(x_out_with_skip)
-        logits = self.output_projection(x_out_with_skip)
+        logits = self.output_head(x_out_with_skip)
         
         # Remove batch dimension if it was added
         if added_batch_dim:
