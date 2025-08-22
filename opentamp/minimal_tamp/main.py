@@ -1559,7 +1559,7 @@ class TrainServer():
                             if isinstance(module, nn.LSTM):
                                 lstm_params.extend(module.parameters())
                         if lstm_params:
-                            torch.nn.utils.clip_grad_norm_(lstm_params, 5.0)
+                            torch.nn.utils.clip_grad_norm_(lstm_params, 1.0)
                         
                         optimizer.step()
                         
