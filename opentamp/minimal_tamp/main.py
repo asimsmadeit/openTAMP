@@ -22,7 +22,7 @@ MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
 CLASS_REBALANCE = False
-NORMALIZE_ACTIONS = True
+NORMALIZE_ACTIONS = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -118,10 +118,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     is_no_op = False
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
-    # Load action normalization stats for de-normalization of predictions
     act_means, act_stds = load_all_action_normalizations(model_save_path)
-
-    # Load the trained model
 
     loaded_models = {}
 
