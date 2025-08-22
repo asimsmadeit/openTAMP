@@ -642,12 +642,19 @@ class ThreadSafeDataset(Dataset):
                 self.action_mean = np.load(act_mean_path)
                 self.action_std = np.load(act_std_path)
 
-    def normalize(self, state_tensor):
+    def normalize_state(self, state_tensor):
         if self.feature_mean is not None and self.feature_std is not None:
             mean_tensor = torch.FloatTensor(self.feature_mean).to(self.device)
             std_tensor = torch.FloatTensor(self.feature_std).to(self.device)
             return (state_tensor - mean_tensor) / std_tensor
         return state_tensor
+    
+    def normalize_action(self, action_tensor):
+        if self.action_mean is not None and self.action_std is not None:
+            mean_tensor = torch.FloatTensor(self.action_mean).to(self.device)
+            std_tensor = torch.FloatTensor(self.action_std).to(self.device)
+            return (action_tensor - mean_tensor) / std_tensor
+        return action_tensor
 
     def __len__(self):
         return len(self.states)
@@ -657,7 +664,8 @@ class ThreadSafeDataset(Dataset):
             if idx >= len(self.states):
                 return None, None
             state, action = self.states[idx], self.actions[idx]
-        state = self.normalize(state)
+        state = self.normalize_state(state)
+        action = self.normalize_action(action)
         return state, action
     
     def add_samples(self, samples):
@@ -762,13 +770,15 @@ class ThreadSafeDataset(Dataset):
     def get_all_data(self):
         # Normalize states and return
         with self.data_lock:
-            norm_states = [self.normalize(s) for s in self.states]
-            return norm_states, self.actions
+            norm_states = [self.normalize_state(s) for s in self.states]
+            norm_actions = [self.normalize_action(a) for a in self.actions]
+            return norm_states, norm_actions
     
     def get_validation_data(self):
         with self.data_lock:
-            norm_states = [self.normalize(s) for s in self.validation_states]
-            return norm_states, self.validation_actions
+            norm_states = [self.normalize_state(s) for s in self.validation_states]
+            norm_actions = [self.normalize_action(a) for a in self.validation_actions]
+            return norm_states, norm_actions
     
     def get_validation_subset(self):
         if not self.validation_states:
@@ -780,8 +790,8 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.validation_states), self.batch_size, replace=False)
 
-            selected_states = [self.normalize(torch.tensor(self.validation_states[i])) for i in indices]
-            selected_actions = [torch.tensor(self.validation_actions[i]) for i in indices]
+            selected_states = [self.normalize_state(torch.tensor(self.validation_states[i])) for i in indices]
+            selected_actions = [self.normalize_action(torch.tensor(self.validation_actions[i])) for i in indices]
             selected_ts = [self.validation_ts[i] for i in indices]
 
         if self.is_sequence.value:
@@ -884,8 +894,8 @@ class ThreadSafeDataset(Dataset):
             else:
                 indices = np.random.choice(len(self.states), self.batch_size, replace=False)
             
-            selected_states = [self.normalize(torch.tensor(self.states[i], device=self.device)) for i in indices]
-            selected_actions = [torch.tensor(self.actions[i], device=self.device) for i in indices]
+            selected_states = [self.normalize_state(torch.tensor(self.states[i], device=self.device)) for i in indices]
+            selected_actions = [self.normalize_action(torch.tensor(self.actions[i], device=self.device)) for i in indices]
             selected_ts = [self.ts[i] for i in indices]
 
         if self.is_sequence.value:
