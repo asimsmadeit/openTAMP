@@ -1186,11 +1186,6 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         )
         self.fusion_linear = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
-            nn.GELU(),
-            nn.Dropout(0.2),
-            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-            nn.GELU(),
-            nn.Dropout(0.2),
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
@@ -1417,11 +1412,6 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         )
         self.fusion_linear = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
-            nn.GELU(),
-            nn.Dropout(0.2),
-            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-            nn.GELU(),
-            nn.Dropout(0.2)
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
