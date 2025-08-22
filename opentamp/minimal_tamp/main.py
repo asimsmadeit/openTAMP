@@ -22,6 +22,7 @@ MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
 CLASS_REBALANCE = True
+NORMALIZE_ACTIONS = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -566,49 +567,50 @@ class ThreadSafeDataset(Dataset):
                 self.n_samples = len(all_states_np)
 
         # Compute action normalization for continuous policies
-        try:
-            if len(all_actions) > 0:
-                collected = []
-                any_float = False
-                for a in all_actions:
-                    # a may be a list (sequence of actions) or a single array/scalar
-                    if isinstance(a, list):
-                        for ai in a:
-                            ai_np = np.array(ai)
+        if NORMALIZE_ACTIONS:
+            try:
+                if len(all_actions) > 0:
+                    collected = []
+                    any_float = False
+                    for a in all_actions:
+                        # a may be a list (sequence of actions) or a single array/scalar
+                        if isinstance(a, list):
+                            for ai in a:
+                                ai_np = np.array(ai)
+                                if np.issubdtype(ai_np.dtype, np.floating):
+                                    any_float = True
+                                if ai_np.ndim == 0:
+                                    ai_np = ai_np.reshape(1)
+                                collected.append(ai_np)
+                        else:
+                            ai_np = np.array(a)
                             if np.issubdtype(ai_np.dtype, np.floating):
                                 any_float = True
                             if ai_np.ndim == 0:
                                 ai_np = ai_np.reshape(1)
                             collected.append(ai_np)
+                    if collected and any_float:
+                        # Ensure action dimensions align
+                        try:
+                            acts_mat = np.vstack(collected)
+                            self.action_mean = np.mean(acts_mat, axis=0)
+                            self.action_std = np.std(acts_mat, axis=0) + 1e-8
+                        except Exception:
+                            # Fallback: compute elementwise means if vstack fails
+                            arr0 = collected[0].ravel()
+                            mat = np.zeros((len(collected), arr0.shape[0]))
+                            for i, v in enumerate(collected):
+                                vv = np.array(v).ravel()
+                                m = min(mat.shape[1], vv.shape[0])
+                                mat[i, :m] = vv[:m]
+                            self.action_mean = np.mean(mat, axis=0)
+                            self.action_std = np.std(mat, axis=0) + 1e-8
                     else:
-                        ai_np = np.array(a)
-                        if np.issubdtype(ai_np.dtype, np.floating):
-                            any_float = True
-                        if ai_np.ndim == 0:
-                            ai_np = ai_np.reshape(1)
-                        collected.append(ai_np)
-                if collected and any_float:
-                    # Ensure action dimensions align
-                    try:
-                        acts_mat = np.vstack(collected)
-                        self.action_mean = np.mean(acts_mat, axis=0)
-                        self.action_std = np.std(acts_mat, axis=0) + 1e-8
-                    except Exception:
-                        # Fallback: compute elementwise means if vstack fails
-                        arr0 = collected[0].ravel()
-                        mat = np.zeros((len(collected), arr0.shape[0]))
-                        for i, v in enumerate(collected):
-                            vv = np.array(v).ravel()
-                            m = min(mat.shape[1], vv.shape[0])
-                            mat[i, :m] = vv[:m]
-                        self.action_mean = np.mean(mat, axis=0)
-                        self.action_std = np.std(mat, axis=0) + 1e-8
-                else:
-                    # No float actions detected; skip action normalization
-                    self.action_mean = None
-                    self.action_std = None
-        except Exception:
-            pass
+                        # No float actions detected; skip action normalization
+                        self.action_mean = None
+                        self.action_std = None
+            except Exception:
+                pass
 
     def save_normalization(self, mean_path=None, std_path=None):
         if self.feature_mean is not None and self.feature_std is not None:
@@ -619,6 +621,7 @@ class ThreadSafeDataset(Dataset):
             if mean_path is not None and std_path is not None:
                 np.save(mean_path, self.feature_mean)
                 np.save(std_path, self.feature_std)
+        
         # Also save action normalization for continuous policies if available
         if self.action_mean is not None and self.action_std is not None and self.model_save_path is not None and self.policy_name is not None:
             act_mean_path = os.path.join(self.model_save_path, f'action_mean_{self.policy_name}.npy')
@@ -1554,7 +1557,7 @@ class TrainServer():
                         loss.backward()
                         
                         # Apply gradient clipping after backward pass but before optimizer step
-                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
                         
                         optimizer.step()
                         
@@ -1905,12 +1908,13 @@ def plot_training_curves(losses_path, save_path=None):
         print(f"Error plotting training curves: {e}")
         import traceback
         traceback.print_exc()
-def save_dataset_normalization(shared_datasets, model_save_path):
-    # Save normalization stats for the 'hl' dataset (or any main dataset)
-    if 'hl' in shared_datasets:
-        mean_path = os.path.join(model_save_path, 'state_mean.npy')
-        std_path = os.path.join(model_save_path, 'state_std.npy')
-        shared_datasets['hl'].save_normalization(mean_path, std_path)
+
+# def save_dataset_normalization(shared_datasets, model_save_path):
+#     # Save normalization stats for the 'hl' dataset (or any main dataset)
+#     if 'hl' in shared_datasets:
+#         mean_path = os.path.join(model_save_path, 'state_mean.npy')
+#         std_path = os.path.join(model_save_path, 'state_std.npy')
+#         shared_datasets['hl'].save_normalization(mean_path, std_path)
 
 def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_training_path=None):
     """
@@ -2196,8 +2200,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             if remaining > 0:
                 print(f"Planning phase: {remaining/60:.1f} minutes remaining before training starts")
                 time.sleep(min(60, remaining))  # Update every minute or at the end
-        print("Saving normalization stats before training...")
-        save_dataset_normalization(shared_datasets, trial_path + '/weights')
         if time.time() - start_time < total_run_time:
             print("Starting training phase...")
             for training_process in training_processes:
@@ -2241,8 +2243,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     for rollout_process in rollout_processes:
         if rollout_process.is_alive():
             rollout_process.join()
-    print("Saving normalization stats before final rollouts...")
-    save_dataset_normalization(shared_datasets, trial_path + '/weights')
 
     # Run final rollouts with the trained model
     stats_dicts = []
