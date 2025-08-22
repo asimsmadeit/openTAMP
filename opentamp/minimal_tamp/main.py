@@ -21,7 +21,7 @@ mp.set_start_method('spawn', force=True)
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
-CLASS_REBALANCE = True
+CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
@@ -1556,8 +1556,13 @@ class TrainServer():
                         optimizer.zero_grad()
                         loss.backward()
                         
-                        # Apply gradient clipping after backward pass but before optimizer step
-                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
+                        # Apply gradient clipping only to LSTM parameters, after the backward pass
+                        lstm_params = []
+                        for module in self.model.modules():
+                            if isinstance(module, nn.LSTM):
+                                lstm_params.extend(module.parameters())
+                        if lstm_params:
+                            torch.nn.utils.clip_grad_norm_(lstm_params, 1.0)
                         
                         optimizer.step()
                         
@@ -1632,7 +1637,7 @@ class TrainServer():
 
                 except Exception as e:
                     print(f"Error during training: {e}")
-                    print(f'Error in model: {self.model}')
+                    print(f'Error in model: {self.policy_name}')
                     if "out of memory" in str(e).lower():
                         # clear gradients and cache
                         for p in self.model.parameters(): 
