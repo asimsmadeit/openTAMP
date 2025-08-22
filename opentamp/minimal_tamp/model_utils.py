@@ -1528,7 +1528,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight, label_smoothing=0.1)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
 
 
 class SpatialSoftmax(nn.Module):
@@ -1651,6 +1651,7 @@ class MixedAdaptivePool2d(nn.Module):
         else:
             alpha = torch.sigmoid(self.alpha) if isinstance(self.alpha, nn.Parameter) else self.alpha
             return alpha * mx + (1.0 - alpha) * av
+
 class GeM(nn.Module):
     """
     Generalized Mean (GeM) pooling layer with learnable exponent.
