@@ -1200,6 +1200,9 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
             nn.GELU(),
             nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
         self.lr = 1e-3
@@ -1423,6 +1426,9 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.lstm_input_dropout = TimeLockedDropout(0.2)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.GELU(),
             nn.Dropout(0.2),
             nn.Linear(lstm_hidden_dim, output_dim)
