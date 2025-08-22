@@ -91,16 +91,15 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         observation = new_observation
     
     # add in no-ops
-    if ADD_NOOP:
-        num_no_ops = 2
-        for _ in range(num_no_ops):
-            observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
-            actions.append(np.array([0.0, 0.0]))
-            task_params.append(np.array([0.0, 0.0]))
-            task_hist_arr.append(len(acts) - 1) # no-op action index
-            frames.append(env.render())
-            past_acts_list_idx_onehot = np.zeros(len(acts))
-            past_acts_list_idx_onehot[-1] = 1
+    num_no_ops = 2
+    for _ in range(num_no_ops):
+        observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
+        actions.append(np.array([0.0, 0.0]))
+        task_params.append(np.array([0.0, 0.0]))
+        task_hist_arr.append(task_hist_arr[-1]) # no-op action index
+        frames.append(env.render())
+        past_acts_list_idx_onehot = np.zeros(len(acts))
+        past_acts_list_idx_onehot[task_hist_arr[-1]] = 1
 
     return observation
 

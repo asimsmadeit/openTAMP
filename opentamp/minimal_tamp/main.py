@@ -21,8 +21,8 @@ mp.set_start_method('spawn', force=True)
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
-CLASS_REBALANCE = False
-NORMALIZE_ACTIONS = False
+CLASS_REBALANCE = True
+NORMALIZE_ACTIONS = True
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -1562,7 +1562,7 @@ class TrainServer():
                             if isinstance(module, nn.LSTM):
                                 lstm_params.extend(module.parameters())
                         if lstm_params:
-                            torch.nn.utils.clip_grad_norm_(lstm_params, 1.0)
+                            torch.nn.utils.clip_grad_norm_(lstm_params, 5.0)
                         
                         optimizer.step()
                         
