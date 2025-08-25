@@ -1249,8 +1249,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1)
-        img_latents2 = self.cnn_linear2(img_feats2)
+        img_latents1 = img_feats1
+        img_latents2 = img_feats2
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
@@ -1355,8 +1355,8 @@ class ImagePairVecMLPNetMSE(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1)
-        img_latents2 = self.cnn_linear2(img_feats2)
+        img_latents1 = img_feats1
+        img_latents2 = img_feats2
         mlp_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         mlp_input = self.output_norm(mlp_input)
         output = self.mlp(mlp_input)
@@ -1485,8 +1485,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1)
-        img_latents2 = self.cnn_linear2(img_feats2)
+        img_latents1 = img_feats1
+        img_latents2 = img_feats2
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
