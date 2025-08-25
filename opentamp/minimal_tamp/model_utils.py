@@ -1149,7 +1149,7 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.2):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1376,7 +1376,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.2):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
