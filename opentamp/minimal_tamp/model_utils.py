@@ -1149,11 +1149,13 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetMSE CNN)
+        self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.1)
+        self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.1)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
@@ -1161,6 +1163,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            self.cnn_dropout2d1,
             SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
@@ -1171,6 +1174,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            self.cnn_dropout2d2,
             SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
@@ -1189,7 +1193,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(n_flat * 2 + vec_dim)
-        self.lstm_input_dropout = TimeLockedDropout(0.2)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
@@ -1372,11 +1376,13 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetCrossEntropy CNN)
+        self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.1)
+        self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.1)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
@@ -1384,6 +1390,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            self.cnn_dropout2d1,
             nn.AdaptiveMaxPool2d(1),
             nn.Flatten(),
         )
@@ -1394,6 +1401,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
             nn.ReLU(inplace=True),
+            self.cnn_dropout2d2,
             nn.AdaptiveMaxPool2d(1),
             nn.Flatten(),
         )
@@ -1413,7 +1421,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(linear_dim * 2 + vec_dim)
-        self.lstm_input_dropout = TimeLockedDropout(0.2)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
             nn.GELU(),
@@ -1747,4 +1755,41 @@ class GeM(nn.Module):
     
     def extra_repr(self) -> str:
         return f'p={self.p.item():.3f}, eps={self.eps}, output_size={self.output_size}'
+
+class TimeLockedChannelDropout(nn.Module):
+    def __init__(self, p: float = 0.0):
+        super().__init__()
+        self.p = float(p)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if not self.training or self.p == 0.0:
+            return x
+        # Supports [B, S, C] and [B, S, C, H, W]
+        if x.dim() == 3:
+            b, s, c = x.shape
+            mask = x.new_empty(b, 1, c).bernoulli_(1 - self.p)
+            mask = mask / (1 - self.p)
+            return x * mask
+        elif x.dim() == 5:
+            b, s, c, h, w = x.shape
+            mask = x.new_empty(b, 1, c, 1, 1).bernoulli_(1 - self.p)
+            mask = mask / (1 - self.p)
+            return x * mask
+        # Default fallback
+        return nn.functional.dropout(x, p=self.p, training=True)
+
+class BatchSharedChannelDropout2d(nn.Module):
+    def __init__(self, p: float = 0.0):
+        super().__init__()
+        self.p = float(p)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Expect x shape [B, C, H, W]
+        if not self.training or self.p == 0.0:
+            return x
+        assert x.dim() == 4, f"BatchSharedChannelDropout2d expects 4D input, got {x.dim()}D"
+        _, c, _, _ = x.shape
+        mask = x.new_empty(1, c, 1, 1).bernoulli_(1 - self.p)
+        mask = mask / (1 - self.p)
+        return x * mask
 
