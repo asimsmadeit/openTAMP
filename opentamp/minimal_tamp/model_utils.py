@@ -550,13 +550,13 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         mlp_input_dim = 2 * cnn_latent_dim
         self.mlp = nn.Sequential(
             nn.Linear(mlp_input_dim, hidden_dim * 3),  # 256 -> 384
-            nn.ReLU(),
-            nn.Dropout(0.15),                          # Moderate dropout
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.1),                          # Moderate dropout
             nn.Linear(hidden_dim * 3, hidden_dim * 2), # 384 -> 256
-            nn.ReLU(),
-            nn.Dropout(0.15),                          # Moderate dropout
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.1),                          # Moderate dropout
             nn.Linear(hidden_dim * 2, hidden_dim),     # 256 -> 128
-            nn.ReLU(),
+            nn.ReLU(inplace=True),
             nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
@@ -1161,9 +1161,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            self.cnn_dropout2d1,
             SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
@@ -1172,9 +1171,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            self.cnn_dropout2d2,
             SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
@@ -1302,7 +1300,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             SpatialSoftmax(32, 32),
             nn.Flatten(),
@@ -1312,7 +1310,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             SpatialSoftmax(32, 32),
             nn.Flatten(),
@@ -1388,9 +1386,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            self.cnn_dropout2d1,
             nn.AdaptiveMaxPool2d(1),
             nn.Flatten(),
         )
@@ -1399,9 +1396,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=2, dilation=2),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            self.cnn_dropout2d2,
             nn.AdaptiveMaxPool2d(1),
             nn.Flatten(),
         )
