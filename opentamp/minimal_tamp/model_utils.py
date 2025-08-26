@@ -1158,39 +1158,43 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.0)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
-        # self.cnn_linear1 = nn.Sequential(
-        #     nn.Linear(n_flat, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
-        # self.cnn_linear2 = nn.Sequential(
-        #     nn.Linear(n_flat, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
         self.fusion_linear = nn.Sequential(
             nn.Linear(n_flat * 2 + vec_dim, lstm_hidden_dim),
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
-        self.fusion_norm = nn.LayerNorm(n_flat * 2 + vec_dim)
+        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.output_head = nn.Sequential(
@@ -1251,8 +1255,8 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = img_feats1
-        img_latents2 = img_feats2
+        img_latents1 = self.cnn_linear1(img_feats1)
+        img_latents2 = self.cnn_linear2(img_feats2)
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
@@ -1297,37 +1301,41 @@ class ImagePairVecMLPNetMSE(nn.Module):
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(filter_size=3, stride=2),
             nn.ReLU(inplace=True),
-            SpatialSoftmax(32, 32),
             nn.Flatten(),
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
-        # self.cnn_linear1 = nn.Sequential(
-        #     nn.Linear(n_flat, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
-        # self.cnn_linear2 = nn.Sequential(
-        #     nn.Linear(n_flat, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
-        self.output_norm = nn.LayerNorm(n_flat * 2 + vec_dim)
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.GELU(),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.GELU(),
+        )
+        self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
-            nn.Linear(n_flat * 2 + self.vec_dim, hidden_dim),
+            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim),
             nn.ReLU(inplace=True),
             nn.Dropout(0.1),
             nn.Linear(hidden_dim, hidden_dim),
@@ -1357,8 +1365,8 @@ class ImagePairVecMLPNetMSE(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = img_feats1
-        img_latents2 = img_feats2
+        img_latents1 = self.cnn_linear1(img_feats1)
+        img_latents2 = self.cnn_linear2(img_feats2)
         mlp_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         mlp_input = self.output_norm(mlp_input)
         output = self.mlp(mlp_input)
@@ -1404,19 +1412,19 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         with torch.no_grad():
             test_output = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2]))
             linear_dim = test_output.shape[1]
-        # self.cnn_linear1 = nn.Sequential(
-        #     nn.Linear(linear_dim, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
-        # self.cnn_linear2 = nn.Sequential(
-        #     nn.Linear(linear_dim, cnn_latent_dim),
-        #     nn.GELU(),
-        # )
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(linear_dim, cnn_latent_dim),
+            nn.GELU(),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(linear_dim, cnn_latent_dim),
+            nn.GELU(),
+        )
         self.fusion_linear = nn.Sequential(
-            nn.Linear(linear_dim * 2 + vec_dim, lstm_hidden_dim),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
-        self.fusion_norm = nn.LayerNorm(linear_dim * 2 + vec_dim)
+        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
@@ -1489,8 +1497,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         img_feats1 = self.cnn_conv1(imgs1)
         img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = img_feats1
-        img_latents2 = img_feats2
+        img_latents1 = self.cnn_linear1(img_feats1)
+        img_latents2 = self.cnn_linear2(img_feats2)
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
