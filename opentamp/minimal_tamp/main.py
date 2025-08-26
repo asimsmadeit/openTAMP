@@ -176,13 +176,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 if hl_policy_name in norm_means and hl_policy_name in norm_stds:
                     hl_obs = (stacked_states - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
                 else:
-                    print('No normalization stats for', hl_policy_name)
+                    hl_obs = stacked_states
                 hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
             else:
                 if hl_policy_name in norm_means and hl_policy_name in norm_stds:
                     hl_obs = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
                 else:
-                    print('No normalization stats for', hl_policy_name)
+                    hl_obs = concat_vec
                 hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
@@ -196,7 +196,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                         hl_param_input = stacked_states.copy()
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
-                        print(f"No normalization stats for {hl_param_policy_name}")
                         hl_param_input = stacked_states
                     hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                     # De-normalize hl_param if action norms are available
@@ -211,7 +210,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                     hl_param_input = stacked_states
                     hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                 else:
-                    print(f"No normalization stats for {hl_param_policy_name}")
                     hl_param_input = stacked_states
                 hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                 # De-normalize low-level action if norms available
@@ -227,7 +225,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             if ll_policy_name in norm_means and ll_policy_name in norm_stds:
                 ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
             else:
-                print('No normalization stats for', ll_policy_name)
                 ll_obs_norm = ll_obs
             ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
             
@@ -643,18 +640,32 @@ class ThreadSafeDataset(Dataset):
                 self.action_std = np.load(act_std_path)
 
     def normalize_state(self, state_tensor):
-        if self.feature_mean is not None and self.feature_std is not None:
-            mean_tensor = torch.FloatTensor(self.feature_mean).to(self.device)
-            std_tensor = torch.FloatTensor(self.feature_std).to(self.device)
-            return (state_tensor - mean_tensor) / std_tensor
-        return state_tensor
+        if self.feature_mean is None or self.feature_std is None:
+            return state_tensor
+        is_torch = isinstance(state_tensor, torch.Tensor)
+        dev = state_tensor.device if is_torch else self.device
+        t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
+        mean = torch.as_tensor(self.feature_mean, dtype=torch.float32, device=dev)
+        std = torch.as_tensor(self.feature_std, dtype=torch.float32, device=dev)
+        while mean.dim() < t.dim():
+            mean = mean.unsqueeze(0)
+            std = std.unsqueeze(0)
+        out = (t - mean) / (std + 1e-8)
+        return out if is_torch else out.detach().cpu().numpy()
     
     def normalize_action(self, action_tensor):
-        if self.action_mean is not None and self.action_std is not None:
-            mean_tensor = torch.FloatTensor(self.action_mean).to(self.device)
-            std_tensor = torch.FloatTensor(self.action_std).to(self.device)
-            return (action_tensor - mean_tensor) / std_tensor
-        return action_tensor
+        if self.action_mean is None or self.action_std is None:
+            return action_tensor
+        is_torch = isinstance(action_tensor, torch.Tensor)
+        dev = action_tensor.device if is_torch else self.device
+        t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
+        mean = torch.as_tensor(self.action_mean, dtype=torch.float32, device=dev)
+        std = torch.as_tensor(self.action_std, dtype=torch.float32, device=dev)
+        while mean.dim() < t.dim():
+            mean = mean.unsqueeze(0)
+            std = std.unsqueeze(0)
+        out = (t - mean) / (std + 1e-8)
+        return out if is_torch else out.detach().cpu().numpy()
 
     def __len__(self):
         return len(self.states)
