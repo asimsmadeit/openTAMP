@@ -1157,20 +1157,26 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.0)
         self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.0)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -1294,20 +1300,26 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.vec_dim = vec_dim
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -1315,11 +1327,11 @@ class ImagePairVecMLPNetMSE(nn.Module):
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.GELU(),
+            nn.ReLU(inplace=True),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.GELU(),
+            nn.ReLU(inplace=True),
         )
         self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
@@ -1378,20 +1390,26 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.0)
         self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.0)
         self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
@@ -1400,11 +1418,11 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             linear_dim = test_output.shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(linear_dim, cnn_latent_dim),
-            nn.GELU(),
+            nn.ReLU(inplace=True),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(linear_dim, cnn_latent_dim),
-            nn.GELU(),
+            nn.ReLU(inplace=True),
         )
         self.fusion_linear = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
