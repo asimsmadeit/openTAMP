@@ -497,18 +497,18 @@ class ThreadSafeDataset(Dataset):
         self.validation_actions = manager.list()
         self.validation_ts = manager.list()
         self.img_prefix = img_prefix
-        # Feature normalization
-        self.feature_mean = None
-        self.feature_std = None
+        # Feature normalization (shared via manager)
+        self.feature_mean = manager.list()
+        self.feature_std = manager.list()
         self.n_samples = 0
         self.model_save_path = model_save_path  # Directory to save normalization stats
         self.policy_name = policy_name  # Unique name for this dataset
         # Class counts for classification tasks (e.g., 'hl')
         self.class_counts = manager.dict()  # key: int class id, value: count
         self.total_class_count = manager.Value('i', 0)
-        # Action normalization (for continuous policies)
-        self.action_mean = None
-        self.action_std = None
+        # Action normalization (shared via manager for continuous policies)
+        self.action_mean = manager.list()
+        self.action_std = manager.list()
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
@@ -532,17 +532,14 @@ class ThreadSafeDataset(Dataset):
                 if self.img_prefix is not None:
                     # Exclude first img_prefix entries from normalization
                     non_img_data = all_timesteps[:, self.img_prefix:]
-                    self.feature_mean = np.zeros(all_timesteps.shape[1])
-                    self.feature_std = np.ones(all_timesteps.shape[1])
-                    # Set image prefix to fixed values
-                    self.feature_mean[:self.img_prefix] = 0.
-                    self.feature_std[:self.img_prefix] = 1.
+                    fm = np.zeros(all_timesteps.shape[1])
+                    fs = np.ones(all_timesteps.shape[1])
                     # Compute normalization for non-image features
-                    self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
-                    self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
+                    fm[self.img_prefix:] = np.mean(non_img_data, axis=0)
+                    fs[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
                 else:
-                    self.feature_mean = np.mean(all_timesteps, axis=0)
-                    self.feature_std = np.std(all_timesteps, axis=0) + 1e-8
+                    fm = np.mean(all_timesteps, axis=0)
+                    fs = np.std(all_timesteps, axis=0) + 1e-8
                     
                 self.n_samples = all_timesteps.shape[0]
             else:
@@ -551,19 +548,23 @@ class ThreadSafeDataset(Dataset):
                 if self.img_prefix is not None:
                     # Exclude first img_prefix entries from normalization
                     non_img_data = states_np[:, self.img_prefix:]
-                    self.feature_mean = np.zeros(states_np.shape[1])
-                    self.feature_std = np.ones(states_np.shape[1])
-                    # Set image prefix to fixed values
-                    self.feature_mean[:self.img_prefix] = 0.
-                    self.feature_std[:self.img_prefix] = 1.
+                    fm = np.zeros(states_np.shape[1])
+                    fs = np.ones(states_np.shape[1])
                     # Compute normalization for non-image features
-                    self.feature_mean[self.img_prefix:] = np.mean(non_img_data, axis=0)
-                    self.feature_std[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
+                    fm[self.img_prefix:] = np.mean(non_img_data, axis=0)
+                    fs[self.img_prefix:] = np.std(non_img_data, axis=0) + 1e-8
                 else:
-                    self.feature_mean = np.mean(states_np, axis=0)
-                    self.feature_std = np.std(states_np, axis=0) + 1e-8
+                    fm = np.mean(states_np, axis=0)
+                    fs = np.std(states_np, axis=0) + 1e-8
                     
                 self.n_samples = len(all_states_np)
+
+            # Write to shared lists
+            try:
+                self.feature_mean[:] = np.asarray(fm).tolist()
+                self.feature_std[:] = np.asarray(fs).tolist()
+            except Exception:
+                pass
 
         # Compute action normalization for continuous policies
         if NORMALIZE_ACTIONS:
@@ -588,12 +589,14 @@ class ThreadSafeDataset(Dataset):
                             if ai_np.ndim == 0:
                                 ai_np = ai_np.reshape(1)
                             collected.append(ai_np)
+                    amean = None
+                    astd = None
                     if collected and any_float:
                         # Ensure action dimensions align
                         try:
                             acts_mat = np.vstack(collected)
-                            self.action_mean = np.mean(acts_mat, axis=0)
-                            self.action_std = np.std(acts_mat, axis=0) + 1e-8
+                            amean = np.mean(acts_mat, axis=0)
+                            astd = np.std(acts_mat, axis=0) + 1e-8
                         except Exception:
                             # Fallback: compute elementwise means if vstack fails
                             arr0 = collected[0].ravel()
@@ -602,77 +605,86 @@ class ThreadSafeDataset(Dataset):
                                 vv = np.array(v).ravel()
                                 m = min(mat.shape[1], vv.shape[0])
                                 mat[i, :m] = vv[:m]
-                            self.action_mean = np.mean(mat, axis=0)
-                            self.action_std = np.std(mat, axis=0) + 1e-8
+                            amean = np.mean(mat, axis=0)
+                            astd = np.std(mat, axis=0) + 1e-8
+                    # Write to shared lists
+                    if amean is not None and astd is not None:
+                        self.action_mean[:] = np.asarray(amean).tolist()
+                        self.action_std[:] = np.asarray(astd).tolist()
                     else:
-                        # No float actions detected; skip action normalization
-                        self.action_mean = None
-                        self.action_std = None
+                        self.action_mean[:] = []
+                        self.action_std[:] = []
+                else:
+                    self.action_mean[:] = []
+                    self.action_std[:] = []
             except Exception:
                 pass
 
     def save_normalization(self, mean_path=None, std_path=None):
-        if self.feature_mean is not None and self.feature_std is not None:
+        if len(self.feature_mean) > 0 and len(self.feature_std) > 0:
             if mean_path is None or std_path is None:
                 if self.model_save_path is not None and self.policy_name is not None:
                     mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
                     std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
             if mean_path is not None and std_path is not None:
-                np.save(mean_path, self.feature_mean)
-                np.save(std_path, self.feature_std)
+                np.save(mean_path, np.asarray(list(self.feature_mean)))
+                np.save(std_path, np.asarray(list(self.feature_std)))
         
         # Also save action normalization for continuous policies if available
-        if self.action_mean is not None and self.action_std is not None and self.model_save_path is not None and self.policy_name is not None:
+        if len(self.action_mean) > 0 and len(self.action_std) > 0 and self.model_save_path is not None and self.policy_name is not None:
             act_mean_path = os.path.join(self.model_save_path, f'action_mean_{self.policy_name}.npy')
             act_std_path = os.path.join(self.model_save_path, f'action_std_{self.policy_name}.npy')
-            np.save(act_mean_path, self.action_mean)
-            np.save(act_std_path, self.action_std)
+            np.save(act_mean_path, np.asarray(list(self.action_mean)))
+            np.save(act_std_path, np.asarray(list(self.action_std)))
 
     def load_normalization(self, mean_path=None, std_path=None):
         if mean_path is None or std_path is None:
             if self.model_save_path is not None and self.policy_name is not None:
                 mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
                 std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
-        if mean_path is not None and std_path is not None:
-            self.feature_mean = np.load(mean_path)
-            self.feature_std = np.load(std_path)
+        if mean_path is not None and std_path is not None and os.path.exists(mean_path) and os.path.exists(std_path):
+            fm = np.load(mean_path)
+            fs = np.load(std_path)
+            self.feature_mean[:] = np.asarray(fm).tolist()
+            self.feature_std[:] = np.asarray(fs).tolist()
         # Try to load action normalization if present
         if self.model_save_path is not None and self.policy_name is not None:
             act_mean_path = os.path.join(self.model_save_path, f'action_mean_{self.policy_name}.npy')
             act_std_path = os.path.join(self.model_save_path, f'action_std_{self.policy_name}.npy')
             if os.path.exists(act_mean_path) and os.path.exists(act_std_path):
-                self.action_mean = np.load(act_mean_path)
-                self.action_std = np.load(act_std_path)
+                am = np.load(act_mean_path)
+                ast = np.load(act_std_path)
+                self.action_mean[:] = np.asarray(am).tolist()
+                self.action_std[:] = np.asarray(ast).tolist()
 
     def normalize_state(self, state_tensor):
-        # if self.feature_mean is None or self.feature_std is None:
-        #     return state_tensor
-        # is_torch = isinstance(state_tensor, torch.Tensor)
-        # dev = state_tensor.device if is_torch else self.device
-        # t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
-        # mean = torch.as_tensor(self.feature_mean, dtype=torch.float32, device=dev)
-        # std = torch.as_tensor(self.feature_std, dtype=torch.float32, device=dev)
-        # while mean.dim() < t.dim():
-        #     mean = mean.unsqueeze(0)
-        #     std = std.unsqueeze(0)
-        # out = (t - mean) / (std + 1e-8)
-        # return out if is_torch else out.detach().cpu().numpy()
-        return state_tensor
+        if len(self.feature_mean) == 0 or len(self.feature_std) == 0:
+            return state_tensor
+        is_torch = isinstance(state_tensor, torch.Tensor)
+        dev = state_tensor.device if is_torch else self.device
+        t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
+        mean = torch.as_tensor(list(self.feature_mean), dtype=torch.float32, device=dev)
+        std = torch.as_tensor(list(self.feature_std), dtype=torch.float32, device=dev)
+        while mean.dim() < t.dim():
+            mean = mean.unsqueeze(0)
+            std = std.unsqueeze(0)
+        out = (t - mean) / (std + 1e-8)
+        return out if is_torch else out.detach().cpu().numpy()
     
     def normalize_action(self, action_tensor):
-        # if self.action_mean is None or self.action_std is None:
-        #     return action_tensor
-        # is_torch = isinstance(action_tensor, torch.Tensor)
-        # dev = action_tensor.device if is_torch else self.device
-        # t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
-        # mean = torch.as_tensor(self.action_mean, dtype=torch.float32, device=dev)
-        # std = torch.as_tensor(self.action_std, dtype=torch.float32, device=dev)
-        # while mean.dim() < t.dim():
-        #     mean = mean.unsqueeze(0)
-        #     std = std.unsqueeze(0)
-        # out = (t - mean) / (std + 1e-8)
-        # return out if is_torch else out.detach().cpu().numpy()
-        return action_tensor
+        # Apply normalization if available and if not discrete actions
+        if self.policy_name == 'hl' or len(self.action_mean) == 0 or len(self.action_std) == 0:
+            return action_tensor
+        is_torch = isinstance(action_tensor, torch.Tensor)
+        dev = action_tensor.device if is_torch else self.device
+        t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
+        mean = torch.as_tensor(list(self.action_mean), dtype=torch.float32, device=dev)
+        std = torch.as_tensor(list(self.action_std), dtype=torch.float32, device=dev)
+        while mean.dim() < t.dim():
+            mean = mean.unsqueeze(0)
+            std = std.unsqueeze(0)
+        out = (t - mean) / (std + 1e-8)
+        return out if is_torch else out.detach().cpu().numpy()
 
     def __len__(self):
         return len(self.states)
@@ -683,7 +695,7 @@ class ThreadSafeDataset(Dataset):
                 return None, None
             state, action = self.states[idx], self.actions[idx]
         state = self.normalize_state(state)
-        action = self.normalize_action(action)
+        action = self.normalize_action( action)
         return state, action
     
     def add_samples(self, samples):
