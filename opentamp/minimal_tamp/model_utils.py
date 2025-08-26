@@ -1191,7 +1191,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
         )
         self.fusion_linear = nn.Sequential(
-            nn.Linear(n_flat * 2 + vec_dim, lstm_hidden_dim),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
