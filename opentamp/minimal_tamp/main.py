@@ -509,12 +509,35 @@ class ThreadSafeDataset(Dataset):
         # Action normalization (shared via manager for continuous policies)
         self.action_mean = manager.list()
         self.action_std = manager.list()
+        # Normalization versioning and local caches for faster updates/saves
+        self.norm_version = manager.Value('i', 0)
+        self.action_norm_version = manager.Value('i', 0)
+        self._last_norm_update_time = 0.0
+        self._last_save_time = 0.0
+        self._cached_feature_mean = None
+        self._cached_feature_std = None
+        self._cached_action_mean = None
+        self._cached_action_std = None
+        self._last_saved_norm_version = -1
+        self._last_saved_action_version = -1
+        # Cached torch tensors and versions (CPU, moved on demand)
+        self._cached_feature_mean_t = None
+        self._cached_feature_std_t = None
+        self._cached_action_mean_t = None
+        self._cached_action_std_t = None
+        self._cached_feature_version = -1
+        self._cached_action_version = -1
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
+        # Throttle heavy computations to at most once per second
+        now = time.time()
+        if now - self._last_norm_update_time < 1.0:
+            return
         with self.data_lock:
             all_states = list(self.states) + list(self.validation_states)
             all_actions = list(self.actions) + list(self.validation_actions)
+        fm, fs = None, None
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -559,16 +582,34 @@ class ThreadSafeDataset(Dataset):
                     
                 self.n_samples = len(all_states_np)
 
-            # Write to shared lists
+            # Only write to shared lists if changed materially
             try:
-                self.feature_mean[:] = np.asarray(fm).tolist()
-                self.feature_std[:] = np.asarray(fs).tolist()
+                changed = False
+                if self._cached_feature_mean is None or self._cached_feature_std is None:
+                    changed = True
+                else:
+                    if (self._cached_feature_mean.shape != np.asarray(fm).shape) or (self._cached_feature_std.shape != np.asarray(fs).shape):
+                        changed = True
+                    else:
+                        if not np.allclose(self._cached_feature_mean, fm, rtol=1e-5, atol=1e-8) or not np.allclose(self._cached_feature_std, fs, rtol=1e-5, atol=1e-8):
+                            changed = True
+                if changed:
+                    self._cached_feature_mean = np.asarray(fm)
+                    self._cached_feature_std = np.asarray(fs)
+                    self.feature_mean[:] = self._cached_feature_mean.tolist()
+                    self.feature_std[:] = self._cached_feature_std.tolist()
+                    self.norm_version.value += 1
+                    # Invalidate cached torch tensors
+                    self._cached_feature_version = -1
+                    self._cached_feature_mean_t = None
+                    self._cached_feature_std_t = None
             except Exception:
                 pass
 
         # Compute action normalization for continuous policies
         if NORMALIZE_ACTIONS:
             try:
+                amean, astd = None, None
                 if len(all_actions) > 0:
                     collected = []
                     any_float = False
@@ -589,8 +630,6 @@ class ThreadSafeDataset(Dataset):
                             if ai_np.ndim == 0:
                                 ai_np = ai_np.reshape(1)
                             collected.append(ai_np)
-                    amean = None
-                    astd = None
                     if collected and any_float:
                         # Ensure action dimensions align
                         try:
@@ -607,28 +646,50 @@ class ThreadSafeDataset(Dataset):
                                 mat[i, :m] = vv[:m]
                             amean = np.mean(mat, axis=0)
                             astd = np.std(mat, axis=0) + 1e-8
-                    # Write to shared lists
-                    if amean is not None and astd is not None:
-                        self.action_mean[:] = np.asarray(amean).tolist()
-                        self.action_std[:] = np.asarray(astd).tolist()
+                # Write to shared lists only if changed
+                if amean is not None and astd is not None:
+                    changed = False
+                    if self._cached_action_mean is None or self._cached_action_std is None:
+                        changed = True
                     else:
-                        self.action_mean[:] = []
-                        self.action_std[:] = []
+                        if (self._cached_action_mean.shape != np.asarray(amean).shape) or (self._cached_action_std.shape != np.asarray(astd).shape):
+                            changed = True
+                        else:
+                            if not np.allclose(self._cached_action_mean, amean, rtol=1e-5, atol=1e-8) or not np.allclose(self._cached_action_std, astd, rtol=1e-5, atol=1e-8):
+                                changed = True
+                    if changed:
+                        self._cached_action_mean = np.asarray(amean)
+                        self._cached_action_std = np.asarray(astd)
+                        self.action_mean[:] = self._cached_action_mean.tolist()
+                        self.action_std[:] = self._cached_action_std.tolist()
+                        self.action_norm_version.value += 1
+                        # Invalidate cached torch tensors
+                        self._cached_action_version = -1
+                        self._cached_action_mean_t = None
+                        self._cached_action_std_t = None
                 else:
+                    # No float actions detected; clear lists
                     self.action_mean[:] = []
                     self.action_std[:] = []
             except Exception:
                 pass
 
+        self._last_norm_update_time = now
+
     def save_normalization(self, mean_path=None, std_path=None):
-        if len(self.feature_mean) > 0 and len(self.feature_std) > 0:
-            if mean_path is None or std_path is None:
-                if self.model_save_path is not None and self.policy_name is not None:
-                    mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
-                    std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
-            if mean_path is not None and std_path is not None:
-                np.save(mean_path, np.asarray(list(self.feature_mean)))
-                np.save(std_path, np.asarray(list(self.feature_std)))
+        # Save only if versions changed and throttle disk I/O
+        now = time.time()
+        versions_unchanged = (self._last_saved_norm_version == int(self.norm_version.value)) and (self._last_saved_action_version == int(self.action_norm_version.value))
+        if versions_unchanged and (now - self._last_save_time < 2.0):
+            return
+        if mean_path is None or std_path is None:
+            if self.model_save_path is not None and self.policy_name is not None:
+                mean_path = os.path.join(self.model_save_path, f'state_mean_{self.policy_name}.npy')
+                std_path = os.path.join(self.model_save_path, f'state_std_{self.policy_name}.npy')
+        if len(self.feature_mean) > 0 and len(self.feature_std) > 0 and mean_path is not None and std_path is not None:
+            np.save(mean_path, np.asarray(list(self.feature_mean)))
+            np.save(std_path, np.asarray(list(self.feature_std)))
+            self._last_saved_norm_version = int(self.norm_version.value)
         
         # Also save action normalization for continuous policies if available
         if len(self.action_mean) > 0 and len(self.action_std) > 0 and self.model_save_path is not None and self.policy_name is not None:
@@ -636,6 +697,8 @@ class ThreadSafeDataset(Dataset):
             act_std_path = os.path.join(self.model_save_path, f'action_std_{self.policy_name}.npy')
             np.save(act_mean_path, np.asarray(list(self.action_mean)))
             np.save(act_std_path, np.asarray(list(self.action_std)))
+            self._last_saved_action_version = int(self.action_norm_version.value)
+        self._last_save_time = now
 
     def load_normalization(self, mean_path=None, std_path=None):
         if mean_path is None or std_path is None:
@@ -662,9 +725,22 @@ class ThreadSafeDataset(Dataset):
             return state_tensor
         is_torch = isinstance(state_tensor, torch.Tensor)
         dev = state_tensor.device if is_torch else self.device
+        # Update cached tensors if version changed
+        current_ver = int(self.norm_version.value)
+        if self._cached_feature_version != current_ver or self._cached_feature_mean_t is None or self._cached_feature_std_t is None:
+            try:
+                fm_list = list(self.feature_mean)
+                fs_list = list(self.feature_std)
+                if len(fm_list) == 0 or len(fs_list) == 0:
+                    return state_tensor
+                self._cached_feature_mean_t = torch.as_tensor(fm_list, dtype=torch.float32)
+                self._cached_feature_std_t = torch.as_tensor(fs_list, dtype=torch.float32)
+                self._cached_feature_version = current_ver
+            except Exception:
+                return state_tensor
         t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
-        mean = torch.as_tensor(list(self.feature_mean), dtype=torch.float32, device=dev)
-        std = torch.as_tensor(list(self.feature_std), dtype=torch.float32, device=dev)
+        mean = self._cached_feature_mean_t.to(dev)
+        std = self._cached_feature_std_t.to(dev)
         while mean.dim() < t.dim():
             mean = mean.unsqueeze(0)
             std = std.unsqueeze(0)
@@ -677,9 +753,22 @@ class ThreadSafeDataset(Dataset):
             return action_tensor
         is_torch = isinstance(action_tensor, torch.Tensor)
         dev = action_tensor.device if is_torch else self.device
+        # Update cached tensors if version changed
+        current_ver = int(self.action_norm_version.value)
+        if self._cached_action_version != current_ver or self._cached_action_mean_t is None or self._cached_action_std_t is None:
+            try:
+                am_list = list(self.action_mean)
+                as_list = list(self.action_std)
+                if len(am_list) == 0 or len(as_list) == 0:
+                    return action_tensor
+                self._cached_action_mean_t = torch.as_tensor(am_list, dtype=torch.float32)
+                self._cached_action_std_t = torch.as_tensor(as_list, dtype=torch.float32)
+                self._cached_action_version = current_ver
+            except Exception:
+                return action_tensor
         t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
-        mean = torch.as_tensor(list(self.action_mean), dtype=torch.float32, device=dev)
-        std = torch.as_tensor(list(self.action_std), dtype=torch.float32, device=dev)
+        mean = self._cached_action_mean_t.to(dev)
+        std = self._cached_action_std_t.to(dev)
         while mean.dim() < t.dim():
             mean = mean.unsqueeze(0)
             std = std.unsqueeze(0)
@@ -1150,7 +1239,7 @@ class PlanServer():
 
                 print('Samples added!')
             else:
-                time.sleep(15)
+                time.sleep(1)
 
     def stop(self):
         """
@@ -1744,7 +1833,7 @@ class TrainServer():
                 iter_num_total += 1
 
             else:
-                time.sleep(15)
+                time.sleep(1)
 
     def stop(self):
         """
