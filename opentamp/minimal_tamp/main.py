@@ -120,11 +120,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
 
-    norm_means = {}
-    norm_stds = {}
-    act_means = {}
-    act_stds = {}
-
     loaded_models = {}
 
     if separate_hl_param:
