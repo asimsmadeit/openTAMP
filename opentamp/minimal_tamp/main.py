@@ -120,6 +120,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
 
+    norm_means = {}
+    norm_stds = {}
+    act_means = {}
+    act_stds = {}
+
     loaded_models = {}
 
     if separate_hl_param:
@@ -640,32 +645,34 @@ class ThreadSafeDataset(Dataset):
                 self.action_std = np.load(act_std_path)
 
     def normalize_state(self, state_tensor):
-        if self.feature_mean is None or self.feature_std is None:
-            return state_tensor
-        is_torch = isinstance(state_tensor, torch.Tensor)
-        dev = state_tensor.device if is_torch else self.device
-        t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
-        mean = torch.as_tensor(self.feature_mean, dtype=torch.float32, device=dev)
-        std = torch.as_tensor(self.feature_std, dtype=torch.float32, device=dev)
-        while mean.dim() < t.dim():
-            mean = mean.unsqueeze(0)
-            std = std.unsqueeze(0)
-        out = (t - mean) / (std + 1e-8)
-        return out if is_torch else out.detach().cpu().numpy()
+        # if self.feature_mean is None or self.feature_std is None:
+        #     return state_tensor
+        # is_torch = isinstance(state_tensor, torch.Tensor)
+        # dev = state_tensor.device if is_torch else self.device
+        # t = state_tensor if is_torch else torch.as_tensor(state_tensor, dtype=torch.float32, device=dev)
+        # mean = torch.as_tensor(self.feature_mean, dtype=torch.float32, device=dev)
+        # std = torch.as_tensor(self.feature_std, dtype=torch.float32, device=dev)
+        # while mean.dim() < t.dim():
+        #     mean = mean.unsqueeze(0)
+        #     std = std.unsqueeze(0)
+        # out = (t - mean) / (std + 1e-8)
+        # return out if is_torch else out.detach().cpu().numpy()
+        return state_tensor
     
     def normalize_action(self, action_tensor):
-        if self.action_mean is None or self.action_std is None:
-            return action_tensor
-        is_torch = isinstance(action_tensor, torch.Tensor)
-        dev = action_tensor.device if is_torch else self.device
-        t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
-        mean = torch.as_tensor(self.action_mean, dtype=torch.float32, device=dev)
-        std = torch.as_tensor(self.action_std, dtype=torch.float32, device=dev)
-        while mean.dim() < t.dim():
-            mean = mean.unsqueeze(0)
-            std = std.unsqueeze(0)
-        out = (t - mean) / (std + 1e-8)
-        return out if is_torch else out.detach().cpu().numpy()
+        # if self.action_mean is None or self.action_std is None:
+        #     return action_tensor
+        # is_torch = isinstance(action_tensor, torch.Tensor)
+        # dev = action_tensor.device if is_torch else self.device
+        # t = action_tensor if is_torch else torch.as_tensor(action_tensor, dtype=torch.float32, device=dev)
+        # mean = torch.as_tensor(self.action_mean, dtype=torch.float32, device=dev)
+        # std = torch.as_tensor(self.action_std, dtype=torch.float32, device=dev)
+        # while mean.dim() < t.dim():
+        #     mean = mean.unsqueeze(0)
+        #     std = std.unsqueeze(0)
+        # out = (t - mean) / (std + 1e-8)
+        # return out if is_torch else out.detach().cpu().numpy()
+        return action_tensor
 
     def __len__(self):
         return len(self.states)
