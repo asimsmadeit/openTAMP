@@ -20,7 +20,7 @@ MOV_INCR = 1
 NUM_OBSTACLES = 1
 ACTION_SCALE = 10
 IS_EGOCENTRIC = True
-IS_TWOIM = False
+IS_TWOIM = True
 OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvFourroom(gym.Env):
@@ -625,7 +625,7 @@ class FloorplanEnvFourroom(gym.Env):
         else:
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int(pos[1] * (sq_height - 2 * edge_width)/16 + edge_width))
      
-    def render(self, mode='rgb', is_egocentric=False):
+    def render(self, mode='rgb', is_egocentric=True):
         ## simply do the environment with an added dot for the current location of the objcet
         sq_height = 64.
         width, height = sq_height, sq_height
