@@ -4,7 +4,7 @@ import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 100 # full length of plan
-ADD_NOOP = True
+ADD_NOOP = False
 
 def retime_trajectory(plan, custom_rollout_logic, act_idx):
     retimed_actions = []
