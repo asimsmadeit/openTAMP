@@ -1090,7 +1090,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300):
         """
         Initializes the PlanServer.
         
@@ -1102,6 +1102,7 @@ class PlanServer():
             idx: Server index (default: 0)
             time_before_train: Time before training starts (seconds)
             time_before_rollout: Time before rollout starts (seconds)
+            time_before_feedback: Time before feedback starts (seconds)
             total_run_time: Total run time (seconds)
         """
         self.config = config
@@ -1119,6 +1120,7 @@ class PlanServer():
         # Store timing parameters
         self.time_before_train = time_before_train
         self.time_before_rollout = time_before_rollout
+        self.time_before_feedback = time_before_feedback
         self.total_run_time = total_run_time
 
     def run(self):
@@ -1195,7 +1197,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, total_run_time=300, device_id=None):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None):
         """
         Initializes the RolloutServer.
         
@@ -1209,6 +1211,7 @@ class RolloutServer():
             model_locks: Dictionary of locks for each model
             time_before_train: Time before training starts (seconds)
             time_before_rollout: Time before rollout starts (seconds)
+            time_before_feedback: Time before feedback starts (seconds)
             total_run_time: Total run time (seconds)
             device_id: Optional CUDA device index to use
         """
@@ -1229,6 +1232,7 @@ class RolloutServer():
         # Store timing parameters
         self.time_before_train = time_before_train
         self.time_before_rollout = time_before_rollout
+        self.time_before_feedback = time_before_feedback
         self.total_run_time = total_run_time
         
         # Create stats directory if it doesn't exist
@@ -1279,8 +1283,8 @@ class RolloutServer():
                     device_id=self.device_id
                 )
                 
-                # Store the trajectory if we have a dataset, and if the rollout was unsuccessful
-                if (self.trajectory_dataset is not None and states is not None) and not is_success:
+                # Store the trajectory if we have a dataset, and if the rollout was unsuccessful, AND if it's feedback time
+                if (self.trajectory_dataset is not None and states is not None) and not is_success and time.time() - start_time > self.time_before_feedback:
                     self.trajectory_dataset.add_trajectory(states)
                 
                 # Add metadata to stats
@@ -1402,7 +1406,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, total_run_time=300, device_id=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None):
         """
         Initializes the TrainServer.
         
@@ -1417,6 +1421,7 @@ class TrainServer():
             manager: Multiprocessing manager for shared objects
             time_before_train: Time before training starts (seconds)
             time_before_rollout: Time before rollout starts (seconds)
+            time_before_feedback: Time before feedback starts (seconds)
             total_run_time: Total run time (seconds)
             device_id: Optional CUDA device index to use
         """
@@ -1449,6 +1454,7 @@ class TrainServer():
         # Store timing parameters
         self.time_before_train = time_before_train
         self.time_before_rollout = time_before_rollout
+        self.time_before_feedback = time_before_feedback
         self.total_run_time = total_run_time
         self.device_id = device_id
 
@@ -1995,6 +2001,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     num_rollout_servers = config.get('num_rollout_servers', 8)
     time_before_train = config.get('time_before_train', 1 * 60)  # seconds
     time_before_rollout = config.get('time_before_rollout', 2 * 60)  # seconds
+    time_before_feedback = config.get('time_before_feedback', 3 * 60)  # seconds
     total_run_time = config.get('total_run_time', 5 * 60)  # seconds
     recur_hl = config.get('recur_hl', False)
     use_cuda = config.get('use_cuda_if_avail', True)
@@ -2170,6 +2177,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             running_flag=plan_server_flags[i],
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
+            time_before_feedback=time_before_feedback,
             total_run_time=total_run_time
         ))
 
@@ -2198,6 +2206,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             num_gpus=num_gpus,
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
+            time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
             device_id=device_id
         )
@@ -2218,6 +2227,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             running_flag=rollout_server_flags[i],
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
+            time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
             device_id=(i % num_gpus) if (isinstance(num_gpus, int) and num_gpus > 0) else None
         ))
