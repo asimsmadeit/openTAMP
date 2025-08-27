@@ -16,6 +16,7 @@ import pickle
 import glob
 import importlib
 import multiprocessing as mp
+import gc
 mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
@@ -1176,6 +1177,8 @@ class PlanServer():
                         self.shared_datasets[pol_name].add_samples(pol_samples)
 
                 print('Samples added!')
+
+                gc.collect()
             else:
                 time.sleep(1)
 
@@ -1310,6 +1313,7 @@ class RolloutServer():
 
                 # Wait for the specified interval before the next rollout
                 time.sleep(self.rollout_interval)
+                gc.collect()
             except Exception as e:
                 print(f"Error during rollout: {e}")
                 import traceback
@@ -1687,7 +1691,9 @@ class TrainServer():
                                     print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
                                     
                             except Exception as e:
-                                print(f"Error saving training losses: {e}")                    
+                                print(f"Error saving training losses: {e}")    
+
+                    gc.collect()                
                 
                 except queue.Empty:
                     # No new samples, continue waiting
