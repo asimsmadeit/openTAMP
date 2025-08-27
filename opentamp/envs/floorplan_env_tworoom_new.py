@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import torch
 from shapely.geometry import LineString, Point, Polygon
 import pygame
+pygame.init()
 
 from matplotlib.patches import Wedge
 
@@ -63,7 +64,6 @@ class FloorplanEnvTworoom(gym.Env):
         self.skolem_seq = []
         self.skolem_idx = None
         self.has_seen_midpoint = False
-        pygame.init()
         # waypoint reward toggle/state
         self.use_waypoint_reward = bool(use_waypoint_reward)
         self.sample_path = []
