@@ -52,29 +52,29 @@
             "name": "door1",
             "type": "Door",
             "value": [8.0, 4.0],
-            "low_bound": [8.0, 3.25],
-            "high_bound": [12.0, 4.75]
+            "low_bound": [8.0, 3.5],
+            "high_bound": [8.0, 4.5]
         },
         {
             "name": "door2",
             "type": "Door",
             "value": [12.0, 8.0],
-            "low_bound": [11.25, 8.0],
-            "high_bound": [12.75, 8.0]
+            "low_bound": [11.5, 8.0],
+            "high_bound": [12.5, 8.0]
         },
         {
             "name": "door3",
             "type": "Door",
             "value": [8.0, 12.0],
-            "low_bound": [8.0, 11.25],
-            "high_bound": [8.0, 12.75]
+            "low_bound": [8.0, 11.5],
+            "high_bound": [8.0, 12.5]
         },
         {
             "name": "door4",
             "type": "Door",
             "value": [4.0, 8.0],
-            "low_bound": [3.25, 8.0],
-            "high_bound": [4.75, 8.0]
+            "low_bound": [3.5, 8.0],
+            "high_bound": [4.5, 8.0]
         }
     ],
     "init_preds": [

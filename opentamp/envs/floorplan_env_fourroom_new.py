@@ -646,7 +646,7 @@ class FloorplanEnvFourroom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 2.0
+        circle_radius = 4.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -666,20 +666,22 @@ class FloorplanEnvFourroom(gym.Env):
                 pygame.draw.line(screen, black, tuple((wall[0]) * interior/16 + edge_width), tuple((wall[1]) * interior/16 + edge_width), 2)
 
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
-        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
-            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
-        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
-        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        
         # Draw the first 100 particles as very faint dots
-        particle_color = (128, 128, 128, 100)  # Gray with low alpha for faintness
+        particle_color_unseen = (128, 128, 128)  # Gray with low alpha for faintness
+        particle_color_seen = (255, 165, 150)  # Orange with low alpha for faintness
         particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
 
         pixel_particles = []
-        for i in range(min(1000, len(self.particles))):
+        for i in range(min(100, len(self.particles))):
             particle_pos = self.particles[i]
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
+
             # Draw small circles for particles with radius 2
-            pygame.draw.circle(particle_surface, particle_color, pixel_particle, circle_radius * 1.5)
+            if self.in_same_room(self.position, particle_pos) or not is_egocentric:
+                pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
+            # else:
+            #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
 
         pixel_particles = np.stack(pixel_particles)
@@ -703,7 +705,7 @@ class FloorplanEnvFourroom(gym.Env):
 
         cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of the arc for the cone effect
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -716,11 +718,18 @@ class FloorplanEnvFourroom(gym.Env):
         if is_egocentric:
             circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
-                              arc_center, circle_radius)
+                            arc_center, circle_radius)
         else:
             circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
-                              arc_center, circle_radius)
+                            arc_center, circle_radius)
+
+        circle_radius = 3.
+
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+            pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
+        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
 
         # Blit the circle onto the main screen
         # screen.blit(cone_surface, (0, 0))
@@ -736,7 +745,8 @@ class FloorplanEnvFourroom(gym.Env):
         image_data = np.transpose(image_data, (1, 0, 2))
 
         return image_data
-     
+
+    
     def compute_stats_dict(self):
         return {'dist_to_targ': np.linalg.norm(self.target - self.position),
                 'min_dist': self.closest_distance,
