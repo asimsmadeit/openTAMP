@@ -4,7 +4,7 @@ import os
 import opentamp
 from opentamp.core.internal_repr.action import Action
 from opentamp.core.internal_repr.plan import Plan
-
+import signal
 
 PATCH = False
 
@@ -662,9 +662,19 @@ class FDSolver(FFSolver):
 
         with open(log_file, "w+") as f:
             try:
-                subprocess.call(commands+pddl_files, stdout=f, timeout=300)
+                proc = subprocess.Popen(commands+pddl_files, stdout=f)
+                proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
                 print('Error: FD solve timed out!')
+            finally:
+                # Ensure any spawned processes are properly terminated
+                try:
+                    # Kill any remaining subprocess if it's still running
+                    if 'proc' in locals() and proc.poll() is None:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=5)  # Give it 5 seconds to terminate gracefully
+                except:
+                    pass
 
         soln_path = output_path + ".1"
         if os.path.exists(soln_path):
