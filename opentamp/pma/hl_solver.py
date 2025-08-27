@@ -617,6 +617,8 @@ class FDSolver(FFSolver):
     FD_ARGS = ["--alias", "seq-sat-lama-2011"]
     FILE_PREFIX = "temp_"
     PDDL_DIR = opentamp.__path__._path[0]+"/pddl_files/"
+    # Class-level cache for storing previous planning results
+    _planning_cache = {}
 
     def _run_planner(self, abs_domain, abs_prob, label=''):
         """
@@ -628,6 +630,13 @@ class FDSolver(FFSolver):
         Note:
             High level planner gets called here.
         """
+        # Create cache key from domain and problem strings
+        cache_key = (abs_domain, abs_prob)
+        
+        # Check if we've already solved this exact problem
+        if cache_key in FDSolver._planning_cache:
+            return FDSolver._planning_cache[cache_key]
+        
         if not os.path.isdir(FDSolver.PDDL_DIR):
             os.mkdir(FDSolver.PDDL_DIR)
 
@@ -685,6 +694,9 @@ class FDSolver(FFSolver):
         if PATCH and plan != Plan.IMPOSSIBLE:
             plan = self._patch_redundancy(plan)
 
+        # Cache the result before returning
+        FDSolver._planning_cache[cache_key] = plan
+        
         return plan
 
     def _patch_redundancy(self, plan_str):

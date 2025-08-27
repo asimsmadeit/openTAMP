@@ -510,9 +510,8 @@ class ThreadSafeDataset(Dataset):
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
-        with self.data_lock:
-            all_states = list(self.states) + list(self.validation_states)
-            all_actions = list(self.actions) + list(self.validation_actions)
+        all_states = list(self.states) + list(self.validation_states)
+        all_actions = list(self.actions) + list(self.validation_actions)
         if len(all_states) > 0:
             # Convert torch tensors back to numpy for normalization computation
             all_states_np = []
@@ -786,23 +785,25 @@ class ThreadSafeDataset(Dataset):
                     self.ts.extend(t_tensors)
 
             # Explicitly deallocate memory for removed validation data
-            while len(self.validation_states) > self.max_size//4:
-                del self.validation_states[0]
-                del self.validation_actions[0]
-                del self.validation_ts[0]
+            if len(self.validation_states) > self.max_size//4:
+                with self.data_lock:
+                    del self.validation_states[:-self.max_size//4]
+                    del self.validation_actions[:-self.max_size//4]
+                    del self.validation_ts[:-self.max_size//4]
             
             # Explicitly deallocate memory for removed training data
-            while len(self.states) > self.max_size:
-                del self.states[0]
-                del self.actions[0]
-                del self.ts[0]
+            if len(self.states) > self.max_size:
+                with self.data_lock:
+                    del self.states[:-self.max_size]
+                    del self.actions[:-self.max_size]
+                    del self.ts[:-self.max_size]
 
-            # Merge local class counts into shared counts
-            if self.policy_name == 'hl' and local_counts:
-                for cid, cnt in local_counts.items():
-                    prev = int(self.class_counts.get(cid, 0))
-                    self.class_counts[cid] = prev + cnt
-                    self.total_class_count.value += cnt
+        # Merge local class counts into shared counts
+        if self.policy_name == 'hl' and local_counts:
+            for cid, cnt in local_counts.items():
+                prev = int(self.class_counts.get(cid, 0))
+                self.class_counts[cid] = prev + cnt
+                self.total_class_count.value += cnt
 
         print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
 
