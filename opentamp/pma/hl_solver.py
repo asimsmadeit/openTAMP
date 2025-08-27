@@ -14,7 +14,7 @@ class HLSolver(object):
     """
     def __init__(self, meta_config=None, act_config=None, abs_domain=None, cleanup_files=True):
         # self.cleanup_files = cleanup_files
-        self.cleanup_files = False
+        self.cleanup_files = True
         self.abs_domain = abs_domain if abs_domain else self._translate_domain(meta_config, act_config, first_ts_pre=True)
 
     def _translate_domain(self, domain_config):
