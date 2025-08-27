@@ -4,7 +4,7 @@ import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 100 # full length of plan
-ADD_NOOP = False
+ADD_NOOP = True
 
 def retime_trajectory(plan, custom_rollout_logic, act_idx):
     retimed_actions = []
@@ -91,15 +91,16 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         observation = new_observation
     
     # add in no-ops
-    # num_no_ops = 2
-    # for _ in range(num_no_ops):
-    #     observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
-    #     actions.append(np.array([0.0, 0.0]))
-    #     task_params.append(np.array([0.0, 0.0]))
-    #     task_hist_arr.append(task_hist_arr[-1]) # no-op action index
-    #     frames.append(env.render())
-    #     past_acts_list_idx_onehot = np.zeros(len(acts))
-    #     past_acts_list_idx_onehot[task_hist_arr[-1]] = 1
+    if ADD_NOOP:
+        num_no_ops = 2
+        for _ in range(num_no_ops):
+            observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
+            actions.append(np.array([0.0, 0.0]))
+            task_params.append(np.array([0.0, 0.0]))
+            task_hist_arr.append(-1) # no-op action index
+            frames.append(env.render())
+            past_acts_list_idx_onehot = np.zeros(len(acts))
+            past_acts_list_idx_onehot[-1] = 1
 
     return observation
 
