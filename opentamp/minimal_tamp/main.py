@@ -52,7 +52,7 @@ def load_all_action_normalizations(model_save_path):
             act_stds[policy_name] = np.load(std_file)
     return act_means, act_stds
 
-def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
+def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
     
@@ -84,7 +84,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
             - frames: List of rendered frames (if return_frames is True)
     """
     custom_rollout_logic = config['custom_rollout_logic_cls']()
-    env = config['sim_cls']()
     observation, _ = env.reset()
 
     use_cuda = config.get('use_cuda_if_avail', True)
@@ -1116,6 +1115,7 @@ class PlanServer():
         self.separate_hl_param = separate_hl_param
         self.plan_lock = plan_lock
         self.model_locks = model_locks
+        self.env = config['sim_cls']()
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         
@@ -1142,16 +1142,14 @@ class PlanServer():
                 r = random.random()
                 if self.trajectory_dataset is not None:
                     trajectory = self.trajectory_dataset.get_trajectory()
-                
-                env = self.config['sim_cls']()
 
                 if trajectory is not None:
                     print("loading from trajectory")
-                    init_obs = env.reset_to_state(trajectory[0].copy())
+                    init_obs = self.env.reset_to_state(trajectory[0].copy())
                 else:
-                    init_obs = env.reset()[0]
+                    init_obs = self.env.reset()[0]
 
-                pln_ctx = self.config['pln_ctx_method'](env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
+                pln_ctx = self.config['pln_ctx_method'](self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
 
                 plan, pln_ctx, samples, frames = produce_plan(
                     self.config['domain_file'], 
@@ -1160,7 +1158,7 @@ class PlanServer():
                     self.acts, 
                     self.config['custom_plan_logic_cls'](), 
                     self.config['custom_rollout_logic_cls'](), 
-                    env,
+                    self.env,
                     pln_ctx,
                     init_obs,
                     label='plan_server_'+str(self.idx),
@@ -1232,6 +1230,7 @@ class RolloutServer():
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         self.separate_hl_param = separate_hl_param
         self.device_id = device_id
+        self.env = config['sim_cls']()
         
         # Store timing parameters
         self.time_before_train = time_before_train
@@ -1279,6 +1278,7 @@ class RolloutServer():
                     self.model_save_path, 
                     self.acts, 
                     self.rollout_count,
+                    self.env,
                     animate_path=animate_path,
                     recur_hl=self.recur_hl,
                     return_frames=True,
@@ -2019,6 +2019,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     img_prefix = config.get('img_prefix', None)
     num_gpus = config.get('num_gpu', 1)
 
+    env = config['sim_cls']()
+
     # Read the domain file and extract action keys
     import json
     
@@ -2056,7 +2058,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         stats_dicts = []
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
-            _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+            _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, env, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
             stats_dicts.append(stats_dict)
 
         # Save stats_dicts to a JSON file
@@ -2317,7 +2319,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Run final rollouts with the trained model
     stats_dicts = []
     for i in range(num_rollouts):
-        _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, trial_path + "/weights", acts, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+        _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, trial_path + "/weights", acts, env, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
         stats_dicts.append(stats_dict)
 
     # Save stats_dicts to a JSON file
