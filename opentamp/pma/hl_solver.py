@@ -662,7 +662,7 @@ class FDSolver(FFSolver):
 
         with open(log_file, "w+") as f:
             try:
-                proc = subprocess.Popen(commands+pddl_files, stdout=f)
+                proc = subprocess.Popen(commands+pddl_files, stdout=f, start_new_session=True)
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
                 print('Error: FD solve timed out!')
@@ -671,7 +671,7 @@ class FDSolver(FFSolver):
                 try:
                     # Kill any remaining subprocess if it's still running
                     if 'proc' in locals() and proc.poll() is None:
-                        os.killpg(proc.pid, signal.SIGTERM)
+                        os.killpg(proc.pid, signal.SIGKILL)
                         proc.wait(timeout=5)  # Give it 5 seconds to terminate gracefully
                 except:
                     pass
