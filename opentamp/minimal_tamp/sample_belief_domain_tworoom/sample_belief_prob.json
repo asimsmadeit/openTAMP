@@ -23,14 +23,14 @@
         {
             "name": "room1",
             "type": "Room",
-            "value": [7.0, 4.0],
+            "value": [4.0, 4.0],
             "low_bound": [0.0, 0.0],
             "high_bound": [8.0, 8.0]
         },
         {
             "name": "room2",
             "type": "Room",
-            "value": [9.0, 4.0],
+            "value": [12.0, 4.0],
             "low_bound": [8.0, 0.0],
             "high_bound": [16.0, 8.0]
         },
@@ -38,8 +38,8 @@
             "name": "door1",
             "type": "Door",
             "value": [8.0, 4.0],
-            "low_bound": [8.0, 3.25],
-            "high_bound": [8.0, 4.75]
+            "low_bound": [8.0, 3.5],
+            "high_bound": [8.0, 4.5]
         }
     ],
     "init_preds": [
