@@ -120,6 +120,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         elif act_name == 'navigate_to_other_room':
             room_pose = plan.actions[act_num].params[2].value[:,0]
             return room_pose - plan.params['rob'].pose[:, t]
+        elif act_name == 'no-op':
+            return np.array([0.0, 0.0])
     
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
@@ -128,9 +130,6 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         tmp_pos = plan.params['rob'].pose[:, 0]
         for i in range(len(task_hist_arr)):
             sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))
-            
-            if ADD_NOOP and task_hist_arr[i] == len(acts) - 1:
-                continue
             
             rob_room = 0 if tmp_pos[0] < 8. else 1
             beliefs = env.belief_dict['rob']
