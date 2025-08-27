@@ -21,8 +21,8 @@ mp.set_start_method('spawn', force=True)
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
 GLOBAL_MEMORY_FRACTION = 0.4
-CLASS_REBALANCE = False
-NORMALIZE_ACTIONS = False
+CLASS_REBALANCE = True
+NORMALIZE_ACTIONS = True
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -115,7 +115,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     past_acts_list_idx_onehot = np.zeros(len(acts))
-    is_no_op = False
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
@@ -123,15 +122,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
     loaded_models = {}
 
     if separate_hl_param:
-        if ADD_NOOP:
-            act_names = acts[:-1] + ['hl'] + ['hl_param_' + act for act in acts[:-1]]
-        else:
-            act_names = acts + ['hl'] + ['hl_param_' + act for act in acts]
+        act_names = acts + ['hl'] + ['hl_param_' + act for act in acts]
     else:
-        if ADD_NOOP:
-            act_names = acts[:-1] + ['hl', 'hl_param']
-        else:
-            act_names = acts + ['hl', 'hl_param']
+        act_names = acts + ['hl', 'hl_param']
 
     for pol_name in act_names:
         lock = model_locks[pol_name] if model_locks else threading.Lock()
@@ -186,10 +179,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                 hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
-            if ADD_NOOP and hl_action == len(acts) - 1:
-                is_no_op = True
-                action = np.array([0.0, 0.0]) # set ll action to 0
-            if separate_hl_param and not is_no_op: # proceed with hl_param if not no-op
+            if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -218,24 +208,23 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
                         hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
                     except Exception:
                         pass
+    
+        ll_policy_name = acts[hl_action]
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
+        if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
+        else:
+            ll_obs_norm = ll_obs
+        ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
-        if not is_no_op:
-            ll_policy_name = acts[hl_action]
-            ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
-            if ll_policy_name in norm_means and ll_policy_name in norm_stds:
-                ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
-            else:
-                ll_obs_norm = ll_obs
-            ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
-            
-            with torch.no_grad():
-                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
-                # De-normalize low-level action if norms available
-                if ll_policy_name in act_means and ll_policy_name in act_stds:
-                    try:
-                        action = action * act_stds[ll_policy_name] + act_means[ll_policy_name]
-                    except Exception:
-                        pass
+        with torch.no_grad():
+            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
+            # De-normalize low-level action if norms available
+            if ll_policy_name in act_means and ll_policy_name in act_stds:
+                try:
+                    action = action * act_stds[ll_policy_name] + act_means[ll_policy_name]
+                except Exception:
+                    pass
         
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
@@ -250,13 +239,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, idx=0, animate_pat
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
         past_acts_list_idx_onehot = np.zeros(len(acts))
-        if is_no_op:
-            past_acts_list_idx_onehot[-1] = 1
-        else:
-            past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
+        past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
         past_task_param = hl_param
         past_action = action
-        is_no_op = False
 
         # Update observation
         observation = next_observation
@@ -2146,14 +2131,11 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     shared_datasets = {}
     shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
-        if ADD_NOOP:
-            acts_ops = acts[:-1]
-        else:
-            acts_ops = acts
-        for act in acts_ops:
+        for act in acts:
             shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
         shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
+    
     for act in acts:
         shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
 
