@@ -7,6 +7,7 @@ from opentamp.core.internal_repr.state import State
 from opentamp.core.internal_repr.plan import Plan
 import json
 import heapq
+DEBUG = False
 
 class Node:
     def __init__(self, plan, abstract_state, env, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
@@ -191,7 +192,7 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
     if init_plan is None:
         plan = planner.plan(ot_objs, label=label, plan_lock=plan_lock)
     else:
-        plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]), plan_lock=plan_lock) # TODO: how to do partial plan? use prefix? 
+        plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]), plan_lock=plan_lock)
     root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], env, custom_plan_logic, epsilon=0.01, start_act=start_act)
     if plan is None:
         print('Plan unsolvable from initial state!')
@@ -206,7 +207,8 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
         plan, num_solved_acts, failure_info, new_env = outcome
         fail_step = num_solved_acts + node.start_act
         if fail_step == len(plan.actions):
-            print('Plan solved!')
+            if DEBUG:
+                print('Plan solved!')
             return plan, new_env
         else:
             node.record_failure(fail_step, failure_info)
@@ -226,7 +228,8 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
                         plan_present = True
                         break
                 if not plan_present:
-                    print('Adding new node to queue from abstract state: ', new_abstract_state)
+                    if DEBUG:
+                        print('Adding new node to queue from abstract state: ', new_abstract_state)
                     child_node = Node(revised_plan, new_abstract_state, new_env, custom_plan_logic, alpha=fail_step, beta=node.beta, start_act=fail_step)
                     heapq.heappush(queue, (child_node.heuristic, child_node))
     

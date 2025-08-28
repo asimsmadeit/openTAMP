@@ -26,6 +26,7 @@ GLOBAL_MEMORY_FRACTION_TRAINING = 0.4
 GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
+DEBUG = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -464,7 +465,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
+    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
         self.states = manager.list([None] * max_size)
@@ -478,6 +479,7 @@ class ThreadSafeDataset(Dataset):
         self.validation_states = manager.list([None] * (max_size//4))
         self.validation_actions = manager.list([None] * (max_size//4))
         self.validation_ts = manager.list([None] * (max_size//4))
+        self.log_frequency = log_frequency
         self.img_prefix = img_prefix
         # Feature normalization
         self.feature_mean = None
@@ -828,7 +830,8 @@ class ThreadSafeDataset(Dataset):
                 self.class_counts[cid] = prev + cnt
                 self.total_class_count.value += cnt
 
-        print(f'Server: {self.policy_name} -- Utilization: states {self._filled_train.value}/{self.max_size} ({self._filled_train.value/self.max_size*100:.1f}%), val_states {self._filled_val.value}/{self.max_size//4} ({(self._filled_val.value/(self.max_size//4))*100:.1f}%)')
+        if self.log_frequency > 0 and self.sample_count % self.log_frequency == 0:
+            print(f'Server: {self.policy_name} -- Utilization: states {self._filled_train.value}/{self.max_size} ({self._filled_train.value/self.max_size*100:.1f}%), val_states {self._filled_val.value}/{self.max_size//4} ({(self._filled_val.value/(self.max_size//4))*100:.1f}%)')
 
         # Update normalization after adding samples
         if self.update_normalization_interval > 0 and self.sample_count % self.update_normalization_interval == 0:   
@@ -1112,7 +1115,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, start_time=None):
         """
         Initializes the PlanServer.
         
@@ -1145,6 +1148,7 @@ class PlanServer():
         self.time_before_rollout = time_before_rollout
         self.time_before_feedback = time_before_feedback
         self.total_run_time = total_run_time
+        self.start_time = start_time
 
     def run(self):
         """
@@ -1155,7 +1159,7 @@ class PlanServer():
         2. Collects training data from successful plans
         3. Shares collected data with the TrainServer
         """
-        start_time = time.time()
+        start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % (4 * 60) < (2*60)):
                 # Check if there's a trajectory to use
@@ -1165,7 +1169,8 @@ class PlanServer():
                     trajectory = self.trajectory_dataset.get_trajectory()
 
                 if trajectory is not None:
-                    print("loading from trajectory")
+                    if DEBUG:
+                        print("loading from trajectory")
                     init_obs = self.env.reset_to_state(trajectory[0].copy())
                 else:
                     init_obs = self.env.reset()[0]
@@ -1188,14 +1193,16 @@ class PlanServer():
                     plan_lock=self.plan_lock,
                 )
 
-                print('Plan Done!')
+                if DEBUG:
+                    print('Plan Done!')
 
                 # populate each training job
                 for pol_name, pol_samples in samples.items():
                     if pol_samples:
                         self.shared_datasets[pol_name].add_samples(pol_samples)
 
-                print('Samples added!')
+                if DEBUG:
+                    print('Samples added!')
 
                 gc.collect()
             else:
@@ -1220,7 +1227,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None):
+    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
         """
         Initializes the RolloutServer.
         
@@ -1268,6 +1275,7 @@ class RolloutServer():
         os.makedirs(self.gifs_dir, exist_ok=True)
 
         self.model_locks = model_locks
+        self.start_time = start_time
 
     def run(self):
         """
@@ -1278,7 +1286,7 @@ class RolloutServer():
         2. Collects statistics on policy performance
         3. Saves rollout animations
         """
-        start_time = time.time()
+        start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
             try:
                 # Run a rollout with the current model
@@ -1432,7 +1440,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
         """
         Initializes the TrainServer.
         
@@ -1483,6 +1491,7 @@ class TrainServer():
         self.time_before_feedback = time_before_feedback
         self.total_run_time = total_run_time
         self.device_id = device_id
+        self.start_time = start_time
 
     def compute_validation_loss(self):
         """
@@ -1521,8 +1530,8 @@ class TrainServer():
         # Initial training with existing data
         iter_num = 0
         iter_num_total = 0
-        start_time = time.time()
-
+        start_time = self.start_time if self.start_time is not None else time.time()
+        
         # Move model to GPU if available
         try:
             if torch.cuda.is_available():
@@ -1755,7 +1764,7 @@ class TrainServer():
                     # if len(self.shared_dataset) > 0:
                     #     # Get 20 random samples from the dataset
                     #     sample_states, sample_actions = self.shared_dataset.get_random_subset()
-                        
+                    #     
                     #     # Create a dictionary with the samples
                     #     samples_data = {
                     #         'states': sample_states.cpu().numpy() if isinstance(sample_states, torch.Tensor) else sample_states,
@@ -1763,15 +1772,15 @@ class TrainServer():
                     #         'timestamp': time.time(),
                     #         'iteration': iter_num
                     #     }
-                        
+                    #     
                     #     # Save to a pickle file
                     #     samples_path = os.path.join(self.samples_dir, f"{self.policy_name}_samples_{write_num}.pkl")
                     #     write_num += 1
-                        
+                    #     
                     #     import pickle
                     #     with open(samples_path, 'wb') as f:
                     #         pickle.dump(samples_data, f)
-                        
+                    #     
                     #     print(f"Sample datapoints saved to {samples_path}")
                     
                     # # Log model to wandb
@@ -2226,6 +2235,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     plan_server_flags = [manager.Value('b', True) for _ in range(num_plan_servers)]
     train_server_flags = [manager.Value('b', True) for _ in range(len(shared_datasets))]
     rollout_server_flags = [manager.Value('b', True) for _ in range(num_rollout_servers)]
+
+    # Establish a common start time for all servers and the parent
+    common_start_time = time.time()
+
     plan_servers = []
     for i in range(num_plan_servers):
         plan_servers.append(PlanServer(
@@ -2243,7 +2256,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             time_before_train=time_before_train,
             time_before_rollout=time_before_rollout,
             time_before_feedback=time_before_feedback,
-            total_run_time=total_run_time
+            total_run_time=total_run_time,
+            start_time=common_start_time
         ))
 
     # Move models to GPU if available and enabled in config
@@ -2258,7 +2272,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
         print("Initializing model training server for policy: ", policy)
-        device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus > 0) else None
+        device_id = (i % (num_gpus - 1)) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
         model_training_server = TrainServer(
             config['model_dict'][policy],
             shared_datasets[policy],
@@ -2273,7 +2287,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             time_before_rollout=time_before_rollout,
             time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
-            device_id=device_id
+            device_id=device_id,
+            start_time=common_start_time
         )
         model_training_servers.append(model_training_server)
 
@@ -2294,7 +2309,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             time_before_rollout=time_before_rollout,
             time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
-            device_id=(i % num_gpus) if (isinstance(num_gpus, int) and num_gpus > 0) else None
+            device_id=(num_gpus - 1) if (isinstance(num_gpus, int) and num_gpus > 0) else None,
+            start_time=common_start_time
         ))
 
     # --- Use multiprocessing.Process instead of threading.Thread ---
@@ -2318,7 +2334,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
 
     # Run for the specified time
     import time
-    start_time = time.time()
+    start_time = common_start_time
 
     try:
         # First phase: Only planning (no training or rollouts)
