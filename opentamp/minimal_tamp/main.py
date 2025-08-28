@@ -18,8 +18,6 @@ import importlib
 import multiprocessing as mp
 import gc
 mp.set_start_method('spawn', force=True)
-torch.set_num_threads(1)
-torch.set_num_interop_threads(1)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
@@ -509,6 +507,8 @@ class ThreadSafeDataset(Dataset):
         self._cached_action_std_t = None
         self._cached_feature_version = -1
         self._cached_action_version = -1
+        self.sample_count = 0
+        self.update_normalization_interval = 1000
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
@@ -810,11 +810,10 @@ class ThreadSafeDataset(Dataset):
         print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
 
         # Update normalization after adding samples
-        self.update_normalization()
-        # Save normalization stats every time the dataset is modified
-        self.save_normalization()
-
-        time.sleep(1)
+        if self.update_normalization_interval > 0 and self.sample_count % self.update_normalization_interval == 0:   
+            self.update_normalization()
+            self.save_normalization()
+        self.sample_count += 1
 
     def get_all_data(self):
         self.load_normalization()
