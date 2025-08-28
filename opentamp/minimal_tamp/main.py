@@ -2200,12 +2200,12 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
+    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
+        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
     
     for act in acts:
         shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
