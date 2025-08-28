@@ -91,14 +91,14 @@ class FloorplanEnvTworoom(gym.Env):
             render_output_fullroom = self.render(is_egocentric=False)
             render_output_egocentric = self.render(is_egocentric=True)
             if len(render_output_fullroom.shape) == 3:
-                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).astype(np.float32).copy()
+                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).copy()
             else:
-                render_output_fullroom = render_output_fullroom.astype(np.float32).copy()
+                render_output_fullroom = render_output_fullroom.copy()
             if len(render_output_egocentric.shape) == 3:
-                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).astype(np.float32).copy()
+                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).copy()
             else:
-                render_output_egocentric = render_output_egocentric.astype(np.float32).copy()
-            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) / 127.5 - 1. # returns standardized image
+                render_output_egocentric = render_output_egocentric.copy()
+            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) # returns standardized image
         else:
             render_output = self.render()
             # Transpose from (H,W,C) to (C,H,W) and flatten
