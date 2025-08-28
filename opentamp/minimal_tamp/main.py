@@ -508,7 +508,7 @@ class ThreadSafeDataset(Dataset):
         self._cached_feature_version = -1
         self._cached_action_version = -1
         self.sample_count = 0
-        self.update_normalization_interval = 1000
+        self.update_normalization_interval = 10
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
