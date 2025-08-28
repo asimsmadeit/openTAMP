@@ -579,6 +579,7 @@ class FloorplanEnvTworoom(gym.Env):
     
     def render(self, mode='rgb', is_egocentric=True):
         ## simply do the environment with an added dot for the current location of the objcet
+        self._ensure_surfaces()
         sq_height = self.sq_height
         width, height = int(sq_height), int(sq_height)
         screen = self._screen
@@ -766,6 +767,34 @@ class FloorplanEnvTworoom(gym.Env):
     
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # Drop non-picklable pygame Surfaces; they will be recreated lazily
+        state['_screen'] = None
+        state['_particle_surface'] = None
+        state['_cone_surface'] = None
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # Surfaces are recreated lazily on first render
+
+    def _ensure_surfaces(self):
+        if getattr(self, '_screen', None) is None:
+            if not pygame.get_init():
+                pygame.init()
+            self.sq_height = getattr(self, 'sq_height', 64.)
+            self.edge_width = getattr(self, 'edge_width', 2.)
+            wh = (int(self.sq_height), int(self.sq_height))
+            self._screen = pygame.Surface(wh)
+            self._particle_surface = pygame.Surface(wh, pygame.SRCALPHA)
+            self._cone_surface = pygame.Surface(wh, pygame.SRCALPHA)
+
+    def close(self):
+        for attr in ("_screen", "_particle_surface", "_cone_surface"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
 
 class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
     def reset(self, seed=None):
