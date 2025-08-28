@@ -466,17 +466,17 @@ class ThreadSafeDataset(Dataset):
     def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
-        self.states = manager.list()
-        self.actions = manager.list()
-        self.ts = manager.list()
+        self.states = manager.list([None] * max_size)
+        self.actions = manager.list([None] * max_size)
+        self.ts = manager.list([None] * max_size)
         self.max_size = max_size
         self.is_sequence = manager.Value('b', False)
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
         self.validation_split = validation_split
-        self.validation_states = manager.list()
-        self.validation_actions = manager.list()
-        self.validation_ts = manager.list()
+        self.validation_states = manager.list([None] * (max_size//4))
+        self.validation_actions = manager.list([None] * (max_size//4))
+        self.validation_ts = manager.list([None] * (max_size//4))
         self.img_prefix = img_prefix
         # Feature normalization
         self.feature_mean = None
@@ -487,6 +487,11 @@ class ThreadSafeDataset(Dataset):
         # Class counts for classification tasks (e.g., 'hl')
         self.class_counts = manager.dict()  # key: int class id, value: count
         self.total_class_count = manager.Value('i', 0)
+        # Ring buffer pointers (train/val)
+        self._w_train = manager.Value('i', 0)
+        self._filled_train = manager.Value('i', 0)
+        self._w_val = manager.Value('i', 0)
+        self._filled_val = manager.Value('i', 0)
         # Action normalization (for continuous policies)
         self.action_mean = None
         self.action_std = None
@@ -757,38 +762,56 @@ class ThreadSafeDataset(Dataset):
                     pass
         
         with self.data_lock:
-            if is_validation:
-                if self.is_sequence.value:
-                    self.validation_states.extend([state_tensors[-1]])
-                    self.validation_actions.extend([action_tensors])
-                    self.validation_ts.extend(np.array([t_tensors]))
+            if self.is_sequence.value: # for sequences, store the entire sequences, as well as actions and timestep masks
+                if is_validation:
+                    cap = self.max_size // 4
+                    pos = self._w_val.value % cap
+                    s_store = state_tensors[-1]
+                    a_store = action_tensors
+                    t_store = t_tensors
+                    self.validation_states[pos] = s_store
+                    self.validation_actions[pos] = a_store
+                    self.validation_ts[pos] = t_store
+                    self._w_val.value = (self._w_val.value + 1) % (cap * 2)
+                    self._filled_val.value = min(self._filled_val.value + 1, cap)
                 else:
-                    self.validation_states.extend(state_tensors)
-                    self.validation_actions.extend(action_tensors)
-                    self.validation_ts.extend(t_tensors)
-            else:
-                if self.is_sequence.value:
-                    self.states.extend([state_tensors[-1]])
-                    self.actions.extend([action_tensors])
-                    self.ts.extend(np.array([t_tensors]))
-                else:
-                    self.states.extend(state_tensors)
-                    self.actions.extend(action_tensors)
-                    self.ts.extend(t_tensors)
+                    cap = self.max_size
+                    pos = self._w_train.value % cap
+                    s_store = state_tensors[-1]
+                    a_store = action_tensors
+                    t_store = t_tensors
+                    self.states[pos] = s_store
+                    self.actions[pos] = a_store
+                    self.ts[pos] = t_store
+                    self._w_train.value = (self._w_train.value + 1) % (cap * 2)
+                    self._filled_train.value = min(self._filled_train.value + 1, cap)
 
-            # Explicitly deallocate memory for removed validation data
-            if len(self.validation_states) > self.max_size//4:
-                with self.data_lock:
-                    del self.validation_states[:-self.max_size//4]
-                    del self.validation_actions[:-self.max_size//4]
-                    del self.validation_ts[:-self.max_size//4]
-            
-            # Explicitly deallocate memory for removed training data
-            if len(self.states) > self.max_size:
-                with self.data_lock:
-                    del self.states[:-self.max_size]
-                    del self.actions[:-self.max_size]
-                    del self.ts[:-self.max_size]
+            else:
+                if is_validation:
+                    cap = self.max_size // 4
+                    for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                        pos = self._w_val.value % cap
+                        # For sequences, store last element only (previous behavior)
+                        s_store = s
+                        a_store = a
+                        t_store = tt
+                        self.validation_states[pos] = s_store
+                        self.validation_actions[pos] = a_store
+                        self.validation_ts[pos] = t_store
+                        self._w_val.value = (self._w_val.value + 1) % (cap * 2)
+                        self._filled_val.value = min(self._filled_val.value + 1, cap)
+                else:
+                    cap = self.max_size
+                    for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                        pos = self._w_train.value % cap
+                        s_store = s
+                        a_store = a
+                        t_store = tt
+                        self.states[pos] = s_store
+                        self.actions[pos] = a_store
+                        self.ts[pos] = t_store
+                        self._w_train.value = (self._w_train.value + 1) % (cap * 2)
+                        self._filled_train.value = min(self._filled_train.value + 1, cap)
 
             # Trigger garbage collection in the manager process after large mutations
             try:
@@ -804,7 +827,7 @@ class ThreadSafeDataset(Dataset):
                 self.class_counts[cid] = prev + cnt
                 self.total_class_count.value += cnt
 
-        print(f'Server: {self.policy_name} -- Utilization: states {len(self.states)}/{self.max_size} ({len(self.states)/self.max_size*100:.1f}%), val_states {len(self.validation_states)}/{self.max_size//4} ({len(self.validation_states)/(self.max_size//4)*100:.1f}%)')
+        print(f'Server: {self.policy_name} -- Utilization: states {self._filled_train.value}/{self.max_size} ({self._filled_train.value/self.max_size*100:.1f}%), val_states {self._filled_val.value}/{self.max_size//4} ({(self._filled_val.value/(self.max_size//4))*100:.1f}%)')
 
         # Update normalization after adding samples
         if self.update_normalization_interval > 0 and self.sample_count % self.update_normalization_interval == 0:   
@@ -814,33 +837,65 @@ class ThreadSafeDataset(Dataset):
 
     def get_all_data(self):
         self.load_normalization()
-
-        # Normalize states and return
         with self.data_lock:
-            norm_states = [self.normalize_state(s) for s in self.states]
-            norm_actions = [self.normalize_action(a) for a in self.actions]
-            return norm_states, norm_actions
+            cap = self.max_size
+            filled = int(self._filled_train.value)
+            if filled == 0:
+                return [], []
+            start = (int(self._w_train.value) - filled) % (cap * 2)
+            out_s, out_a = [], []
+            for i in range(filled):
+                idx = (start + i) % cap
+                s = self.states[idx]
+                a = self.actions[idx]
+                if s is None or a is None:
+                    continue
+                out_s.append(self.normalize_state(s))
+                out_a.append(self.normalize_action(a))
+            return out_s, out_a
     
     def get_validation_data(self):
         self.load_normalization()
-
         with self.data_lock:
-            norm_states = [self.normalize_state(s) for s in self.validation_states]
-            norm_actions = [self.normalize_action(a) for a in self.validation_actions]
-            return norm_states, norm_actions
+            cap = self.max_size // 4
+            filled = int(self._filled_val.value)
+            if filled == 0:
+                return [], []
+            start = (int(self._w_val.value) - filled) % (cap * 2)
+            out_s, out_a = [], []
+            for i in range(filled):
+                idx = (start + i) % cap
+                s = self.validation_states[idx]
+                a = self.validation_actions[idx]
+                if s is None or a is None:
+                    continue
+                out_s.append(self.normalize_state(s))
+                out_a.append(self.normalize_action(a))
+            return out_s, out_a
     
     def get_validation_subset(self):
         self.load_normalization()
-
-        if not self.validation_states:
-            return None, None
-
         with self.data_lock:
-            indices = np.random.choice(max(len(self.validation_states), self.batch_size), self.batch_size, replace=True)
-
-            selected_states = [self.normalize_state(torch.tensor(self.validation_states[i])) for i in indices]
-            selected_actions = [self.normalize_action(torch.tensor(self.validation_actions[i])) for i in indices]
-            selected_ts = [self.validation_ts[i] for i in indices]
+            cap = self.max_size // 4
+            filled = int(self._filled_val.value)
+            if filled == 0:
+                return None, None
+            idxs = np.random.randint(0, filled, size=min(self.batch_size, filled))
+            # map to ring
+            start = (int(self._w_val.value) - filled) % (cap * 2)
+            selected_states = []
+            selected_actions = []
+            selected_ts = []
+            for off in idxs:
+                i = (start + int(off)) % cap
+                s = self.validation_states[i]
+                a = self.validation_actions[i]
+                t = self.validation_ts[i]
+                if s is None or a is None:
+                    continue
+                selected_states.append(self.normalize_state(torch.tensor(s)))
+                selected_actions.append(self.normalize_action(torch.tensor(a)))
+                selected_ts.append(t)
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
@@ -935,15 +990,27 @@ class ThreadSafeDataset(Dataset):
         )
 
     def get_random_subset(self):
-        if not self.states:
-            return None, None
-        
+        self.load_normalization()
         with self.data_lock:
-            indices = np.random.choice(max(len(self.states), self.batch_size), self.batch_size, replace=True)
-            
-            selected_states = [self.normalize_state(torch.tensor(self.states[i], device=self.device)) for i in indices]
-            selected_actions = [self.normalize_action(torch.tensor(self.actions[i], device=self.device)) for i in indices]
-            selected_ts = [self.ts[i] for i in indices]
+            cap = self.max_size
+            filled = int(self._filled_train.value)
+            if filled == 0:
+                return None, None
+            idxs = np.random.randint(0, filled, size=min(self.batch_size, filled))
+            start = (int(self._w_train.value) - filled) % (cap * 2)
+            selected_states = []
+            selected_actions = []
+            selected_ts = []
+            for off in idxs:
+                i = (start + int(off)) % cap
+                s = self.states[i]
+                a = self.actions[i]
+                t = self.ts[i]
+                if s is None or a is None:
+                    continue
+                selected_states.append(self.normalize_state(torch.tensor(s, device=self.device)))
+                selected_actions.append(self.normalize_action(torch.tensor(a, device=self.device)))
+                selected_ts.append(t)
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
@@ -964,49 +1031,10 @@ class ThreadSafeDataset(Dataset):
                     # More sophisticated data augmentation for sequences
                     augmented_s = s.clone()
                     
-                    # 1. Gaussian noise with varying intensity
-                    # noise_std = np.random.uniform(0.05, 0.15)
-                    # noise = torch.normal(0, noise_std, s.shape, device=self.device)
-                    # augmented_s = augmented_s + noise
-                    
-                    # 2. Random temporal dropout (randomly zero out some timesteps)
-                    # if s.shape[0] > 1 and np.random.random() < 0.3:
-                    #     dropout_prob = np.random.uniform(0.1, 0.2)
-                    #     dropout_mask = torch.rand(s.shape[0], 1, device=self.device) > dropout_prob
-                    #     augmented_s = augmented_s * dropout_mask
-                    
-                    # # 3. Random temporal shift (circular shift)
-                    # if s.shape[0] > 2 and np.random.random() < 0.2:
-                    #     shift_amount = np.random.randint(1, min(3, s.shape[0]))
-                    #     augmented_s = torch.roll(augmented_s, shift_amount, dims=0)
-                    
-                    # 4. Feature-wise scaling
-                    # if np.random.random() < 0.3:
-                    #     scale_factor = torch.normal(1.0, 0.1, (1, s.shape[1]), device=self.device)
-                    #     scale_factor = torch.clamp(scale_factor, 0.8, 1.2)
-                    #     augmented_s = augmented_s * scale_factor
-                    
                     sequence_lengths.append(s.shape[0])
                 else:
                     # More sophisticated data augmentation for single states
                     augmented_s = s.clone()
-                    
-                    # 1. Gaussian noise with varying intensity
-                    # noise_std = np.random.uniform(0.05, 0.15)
-                    # noise = torch.normal(0, noise_std, s.shape, device=self.device)
-                    # augmented_s = augmented_s + noise
-                    
-                    # # 2. Feature-wise scaling
-                    # if np.random.random() < 0.4:
-                    #     scale_factor = torch.normal(1.0, 0.1, s.shape, device=self.device)
-                    #     scale_factor = torch.clamp(scale_factor, 0.8, 1.2)
-                    #     augmented_s = augmented_s * scale_factor
-                    
-                    # 3. Random feature dropout
-                    # if np.random.random() < 0.2:
-                    #     dropout_prob = np.random.uniform(0.05, 0.15)
-                    #     dropout_mask = torch.rand(s.shape, device=self.device) > dropout_prob
-                    #     augmented_s = augmented_s * dropout_mask
                     
                     # Convert to sequence of length 1
                     augmented_s = augmented_s.unsqueeze(0)
