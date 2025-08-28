@@ -17,6 +17,7 @@ import glob
 import importlib
 import multiprocessing as mp
 import gc
+from multiprocessing.managers import SyncManager
 mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
@@ -509,6 +510,7 @@ class ThreadSafeDataset(Dataset):
         self._cached_action_version = -1
         self.sample_count = 0
         self.update_normalization_interval = 10
+        self._manager = manager
 
     def update_normalization(self):
         # Compute mean and std over all states (training + validation), supporting variable-length sequences
@@ -799,6 +801,12 @@ class ThreadSafeDataset(Dataset):
                     del self.states[:-self.max_size]
                     del self.actions[:-self.max_size]
                     del self.ts[:-self.max_size]
+
+            # Trigger garbage collection in the manager process after large mutations
+            try:
+                self._manager.gc_collect()
+            except Exception:
+                pass
 
         # Merge local class counts into shared counts
         if self.policy_name == 'hl' and local_counts:
@@ -2141,7 +2149,11 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         return 
 
     # --- Multiprocessing Manager for shared objects ---
-    manager = mp.Manager()
+    class _OTManager(SyncManager):
+        pass
+    _OTManager.register('gc_collect', callable=gc.collect)
+    manager = _OTManager()
+    manager.start()
 
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
@@ -2316,6 +2328,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     for rollout_process in rollout_processes:
         if rollout_process.is_alive():
             rollout_process.join()
+    try:
+        manager.shutdown()
+    except Exception:
+        pass
 
     # Run final rollouts with the trained model
     stats_dicts = []
