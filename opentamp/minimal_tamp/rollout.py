@@ -5,6 +5,7 @@ import numpy as np
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 100 # full length of plan
 ADD_NOOP = False
+DEBUG = False
 
 def retime_trajectory(plan, custom_rollout_logic, act_idx):
     retimed_actions = []
@@ -161,7 +162,8 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                 pred['pred'].env = env.pln_ctx
 
             if len(act.get_failed_preds(priority=4)) > 0:
-                print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
+                if DEBUG:
+                    print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
             current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
@@ -187,7 +189,8 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             ot_objs.problem = new_prob
             start_act = act_idx
 
-            print('Replanning from failure point in execution monitoring: ', new_abstract_state)
+            if DEBUG:
+                print('Replanning from failure point in execution monitoring: ', new_abstract_state)
             plan, _ = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock) # if failed, re-plan from the initial state
 
             if plan is None:

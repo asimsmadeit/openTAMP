@@ -22,7 +22,8 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
-GLOBAL_MEMORY_FRACTION = 0.4
+GLOBAL_MEMORY_FRACTION_TRAINING = 0.4
+GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 
@@ -92,13 +93,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=device_id)
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=device_id)
             except Exception:
                 pass
         else:
             device = torch.device("cuda")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=0)
             except Exception:
                 pass
     else:
@@ -301,13 +302,13 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=device_id)
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=device_id)
             except Exception:
                 pass
         else:
             device = torch.device("cuda")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=0)
             except Exception:
                 pass
     else:
@@ -1526,9 +1527,9 @@ class TrainServer():
         try:
             if torch.cuda.is_available():
                 if self.device_id is not None:
-                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=self.device_id)
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING, device=self.device_id)
                 else:
-                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION, device=0)
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING, device=0)
         except Exception:
             pass
         cuda_is_available = torch.cuda.is_available()
@@ -1550,7 +1551,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
+            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % (4 * 60) > (2*60)):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
