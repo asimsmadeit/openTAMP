@@ -1,13 +1,11 @@
 import opentamp
 import subprocess
 import random
-import matplotlib.pyplot as plt
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 import io
 import cv2
-import matplotlib.pyplot as plt
 import torch
 from shapely.geometry import LineString, Point, Polygon
 import pygame
@@ -574,6 +572,12 @@ class FloorplanEnvTworoom(gym.Env):
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb', is_egocentric=True):
+        # Clear pygame cache to ensure fresh rendering
+        pygame.display.get_surface()
+        if pygame.display.get_surface() is not None:
+            pygame.display.quit()
+        pygame.display.init()
+        
         ## simply do the environment with an added dot for the current location of the objcet
         sq_height = 64.
         width, height = sq_height, sq_height
