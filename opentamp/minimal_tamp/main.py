@@ -2237,6 +2237,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     rollout_server_flags = [manager.Value('b', True) for _ in range(num_rollout_servers)]
 
     # Establish a common start time for all servers and the parent
+    import time
     common_start_time = time.time()
 
     plan_servers = []
@@ -2333,7 +2334,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         rollout_processes.append(rollout_process)
 
     # Run for the specified time
-    import time
     start_time = common_start_time
 
     try:
