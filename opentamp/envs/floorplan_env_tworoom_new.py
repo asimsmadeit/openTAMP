@@ -68,6 +68,12 @@ class FloorplanEnvTworoom(gym.Env):
         self.sample_path_tail = []
         self.active_waypoint_idx = 0
         self.view_radius = 1.5
+        # Preallocate reusable PyGame Surfaces for rendering
+        self.sq_height = 64.
+        self.edge_width = 2.
+        self._screen = pygame.Surface((int(self.sq_height), int(self.sq_height)))
+        self._particle_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
+        self._cone_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
 
     def compute_observation(self):
         # obs_arr = [self.position]
@@ -77,9 +83,9 @@ class FloorplanEnvTworoom(gym.Env):
         # else:
         #     obs_arr.append(np.array([-10., -10.]))
         #     obs_arr.append(np.array([-10., -10.]))
-
+        
         # # obs_arr.append(np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]))
-
+        
         if IS_TWOIM:
             # return two images, one of the full room and one of the egocentric view, for two-view model
             render_output_fullroom = self.render(is_egocentric=False)
@@ -572,18 +578,12 @@ class FloorplanEnvTworoom(gym.Env):
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb', is_egocentric=True):
-        # Clear pygame cache to ensure fresh rendering
-        pygame.display.get_surface()
-        if pygame.display.get_surface() is not None:
-            pygame.display.quit()
-        pygame.display.init()
-        
         ## simply do the environment with an added dot for the current location of the objcet
-        sq_height = 64.
-        width, height = sq_height, sq_height
-        screen = pygame.Surface((sq_height, sq_height))
+        sq_height = self.sq_height
+        width, height = int(sq_height), int(sq_height)
+        screen = self._screen
 
-        edge_width = 2.
+        edge_width = self.edge_width
 
         # Set up colors
         black = (0, 0, 0)
@@ -622,7 +622,8 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw the first 100 particles as very faint dots
         particle_color_unseen = (128, 128, 128)  # Gray with low alpha for faintness
         particle_color_seen = (255, 165, 150)  # Orange with low alpha for faintness
-        particle_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
+        particle_surface = self._particle_surface  # Reuse
+        particle_surface.fill((0, 0, 0, 0))  # Clear with full transparency
 
         pixel_particles = []
         for i in range(min(100, len(self.particles))):
@@ -655,7 +656,8 @@ class FloorplanEnvTworoom(gym.Env):
         ang1 = -self.curr_angle  - np.pi/4
         ang2 = -self.curr_angle  + np.pi/4
 
-        cone_surface = pygame.Surface((width, height), pygame.SRCALPHA)  # Enable alpha
+        cone_surface = self._cone_surface  # Reuse
+        cone_surface.fill((0, 0, 0, 0))  # Clear with full transparency
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
         arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
