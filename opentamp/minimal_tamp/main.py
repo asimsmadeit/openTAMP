@@ -1156,7 +1156,7 @@ class PlanServer():
         """
         start_time = time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_rollout and (time.time() - start_time) % (4 * 60) < (2*60)):
+            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % (4 * 60) < (2*60)):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
@@ -1550,7 +1550,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_rollout or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
+            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_train and (time.time() - start_time) % (4 * 60) > (2*60)):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
