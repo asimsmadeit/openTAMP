@@ -578,6 +578,8 @@ class FloorplanEnvTworoom(gym.Env):
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb', is_egocentric=True):
+        pygame.event.pump()
+        
         ## simply do the environment with an added dot for the current location of the objcet
         self._ensure_surfaces()
         sq_height = self.sq_height

@@ -18,6 +18,8 @@ import importlib
 import multiprocessing as mp
 import gc
 mp.set_start_method('spawn', force=True)
+torch.set_num_threads(1)
+torch.set_num_interop_threads(1)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
