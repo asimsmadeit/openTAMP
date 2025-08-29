@@ -8,6 +8,7 @@ from opentamp.core.internal_repr.plan import Plan
 import json
 import heapq
 DEBUG = False
+MAX_REFINE_STEPS = 100
 
 class Node:
     def __init__(self, plan, abstract_state, env, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
@@ -199,7 +200,8 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
         return None, env
     queue = []  # Priority queue
     heapq.heappush(queue, (root_node.heuristic, root_node))
-    while queue:
+    num_refine_steps = 0
+    while queue and num_refine_steps < MAX_REFINE_STEPS:
         node = heapq.heappop(queue)[1]
         outcome = node.next_outcome()
         if outcome is None:
@@ -232,7 +234,7 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
                         print('Adding new node to queue from abstract state: ', new_abstract_state)
                     child_node = Node(revised_plan, new_abstract_state, new_env, custom_plan_logic, alpha=fail_step, beta=node.beta, start_act=fail_step)
                     heapq.heappush(queue, (child_node.heuristic, child_node))
-    
+        num_refine_steps += 1
     print('No plan found')
     return None, env
 

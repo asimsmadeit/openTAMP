@@ -1194,6 +1194,10 @@ class PlanServer():
                     plan_lock=self.plan_lock,
                 )
 
+                if plan is None:
+                    print("PLAN UNSOLVABLE -- SKIPPING SOLVE")
+                    continue
+
                 if DEBUG:
                     print('Plan Done!')
 
@@ -2198,6 +2202,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             separate_hl_param=separate_hl_param
         )
 
+        if plan is None:
+            print("PLAN UNSOLVABLE")
+            return
+
         if frames:
             save_gif(frames, trial_path + "/GIFs", 0)
             
@@ -2351,6 +2359,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
                 training_process.start()
             while time.time() - start_time < min(time_before_rollout, total_run_time):
                 remaining = min(time_before_rollout, total_run_time) - (time.time() - start_time)
+                # Crash detection: if any training process has crashed, log and continue
+                for idx, p in enumerate(training_processes):
+                    if p.exitcode is not None and p.exitcode != 0:
+                        print(f"Warning: TrainServer[{idx}] crashed with exit code {p.exitcode}")
                 if remaining > 0:
                     print(f"Training phase: {remaining/60:.1f} minutes remaining before rollouts start")
                     time.sleep(min(60, remaining))  # Update every minute or at the end
@@ -2360,6 +2372,14 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
                 rollout_process.start()
             while time.time() - start_time < total_run_time:
                 remaining = total_run_time - (time.time() - start_time)
+                # Crash detection: if any rollout process has crashed, log and continue
+                for idx, p in enumerate(rollout_processes):
+                    if p.exitcode is not None and p.exitcode != 0:
+                        print(f"Warning: RolloutServer[{idx}] crashed with exit code {p.exitcode}")
+                # Also monitor plan servers during this phase
+                for idx, p in enumerate(data_processes):
+                    if p.exitcode is not None and p.exitcode != 0:
+                        print(f"Warning: PlanServer[{idx}] crashed with exit code {p.exitcode}")
                 if remaining > 0:
                     print(f"Rollout phase: {remaining/60:.1f} minutes remaining")
                     time.sleep(min(60, remaining))  # Update every minute or at the end
@@ -2379,15 +2399,43 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             model_training_server.stop()
         for rollout_server in rollout_servers:
             rollout_server.stop()
-    # Wait for processes to finish
-    for data_process in data_processes:
-        data_process.join()
-    for training_process in training_processes:
-        if training_process.is_alive():
-            training_process.join()
-    for rollout_process in rollout_processes:
-        if rollout_process.is_alive():
-            rollout_process.join()
+    # Wait for processes to finish with timeouts and forced termination
+    def _join_with_timeout(proc, label, timeout=60):
+        try:
+            proc.join(timeout)
+            if proc.is_alive():
+                print(f"{label} (pid={proc.pid}) did not exit within {timeout}s; terminating...")
+                try:
+                    proc.terminate()
+                except Exception as e:
+                    print(f"Error terminating {label}: {e}")
+                proc.join(10)
+                if proc.is_alive():
+                    print(f"{label} (pid={proc.pid}) still alive; killing...")
+                    try:
+                        if hasattr(proc, 'kill'):
+                            proc.kill()
+                        else:
+                            import os, signal
+                            os.kill(proc.pid, signal.SIGKILL)
+                    except Exception as e:
+                        print(f"Error killing {label}: {e}")
+                    proc.join(5)
+        except Exception as e:
+            print(f"Error joining {label}: {e}")
+
+    for idx, p in enumerate(data_processes):
+        _join_with_timeout(p, f"PlanServer[{idx}]")
+        if p.exitcode is not None and p.exitcode != 0:
+            print(f"PlanServer[{idx}] exited with code {p.exitcode}")
+    for idx, p in enumerate(training_processes):
+        _join_with_timeout(p, f"TrainServer[{idx}]")
+        if p.exitcode is not None and p.exitcode != 0:
+            print(f"TrainServer[{idx}] exited with code {p.exitcode}")
+    for idx, p in enumerate(rollout_processes):
+        _join_with_timeout(p, f"RolloutServer[{idx}]")
+        if p.exitcode is not None and p.exitcode != 0:
+            print(f"RolloutServer[{idx}] exited with code {p.exitcode}")
     try:
         manager.shutdown()
     except Exception:
