@@ -151,7 +151,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 if j == 0:
                     sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
                 else:
-                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), None, i))  ## for repeated samples, due to canonicalization, dont want to repeat nones
+                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.nan, i))  ## for repeated samples, due to canonicalization, dont want to repeat nans
             
             tmp_pos += actions_hist_arr[i]
 
