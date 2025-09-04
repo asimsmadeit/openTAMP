@@ -138,8 +138,12 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             num_samples = 5 if is_task_change else 1
             
             for j in range(num_samples):
-                sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
+                if j == 0:
+                    sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
+                    sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
+                else:
+                    sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), np.nan, i))
+                    sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), np.nan, i))
 
                 # Process observation and add to action-specific sample dictionary, predicting the actual actions
                 processed_obs = self.postproc_obs(
@@ -148,10 +152,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                     acts[task_hist_arr[i]]
                 )
 
-                if j == 0:
-                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
-                else:
-                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.nan, i))  ## for repeated samples, due to canonicalization, dont want to repeat nans
+                sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
             
             tmp_pos += actions_hist_arr[i]
 
