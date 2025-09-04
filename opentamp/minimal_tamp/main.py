@@ -771,7 +771,7 @@ class ThreadSafeDataset(Dataset):
                     cap = self.max_size // 4
                     pos = self._w_val.value % cap
                     s_store = state_tensors[-1]
-                    a_store = action_tensors
+                    a_store = [a for a in action_tensors if a is not None]
                     t_store = t_tensors
                     self.validation_states[pos] = s_store
                     self.validation_actions[pos] = a_store
@@ -782,7 +782,7 @@ class ThreadSafeDataset(Dataset):
                     cap = self.max_size
                     pos = self._w_train.value % cap
                     s_store = state_tensors[-1]
-                    a_store = action_tensors
+                    a_store = [a for a in action_tensors if a is not None]
                     t_store = t_tensors
                     self.states[pos] = s_store
                     self.actions[pos] = a_store

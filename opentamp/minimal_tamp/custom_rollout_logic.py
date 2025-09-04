@@ -137,9 +137,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 is_task_change = param_diff > 1.0  # threshold for significant parameter change
             num_samples = 5 if is_task_change else 1
             
-            for _ in range(num_samples):
-                sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))
-                
+            for j in range(num_samples):
+                sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
                 sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
 
                 # Process observation and add to action-specific sample dictionary, predicting the actual actions
@@ -148,7 +147,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                     task_param_hist_arr[i], 
                     acts[task_hist_arr[i]]
                 )
-                sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
+
+                if j == 0:
+                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
+                else:
+                    sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), None, i))  ## for repeated samples, due to canonicalization, dont want to repeat nones
             
             tmp_pos += actions_hist_arr[i]
 
@@ -181,10 +184,14 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
 
-        for _ in range(2):
-            new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
-            obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
-            past_action = np.array([0.0, 0.0])
+        # for _ in range(2):
+        #     new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
+        #     obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
+        #     past_action = np.array([0.0, 0.0])
+
+        for i in range(len(sim_cls.particles)):
+            if x0[22 + i] == 0. and sim_cls.is_in_view(sim_cls.particles[i]):
+                x0[22 + i] = 1. # update visitation mask
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
@@ -222,11 +229,6 @@ class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
             obs, _, _, _, _ = sim_cls.step(act)
             past_action = act
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
-
-        for _ in range(2):
-            new_obs_hist.append(np.concatenate([obs, past_task_param, past_action]))
-            obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
-            past_action = np.array([0.0, 0.0])
 
         x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
 
