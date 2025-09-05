@@ -739,16 +739,20 @@ class ThreadSafeDataset(Dataset):
                     action_tensor = np.array([action], dtype=np.int64)
                 else:
                     action_tensor = np.array(action, dtype=np.float32)
+            else:
+                action_tensor = None
 
             # Update streaming stats from this sample (sequence-aware)
             self._update_state_running(state_tensor)
-            self._update_action_running(action_tensor)
+            if action_tensor is not None:
+                self._update_action_running(action_tensor)
 
             state_tensors.append(state_tensor)
-            action_tensors.append(action_tensor)
+            if action_tensor is not None:
+                action_tensors.append(action_tensor)
             t_tensors.append(t)
             # Update local class counts for HL dataset only
-            if self.policy_name == 'hl':
+            if self.policy_name == 'hl' and action_tensor is not None:
                 try:
                     # Try to extract a scalar class id
                     if isinstance(action, (int, np.integer)):
