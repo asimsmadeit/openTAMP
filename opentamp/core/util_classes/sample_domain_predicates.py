@@ -235,22 +235,107 @@ class CertainTargPosition(ExprPredicate):
     def test(self, time, negated=False, tol=None):
         # Compute the mean of the robot belief
         rob_belief = self.env.belief_dict[self.robot.name]
-        mean_position = np.mean(rob_belief, axis=0)
+
+        # Subsample 100 particles for density computation
+        sample_size = min(100, len(rob_belief))
+        sample_indices = np.random.choice(len(rob_belief), size=sample_size, replace=False)
+        rob_belief_sample = rob_belief[sample_indices]
         
-        # Calculate the absolute deviation from the mean for each particle
-        deviations = np.abs(rob_belief - mean_position)
+        # Find the highest density point within ball of radius 0.5 
+        highest_density = 0
+        highest_density_position = np.mean(rob_belief, axis=0)  # fallback to mean
+        
+        for particle in rob_belief_sample:
+            # Count particles within radius 0.5 of this particle
+            distances = np.linalg.norm(rob_belief - particle, axis=1)
+            density = np.sum(distances <= 0.5)
+            
+            if density > highest_density:
+                highest_density = density
+                highest_density_position = particle
+
+        # Calculate the absolute deviation from the highest density position for each particle
+        deviations = np.abs(rob_belief - highest_density_position)
         
         # Count particles that deviate by more than 0.1 in either coordinate
         exceeds_threshold = np.logical_or(
-            deviations[:, 0] > 0.15,
-            deviations[:, 1] > 0.15
+            deviations[:, 0] > 0.3,
+            deviations[:, 1] > 0.3
         )
         
         # Calculate the portion of particles that exceed the threshold
         portion_deviating = np.sum(exceeds_threshold) / len(rob_belief)
-        
+
         # Return True if the belief is certain enough (low deviation)
         return not negated if portion_deviating < 0.05 else negated
+
+class CertainTargInRooms(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargInRooms, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Get the robot belief particles
+        rob_belief = self.env.belief_dict[self.robot.name]
+        
+        # Count particles where both x and y coordinates are above 0.0
+        particles_above_zero = np.sum((rob_belief[:, 0] >= 0.0) & (rob_belief[:, 1] >= 0.0))
+        
+        # Calculate the portion of particles above 0.0
+        portion_above_zero = particles_above_zero / len(rob_belief)
+
+        # Return True if 95% or more particles are above 0.0
+        return not negated if portion_above_zero >= 0.95 else negated
+
+class CertainTargNotInRooms(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1)) # output of fcn should be zero
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargNotInRooms, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Get the robot belief particles
+        rob_belief = self.env.belief_dict[self.robot.name]
+        
+        # Count particles where both x and y coordinates are below 0.0
+        particles_below_zero = np.sum((rob_belief[:, 0] < 0.0) & (rob_belief[:, 1] < 0.0))
+        
+        # Calculate the portion of particles below 0.0
+        portion_below_zero = particles_below_zero / len(rob_belief)
+
+        # Return True if 95% or more particles are below 0.0
+        return not negated if portion_below_zero >= 0.95 else negated
 
 
 class RobotNearTarget(ExprPredicate):

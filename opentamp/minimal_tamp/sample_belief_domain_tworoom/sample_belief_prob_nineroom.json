@@ -1,0 +1,66 @@
+{
+    "init_objs": [
+        {"name": "rob", "type": "Robot", "pose": [0.0, 0.0]},
+        {"name": "ml_targ", "type": "Target", "value": [1.0, 1.0]},
+        {"name": "vantage", "type": "Vantage", "value": [4.0, 4.0]},
+        {"name": "start", "type": "Start", "value": [0.0, 0.0]},
+
+        {"name": "room1", "type": "Room", "value": [4.0, 4.0],   "low_bound": [0.0, 0.0],  "high_bound": [8.0, 8.0]},
+        {"name": "room2", "type": "Room", "value": [12.0, 4.0],  "low_bound": [8.0, 0.0],  "high_bound": [16.0, 8.0]},
+        {"name": "room3", "type": "Room", "value": [20.0, 4.0],  "low_bound": [16.0, 0.0], "high_bound": [24.0, 8.0]},
+        {"name": "room4", "type": "Room", "value": [4.0, 12.0],  "low_bound": [0.0, 8.0],  "high_bound": [8.0, 16.0]},
+        {"name": "room5", "type": "Room", "value": [12.0, 12.0], "low_bound": [8.0, 8.0],  "high_bound": [16.0, 16.0]},
+        {"name": "room6", "type": "Room", "value": [20.0, 12.0], "low_bound": [16.0, 8.0], "high_bound": [24.0, 16.0]},
+        {"name": "room7", "type": "Room", "value": [4.0, 20.0],  "low_bound": [0.0, 16.0], "high_bound": [8.0, 24.0]},
+        {"name": "room8", "type": "Room", "value": [12.0, 20.0], "low_bound": [8.0, 16.0], "high_bound": [16.0, 24.0]},
+        {"name": "room9", "type": "Room", "value": [20.0, 20.0], "low_bound": [16.0, 16.0],"high_bound": [24.0, 24.0]},
+        {"name": "door_x8_y4",  "type": "Door", "value": [8.0, 4.0], "low_bound": [8.0, 3.25], "high_bound": [8.0, 4.75]},
+        {"name": "door_x16_y4", "type": "Door", "value": [16.0, 4.0], "low_bound": [16.0, 3.25], "high_bound": [16.0, 4.75]},
+        {"name": "door_x8_y12",  "type": "Door", "value": [8.0, 12.0], "low_bound": [8.0, 11.25], "high_bound": [8.0, 12.75]},
+        {"name": "door_x16_y12", "type": "Door", "value": [16.0, 12.0], "low_bound": [16.0, 11.25], "high_bound": [16.0, 12.75]},
+        {"name": "door_x8_y20",  "type": "Door", "value": [8.0, 20.0], "low_bound": [8.0, 19.25], "high_bound": [8.0, 20.75]},
+        {"name": "door_x16_y20", "type": "Door", "value": [16.0, 20.0], "low_bound": [16.0, 19.25], "high_bound": [16.0, 20.75]},
+
+        {"name": "door_y8_x4",  "type": "Door", "value": [4.0, 8.0], "low_bound": [3.25, 8.0], "high_bound": [4.75, 8.0]},
+        {"name": "door_y8_x12", "type": "Door", "value": [12.0, 8.0], "low_bound": [11.25, 8.0], "high_bound": [12.75, 8.0]},
+        {"name": "door_y8_x20", "type": "Door", "value": [20.0, 8.0], "low_bound": [19.25, 8.0], "high_bound": [20.75, 8.0]},
+        {"name": "door_y16_x4",  "type": "Door", "value": [4.0, 16.0], "low_bound": [3.25, 16.0], "high_bound": [4.75, 16.0]},
+        {"name": "door_y16_x12", "type": "Door", "value": [12.0, 16.0], "low_bound": [11.25, 16.0], "high_bound": [12.75, 16.0]},
+        {"name": "door_y16_x20", "type": "Door", "value": [20.0, 16.0], "low_bound": [19.25, 16.0], "high_bound": [20.75, 16.0]}
+    ],
+    "init_preds": [
+        {"type": "IsMP", "args": ["rob"]},
+
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y4",  "room1", "room2"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y4",  "room2", "room1"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y4", "room2", "room3"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y4", "room3", "room2"], "active_timesteps": [0,0]},
+
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y12",  "room4", "room5"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y12",  "room5", "room4"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y12", "room5", "room6"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y12", "room6", "room5"], "active_timesteps": [0,0]},
+
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y20",  "room7", "room8"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x8_y20",  "room8", "room7"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y20", "room8", "room9"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_x16_y20", "room9", "room8"], "active_timesteps": [0,0]},
+
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x4",  "room1", "room4"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x4",  "room4", "room1"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x12", "room2", "room5"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x12", "room5", "room2"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x20", "room3", "room6"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y8_x20", "room6", "room3"], "active_timesteps": [0,0]},
+
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x4",  "room4", "room7"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x4",  "room7", "room4"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x12", "room5", "room8"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x12", "room8", "room5"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x20", "room6", "room9"], "active_timesteps": [0,0]},
+        {"type": "DoorConnectsRooms", "args": ["door_y16_x20", "room9", "room6"], "active_timesteps": [0,0]}
+    ],
+    "goals": [
+        {"type": "RobotAtTarget", "args": ["rob", "ml_targ"]}
+    ]
+} 

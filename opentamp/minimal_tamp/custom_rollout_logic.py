@@ -114,7 +114,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         if act_name == 'navigate_to_vantage_and_observe':
             vantage_reldist = plan.params['vantage'].value[:, 0] - plan.params['rob'].pose[:, t]
             return vantage_reldist
-        elif act_name == 'navigate_to_target':
+        elif act_name == 'navigate_to_found_target':
+            target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
+            return target_reldist
+        elif act_name == 'navigate_to_unfound_target':
             target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
             return target_reldist
         elif act_name == 'navigate_to_other_room':

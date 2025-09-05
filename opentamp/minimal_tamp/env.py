@@ -180,15 +180,15 @@ class NavEnvTworoom(ParticleFilterEnv):
     def get_plan_attrs(self):
         return {
             ('rob', 'pose'): self.state[:2],
-            ('start', 'value'): self.state[2:4],
-            ('ml_targ', 'value'): self.state[4:6]
+            ('ml_targ', 'value'): self.state[2:4],
+            ('start', 'value'): self.state[4:6]
         }
 
     def get_state_inds(self):
         return {
             ('rob', 'pose'): np.arange(2),
-            ('start', 'value'): np.arange(2,4),
-            ('ml_targ', 'value'): np.arange(4,6)
+            ('ml_targ', 'value'): np.arange(2,4),
+            ('start', 'value'): np.arange(4,6)
         }
     
     def compute_per_particle_likelihood(self, abstract_particle, plan, plan_ts, obs):
@@ -337,4 +337,158 @@ class MockParam():
     # plt.grid(True)
     # plt.axis('equal')
     # plt.savefig("particles.pdf")
+    
+class NavEnvNineRoom(NavEnvTworoom):
+    def populate_problem_file(self, problem_file, env):
+        for obj in problem_file['init_objs']:
+            for attr, _ in obj.items():
+                if (obj['name'], attr) in self.plan_attrs:
+                    obj[attr] = self.plan_attrs[(obj['name'], attr)]
+
+        # Determine robot's room based on its pose in 3x3 grid with splits at 8 and 16
+        rob_x, rob_y = self.plan_attrs[('rob', 'pose')][0], self.plan_attrs[('rob', 'pose')][1]
+        def room_name_from_xy(x, y):
+            cx = 0 if x < 8.0 else (1 if x < 16.0 else 2)
+            cy = 0 if y < 8.0 else (1 if y < 16.0 else 2)
+            # room indices row-major: (0,0)->1, (1,0)->2, (2,0)->3, (0,1)->4, ...
+            idx = cy * 3 + cx + 1
+            return f'room{idx}'
+
+        rob_room = room_name_from_xy(rob_x, rob_y)
+
+        # Candidate rooms with >10% of particles, choose closest center
+        target_room = rob_room
+        vantage_room = rob_room
+        rob_particles = self.belief_dict.get('rob', np.array([]))
+        if len(rob_particles) > 0:
+            xs = rob_particles[:, 0]
+            ys = rob_particles[:, 1]
+            counts = {
+                'room1': np.sum((xs < 8.0) & (ys < 8.0)),
+                'room2': np.sum((xs >= 8.0) & (xs < 16.0) & (ys < 8.0)),
+                'room3': np.sum((xs >= 16.0) & (ys < 8.0)),
+                'room4': np.sum((xs < 8.0) & (ys >= 8.0) & (ys < 16.0)),
+                'room5': np.sum((xs >= 8.0) & (xs < 16.0) & (ys >= 8.0) & (ys < 16.0)),
+                'room6': np.sum((xs >= 16.0) & (ys >= 8.0) & (ys < 16.0)),
+                'room7': np.sum((xs < 8.0) & (ys >= 16.0)),
+                'room8': np.sum((xs >= 8.0) & (xs < 16.0) & (ys >= 16.0)),
+                'room9': np.sum((xs >= 16.0) & (ys >= 16.0)),
+            }
+            total = float(len(rob_particles))
+            candidate_rooms = [r for r, c in counts.items() if c > 0.1 * total]
+            if candidate_rooms:
+                centers = {
+                    'room1': np.array([4.0, 4.0]),
+                    'room2': np.array([12.0, 4.0]),
+                    'room3': np.array([20.0, 4.0]),
+                    'room4': np.array([4.0, 12.0]),
+                    'room5': np.array([12.0, 12.0]),
+                    'room6': np.array([20.0, 12.0]),
+                    'room7': np.array([4.0, 20.0]),
+                    'room8': np.array([12.0, 20.0]),
+                    'room9': np.array([20.0, 20.0]),
+                }
+                rob_pos = np.array([rob_x, rob_y])
+                closest = min(candidate_rooms, key=lambda r: np.linalg.norm(centers[r] - rob_pos))
+                target_room = closest
+                vantage_room = closest
+
+        problem_file['init_preds'].extend(
+            [
+                {'type': 'RobotInRoom', 'args': ['rob', rob_room]},
+                {'type': 'TargetInRoom', 'args': ['ml_targ', target_room]},
+                {'type': 'VantageInRoom', 'args': ['vantage', vantage_room]},
+            ]
+        ) 
+
+# class NavEnvNineRoomFullObs(NavEnvNineRoom):
+#     def populate_problem_file(self, problem_file, env):
+#         for obj in problem_file['init_objs']:
+#             for attr, _ in obj.items():
+#                 if (obj['name'], attr) in self.plan_attrs:
+#                     obj[attr] = self.plan_attrs[(obj['name'], attr)]
+
+#         # Determine robot's room based on its pose in 3x3 grid with splits at 8 and 16
+#         rob_x, rob_y = self.plan_attrs[('rob', 'pose')][0], self.plan_attrs[('rob', 'pose')][1]
+#         def room_name_from_xy(x, y):
+#             cx = 0 if x < 8.0 else (1 if x < 16.0 else 2)
+#             cy = 0 if y < 8.0 else (1 if y < 16.0 else 2)
+#             # room indices row-major: (0,0)->1, (1,0)->2, (2,0)->3, (0,1)->4, ...
+#             idx = cy * 3 + cx + 1
+#             return f'room{idx}'
+
+#         rob_room = room_name_from_xy(rob_x, rob_y)
+#         targ_pos = self.state[2:4]
+#         target_room = room_name_from_xy(targ_pos[0], targ_pos[1])
+#         vantage_room = target_room
+
+#         problem_file['init_preds'].extend(
+#             [
+#                 {'type': 'RobotInRoom', 'args': ['rob', rob_room]},
+#                 {'type': 'TargetInRoom', 'args': ['ml_targ', target_room]},
+#                 {'type': 'VantageInRoom', 'args': ['vantage', vantage_room]},
+#             ]
+#         ) 
+
+class NavEnvNineRoomRandomFloorplan(NavEnvNineRoom):
+    def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None, obs_hist=[], active_rooms=None):
+        super(NavEnvNineRoomRandomFloorplan, self).__init__(x0, belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device, obs_hist=obs_hist)
+        self.active_rooms = active_rooms
+
+    def populate_problem_file(self, problem_file, env):
+        # First run nine-room population (adds Robot/Target/VantageInRoom)
+        super().populate_problem_file(problem_file, env)
+
+        # Filter DoorConnectsRooms facts where either room is inactive
+        preds_to_remove = []
+        doors_to_remove = set()
+        
+        for pred in problem_file.get('init_preds', []):
+            if pred.get('type') == 'DoorConnectsRooms':
+                door_name, room_a, room_b = pred['args']
+                if room_a not in self.active_rooms or room_b not in self.active_rooms:
+                    doors_to_remove.add(door_name)
+                    preds_to_remove.append(pred)
+                    continue  # drop this fact
+        
+        problem_file['init_preds'] = [pred for pred in problem_file['init_preds'] if pred not in preds_to_remove]
+
+        # Remove door init_objs corresponding to removed doors
+        objs_to_remove = []
+        for obj in problem_file.get('init_objs', []):
+            if obj.get('type') == 'Door' and obj.get('name') in doors_to_remove:
+                objs_to_remove.append(obj)
+        problem_file['init_objs'] = [obj for obj in problem_file['init_objs'] if obj not in objs_to_remove]
+
+
+# class NavEnvNineRoomRandomFloorplanFullObs(NavEnvNineRoomFullObs):
+#     def __init__(self, x0=None, belief_dict=None, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, device=None, obs_hist=[], active_rooms=None):
+#         super(NavEnvNineRoomRandomFloorplan, self).__init__(x0, belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device, obs_hist=obs_hist)
+#         self.active_rooms = active_rooms
+
+#     def populate_problem_file(self, problem_file, env):
+#         # First run nine-room population (adds Robot/Target/VantageInRoom)
+#         super().populate_problem_file(problem_file, env)
+
+#         # Filter DoorConnectsRooms facts where either room is inactive
+#         preds_to_remove = []
+#         doors_to_remove = set()
+        
+#         for pred in problem_file.get('init_preds', []):
+#             if pred.get('type') == 'DoorConnectsRooms':
+#                 door_name, room_a, room_b = pred['args']
+#                 if room_a not in self.active_rooms or room_b not in self.active_rooms:
+#                     doors_to_remove.add(door_name)
+#                     preds_to_remove.append(pred)
+#                     continue  # drop this fact
+        
+#         problem_file['init_preds'] = [pred for pred in problem_file['init_preds'] if pred not in preds_to_remove]
+
+#         # Remove door init_objs corresponding to removed doors
+#         objs_to_remove = []
+#         for obj in problem_file.get('init_objs', []):
+#             if obj.get('type') == 'Door' and obj.get('name') in doors_to_remove:
+#                 objs_to_remove.append(obj)
+#         problem_file['init_objs'] = [obj for obj in problem_file['init_objs'] if obj not in objs_to_remove]
+
     

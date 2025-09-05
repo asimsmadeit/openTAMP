@@ -1,6 +1,6 @@
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum, gather_custom_fail_state_at_anum
 from opentamp.pma.custom_solvers.toy_solver import ToySolver
-from opentamp.minimal_tamp.env import NavEnv
+from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan
 from opentamp.minimal_tamp.main import load_all_policy_normalizations
 import numpy as np
 import copy
@@ -8,6 +8,8 @@ import torch
 import os
 import threading
 from opentamp.minimal_tamp.rollout import retime_trajectory
+
+IS_OPEN_WORLD = True
 
 class AbstractCustomPlanLogic:
     def __init__(self):
@@ -80,7 +82,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         # Filter particles in the same room
         if current_room == 1:
             room_particles = env.belief_dict['rob'][
-                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8)
+                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
             ]
         elif current_room == 2:
             room_particles = env.belief_dict['rob'][
@@ -101,7 +103,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         # Calculate density for all particles
         particle_densities = []
         density_threshold = 1.0
-        
+
         for i, particle in enumerate(room_particles):
             # Calculate density by counting nearby particles within radius 2
             distances = np.linalg.norm(room_particles - particle, axis=1)
@@ -113,7 +115,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         top_10_densest = particle_densities
         
         # Set ml_targ to closest among top 10 densest particles to current robot pose
-        if len(top_10_densest) > 0:
+        if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
+            # if open world, and certain that target is not in any room, set ml_targ to fallback position
+            plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
+        elif len(top_10_densest) > 0:
             closest_particle = None
             min_distance = float('inf')
             
@@ -267,7 +272,6 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         if op.name == 'navigate_to_vantage_and_observe':
             plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
 
-
         success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
 
         # enforce the language model predicates
@@ -287,7 +291,17 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 current_room = 4
             # logic to add failure information in current action --> can customize this
             fail_info = gather_failure_state_at_anum(plan, a_num)
-            if not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+            if IS_OPEN_WORLD:
+                # Compute portion of beliefs within 0.3 of [-10, -10]
+                unknown_beliefs = np.sum(np.linalg.norm(env.belief_dict['rob'] - np.array([-10., -10.]), axis=1) < 0.3)
+                unknown_portion = unknown_beliefs / len(env.belief_dict['rob'])
+
+                if unknown_portion > 0.95:
+                    fail_info.extend(self.update_target_room_if_different(plan, env, current_room))
+                elif not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                    fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
+                
+            elif not self.should_propose_same_room(current_room, env.belief_dict['rob']):
                 fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
 
         return success, fail_info
@@ -302,7 +316,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
     def should_propose_same_room(self, curr_room, beliefs):
         if curr_room == 1:
             # Check if 10% of belief samples are in room 1 (x < 8 and y < 8)
-            samples_in_room1 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] < 8))
+            samples_in_room1 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] < 8) & (beliefs[:, 0] >= -9.0) & (beliefs[:, 1] >= -9.0))
             return (samples_in_room1 / len(beliefs)) >= 0.1
         elif curr_room == 2:
             # Check if 10% of belief samples are in room 2 (x >= 8 and y < 8)
@@ -368,7 +382,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
         
         return new_env
-    
+
     def gen_additional_failure_preds(self, plan, act_num, env, current_room_num):
         # Set current room parameter
         current_room_param = plan.params[f'room{current_room_num}']
@@ -386,7 +400,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 continue
             
             if room_id == 1:
-                room_mask = (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8)
+                room_mask = (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
             elif room_id == 2:
                 room_mask = (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
             elif room_id == 3:
@@ -456,7 +470,79 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         all_dict_preds = dict_preds + dict_negated_preds
 
         return all_dict_preds
-    
+
+    def update_target_room_if_different(self, plan, env, current_room_num):
+        # Determine which room the start position is in
+        start_pos = plan.params['start'].value[:, 0]
+        start_x, start_y = start_pos[0], start_pos[1]
+        
+        # Determine start room using same logic as current room determination
+        if start_x < 8 and start_y < 8:
+            start_room = 1
+        elif start_x >= 8 and start_y < 8:
+            start_room = 2
+        elif start_x >= 8 and start_y >= 8:
+            start_room = 3
+        else:  # start_x < 8 and start_y >= 8
+            start_room = 4
+
+        # give predicates corresponding to the fact that (1) become certain that target is not at any spot
+        
+        certain_targ_pred = plan.domain.pred_schemas['CertainTargPosition'].pred_class(
+                        name="ctpred%d" % self.i,
+                        params=[plan.params['rob']],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'CertainTargPosition'
+                        ].expected_params,
+                        env=env,
+                    )
+
+        certain_targ_not_in_rooms_pred = plan.domain.pred_schemas['CertainTargNotInRooms'].pred_class(
+                        name="cntpred%d" % self.i,
+                        params=[plan.params['rob']],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'CertainTargNotInRooms'
+                        ].expected_params,
+                        env=env,
+                    )
+
+        preds = [certain_targ_pred, certain_targ_not_in_rooms_pred]
+        negated_preds = []
+
+        if current_room_num != start_room:
+            start_room_param = plan.params[f'room{start_room}']
+            current_room_param = plan.params[f'room{current_room_num}']
+
+            room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                        name="srpred%d" % self.i,
+                        params=[plan.params['ml_targ'], start_room_param],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'TargetInRoom'
+                        ].expected_params,
+                        env=env,
+                    )
+
+            negated_room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                        name="nsrpred%d" % self.i,
+                        params=[plan.params['ml_targ'], current_room_param],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'TargetInRoom'
+                        ].expected_params,
+                        env=env,
+                    )
+
+            preds.extend([room_pred])
+            negated_preds.extend([negated_room_pred])
+        
+        pred_timestep = plan.actions[-1].active_timesteps[0]
+        dict_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': [pred_timestep, pred_timestep+1], 'negated': False} for pred in preds]
+        dict_negated_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': [pred_timestep, pred_timestep+1], 'negated': True} for pred in negated_preds]
+        all_dict_preds = dict_preds + dict_negated_preds
+
+        self.i += 1
+        
+        return all_dict_preds
+            
 class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
     def __init__(self):
         super().__init__()
@@ -635,10 +721,7 @@ class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
 
 
         if op.name == 'navigate_to_vantage_and_observe':
-            if a_num == 0:
-                plan.params['vantage'].value[:, 0] = plan.params['rob'].pose[:,0]
-            else:
-                plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
+            plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
         
         plan.state_inds = env.get_state_inds() # to populate the solver
 
@@ -661,3 +744,260 @@ class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
                 fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
 
         return success, fail_info
+
+class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
+    def __init__(self):
+        super().__init__()
+        self.i = 1
+
+    def update_target_room_if_different(self, plan, env, current_room_num):
+        # Determine start room from start pose on a 3x3 grid
+        start_pos = plan.params['start'].value[:, 0]
+        sx, sy = float(start_pos[0]), float(start_pos[1])
+        start_room = self._room_index_from_xy(sx, sy)
+
+        # Base predicates indicating certainty updates
+        certain_targ_pred = plan.domain.pred_schemas['CertainTargPosition'].pred_class(
+                        name=f"ctpred{self.i}",
+                        params=[plan.params['rob']],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'CertainTargPosition'
+                        ].expected_params,
+                        env=env,
+                    )
+
+        certain_targ_not_in_rooms_pred = plan.domain.pred_schemas['CertainTargNotInRooms'].pred_class(
+                        name=f"cntpred{self.i}",
+                        params=[plan.params['rob']],
+                        expected_param_types=plan.domain.pred_schemas[
+                            'CertainTargNotInRooms'
+                        ].expected_params,
+                        env=env,
+                    )
+
+        preds = [certain_targ_pred, certain_targ_not_in_rooms_pred]
+        negated_preds = []
+
+        # If the current room differs from the start room, add room-specific assertions
+        if current_room_num != start_room:
+            start_room_param = plan.params[f'room{start_room}']
+            current_room_param = plan.params[f'room{current_room_num}']
+
+            room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                            name=f"srpred{self.i}",
+                            params=[plan.params['ml_targ'], start_room_param],
+                            expected_param_types=plan.domain.pred_schemas[
+                                'TargetInRoom'
+                            ].expected_params,
+                            env=env,
+                        )
+
+            negated_room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+                            name=f"nsrpred{self.i}",
+                            params=[plan.params['ml_targ'], current_room_param],
+                            expected_param_types=plan.domain.pred_schemas[
+                                'TargetInRoom'
+                            ].expected_params,
+                            env=env,
+                        )
+
+            preds.append(room_pred)
+            negated_preds.append(negated_room_pred)
+
+        pred_timestep = plan.actions[-1].active_timesteps[0]
+        dict_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': [pred_timestep, pred_timestep+1], 'negated': False} for pred in preds]
+        dict_negated_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': [pred_timestep, pred_timestep+1], 'negated': True} for pred in negated_preds]
+        all_dict_preds = dict_preds + dict_negated_preds
+
+        self.i += 1
+        return all_dict_preds
+
+    def _room_index_from_xy(self, x, y):
+        cx = 0 if x < 8.0 else (1 if x < 16.0 else 2)
+        cy = 0 if y < 8.0 else (1 if y < 16.0 else 2)
+        return cy * 3 + cx + 1  # 1..9
+
+    def should_propose_same_room(self, curr_room, beliefs):
+        # Count fraction of samples in current room (3x3 grid)
+        xs = beliefs[:, 0]
+        ys = beliefs[:, 1]
+        def mask_for_room(r):
+            r -= 1
+            cx = r % 3
+            cy = r // 3
+            x_low, x_high = (0.0, 8.0) if cx == 0 else ((8.0, 16.0) if cx == 1 else (16.0, np.inf))
+            y_low, y_high = (0.0, 8.0) if cy == 0 else ((8.0, 16.0) if cy == 1 else (16.0, np.inf))
+            return (xs >= x_low) & (xs < x_high) & (ys >= y_low) & (ys < y_high)
+        frac = np.sum(mask_for_room(curr_room)) / float(len(beliefs))
+        return frac >= 0.01
+
+    def gen_additional_failure_preds(self, plan, act_num, env, current_room_num):
+        curr_param = plan.params[f'room{current_room_num}']
+        # Consider all other rooms that have at least 10% of particles; pick closest center
+        xs = env.belief_dict['rob'][:, 0]
+        ys = env.belief_dict['rob'][:, 1]
+        centers = {
+            1: np.array([4.0, 4.0]), 2: np.array([12.0, 4.0]), 3: np.array([20.0, 4.0]),
+            4: np.array([4.0, 12.0]),5: np.array([12.0, 12.0]),6: np.array([20.0, 12.0]),
+            7: np.array([4.0, 20.0]), 8: np.array([12.0, 20.0]), 9: np.array([20.0, 20.0])
+        }
+        def mask_for_room_idx(r):
+            r -= 1
+            cx = r % 3
+            cy = r // 3
+            x_low, x_high = (0.0, 8.0) if cx == 0 else ((8.0, 16.0) if cx == 1 else (16.0, np.inf))
+            y_low, y_high = (0.0, 8.0) if cy == 0 else ((8.0, 16.0) if cy == 1 else (16.0, np.inf))
+            return (xs >= x_low) & (xs < x_high) & (ys >= y_low) & (ys < y_high)
+        total = float(len(env.belief_dict['rob']))
+        robot_pos = env.state[:2]
+        candidates = []
+        for r in range(1, 10):
+            if r == current_room_num:
+                continue
+            count = np.sum(mask_for_room_idx(r))
+            if count > 0.01 * total:
+                candidates.append((np.linalg.norm(centers[r] - robot_pos), r))
+        if candidates:
+            candidates.sort(key=lambda x: x[0])
+            other_r = candidates[0][1]
+        else:
+            other_r = 5  # center room as fallback
+        other_param = plan.params[f'room{other_r}']
+
+        vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+            name=f"vpred{self.i}", params=[plan.params['vantage'], other_param],
+            expected_param_types=plan.domain.pred_schemas['VantageInRoom'].expected_params, env=env)
+        negated_vantage_pred = plan.domain.pred_schemas['VantageInRoom'].pred_class(
+            name=f"nvpred{self.i}", params=[plan.params['vantage'], curr_param],
+            expected_param_types=plan.domain.pred_schemas['VantageInRoom'].expected_params, env=env)
+        room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+            name=f"rpred{self.i}", params=[plan.params['ml_targ'], other_param],
+            expected_param_types=plan.domain.pred_schemas['TargetInRoom'].expected_params, env=env)
+        negated_room_pred = plan.domain.pred_schemas['TargetInRoom'].pred_class(
+            name=f"nrpred{self.i}", params=[plan.params['ml_targ'], curr_param],
+            expected_param_types=plan.domain.pred_schemas['TargetInRoom'].expected_params, env=env)
+        self.i += 1
+
+        preds = [vantage_pred, room_pred]
+        negated_preds = [negated_vantage_pred, negated_room_pred]
+        dict_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': False} for pred in preds]
+        dict_negated_preds = [{'pred': pred, 'hl_info': 'hl_info', 'active_timesteps': plan.actions[act_num].active_timesteps, 'negated': True} for pred in negated_preds]
+        return dict_preds + dict_negated_preds
+
+    def refine_op(self, plan, env, a_num):
+        op = plan.actions[a_num]
+        ts = op.active_timesteps
+        ll_solver = ToySolver()
+        rob_x = plan.params['rob'].pose[0, ts[0]]
+        rob_y = plan.params['rob'].pose[1, ts[0]]
+        current_room = self._room_index_from_xy(rob_x, rob_y)
+
+        for pred in op.preds:
+            pred['pred'].env = env
+
+        # OPEN_WORLD override: if navigating to an unfound target, fall back to start position
+        if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
+            plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
+        else:
+            # Choose densest particle cluster in same room if sufficient mass, else among other rooms
+            xs = env.belief_dict['rob'][:, 0]
+            ys = env.belief_dict['rob'][:, 1]
+            def mask_for_room_idx(r):
+                r -= 1
+                cx = r % 3
+                cy = r // 3
+                x_low, x_high = (0.0, 8.0) if cx == 0 else ((8.0, 16.0) if cx == 1 else (16.0, np.inf))
+                y_low, y_high = (0.0, 8.0) if cy == 0 else ((8.0, 16.0) if cy == 1 else (16.0, np.inf))
+                return (xs >= x_low) & (xs < x_high) & (ys >= y_low) & (ys < y_high)
+            if self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                room_mask = mask_for_room_idx(current_room)
+            else:
+                room_mask = ~mask_for_room_idx(current_room)
+            room_particles = env.belief_dict['rob'][room_mask]
+            density_threshold = 1.0
+            densest_idx = None
+            max_density = -1
+            for i, p in enumerate(room_particles):
+                d = np.linalg.norm(room_particles - p, axis=1)
+                cnt = int(np.sum(d < density_threshold))
+                if cnt > max_density:
+                    max_density = cnt
+                    densest_idx = i
+            plan.params['ml_targ'].value[:, 0] = room_particles[densest_idx]
+
+        if op.name == 'navigate_to_vantage_and_observe':
+            plan.params['vantage'].value[:, 0] = plan.params['ml_targ'].value[:, 0]
+
+        plan.state_inds = env.get_state_inds()
+        init_traj = []
+        success = ll_solver.solve(plan, callback=None, n_resamples=5, active_ts=(op.active_timesteps[0], op.active_timesteps[1]), verbose=False, force_init=False, init_traj=init_traj, debug=False)
+        success = success and len(op.get_failed_preds(priority=4)) == 0
+        fail_info = 'successful refinement found'
+        if not success:
+            rob_x = plan.params['rob'].pose[0, ts[0]]
+            rob_y = plan.params['rob'].pose[1, ts[0]]
+            current_room = self._room_index_from_xy(rob_x, rob_y)
+            fail_info = gather_failure_state_at_anum(plan, a_num)
+            if IS_OPEN_WORLD:
+                unknown_beliefs = np.sum(np.linalg.norm(env.belief_dict['rob'] - np.array([-10., -10.]), axis=1) < 0.3)
+                unknown_portion = unknown_beliefs / len(env.belief_dict['rob'])
+                if unknown_portion > 0.95:
+                    fail_info.extend(self.update_target_room_if_different(plan, env, current_room))
+                elif not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                    fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
+            else:
+                if not self.should_propose_same_room(current_room, env.belief_dict['rob']):
+                    fail_info.extend(self.gen_additional_failure_preds(plan, a_num, env, current_room))
+        return success, fail_info
+
+    def env_step(self, env, plan, a_num):
+        # get state, roll out, then create new plan object and reset_to_state(x0)
+        x0 = env.state.copy()
+
+        sim_cls = env.config['sim_cls']()
+        custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        new_obs_hist = []
+        obs = sim_cls.reset_to_state(x0)
+
+        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
+        past_action = np.array([0.0, 0.0])
+
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            past_acts_list_idx_onehot = np.zeros(len(env.acts))
+            past_acts_list_idx_onehot[env.acts.index(plan.actions[a_num].name)] = 1
+            new_obs_hist.append(np.concatenate([obs, past_acts_list_idx_onehot, past_task_param]))
+            act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
+            obs, _, _, _, _ = sim_cls.step(act)
+            past_action = act
+            past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
+
+        # for _ in range(2):
+        #     new_obs, _, _, _, _ = sim_cls.step(np.array([0.0, 0.0]))
+        #     past_acts_list_idx_onehot = np.zeros(len(env.acts))
+        #     past_acts_list_idx_onehot[env.acts.index(plan.actions[a_num].name)] = 1
+        #     new_obs_hist.append(np.concatenate([new_obs, past_acts_list_idx_onehot, past_task_param]))
+        #     past_action = np.array([0.0, 0.0])
+
+        x0[:2] = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
+
+        # update visitation grid
+        for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
+            for i in range(4):
+                for j in range(4):
+                    if np.linalg.norm(np.array([i, j]) * 2.0 + np.array([1., 1.]) - plan.params['rob'].pose[:, t], ord=np.inf) < 1.0:
+                        x0[6 + i * 4 + j] = 1.
+
+        #response_hook_dict = response_hooks(plan, a_num)
+        #for param in x0:
+        #    if param in response_hook_dict:
+        #        x0[param].append(response_hook_dict[param])
+        #    else:
+        #        x0[param].append(x0[param][-1]) # carry over prior value
+        
+        pose = plan.params['rob'].pose[:, plan.actions[a_num].active_timesteps[1]]
+        obs = self.ml_obs(pose, env.belief_dict)
+        belief_dict = env.filter_belief_dict_from_obs(plan, plan.actions[a_num].active_timesteps[1], obs)
+
+        new_env = NavEnvNineRoomRandomFloorplan(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist, active_rooms=env.active_rooms)
+        
+        return new_env

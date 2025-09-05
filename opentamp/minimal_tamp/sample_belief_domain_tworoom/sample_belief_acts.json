@@ -35,13 +35,18 @@
                 "active_timesteps": [19, 18]
             },
             {
+                "type": "CertainTargInRooms",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            },
+            {
                 "type": "RobotInRoom",
                 "args": ["?robot", "?room"],
                 "active_timesteps": [19, 19]
             }
         ]
     },
-    "navigate_to_target": {
+    "navigate_to_found_target": {
         "params": [
             ["?robot", "Robot"],
             ["?target", "Target"],
@@ -62,6 +67,53 @@
             {
                 "type": "TargetInRoom",
                 "args": ["?target", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainTargInRooms",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "navigate_to_unfound_target": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?room", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?target", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainTargNotInRooms",
+                "args": ["?robot"],
                 "active_timesteps": [0, 0]
             }
         ],

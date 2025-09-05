@@ -19,6 +19,7 @@ MOV_INCR = 1
 NUM_OBSTACLES = 1
 ACTION_SCALE = 10
 IS_TWOIM = True
+OPEN_WORLD = True
 
 OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
@@ -262,6 +263,13 @@ class FloorplanEnvTworoom(gym.Env):
         self.curr_state[2] = self.curr_angle
         self.curr_state[4:6] = self.target_offset + self.target
         self.curr_angle = self.curr_state[2]
+        # Update seen particle mask based on current viewpoint (room-aware)
+        if hasattr(self, 'seen_particle_mask') and self.seen_particle_mask is not None and hasattr(self, 'particles') and self.particles is not None and len(self.particles) > 0:
+            pos_x = float(self.position[0])
+            same_room = (((self.particles[:, 0] <= 8.0) & (pos_x <= 8.0)) | ((self.particles[:, 0] >= 8.0) & (pos_x >= 8.0)))
+            dists = np.linalg.norm(self.particles - self.position, axis=1)
+            in_view = same_room & (dists < 2.0)
+            self.seen_particle_mask = np.logical_or(self.seen_particle_mask, in_view)
 
         reward = 0.0
 
@@ -504,23 +512,32 @@ class FloorplanEnvTworoom(gym.Env):
             mean2 = np.random.uniform(room2_bounds[0], room2_bounds[1])
 
         means = np.array([mean1, mean2])
-        # Sample from mixture of Gaussians with 0.5 variance at each mean
+        # Sample from mixture of Gaussians with 0.5 variance at each mean,
+        # optionally accommodating an open world with out-of-view particles
         num_samples = 5000
-        samps = []
-        
-        for _ in range(num_samples):
-            # Randomly choose which mode to sample from for each particle
-            mode_idx = np.random.randint(0, len(means))
-            sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
-            samps.append(sample)
-        
-        samps = np.array(samps)
+        if OPEN_WORLD:
+            prob_not_at_midpoint = 0.5
+            loc_samples = int(num_samples * prob_not_at_midpoint)
+            samps = []
+            for _ in range(loc_samples):
+                mode_idx = np.random.randint(0, len(means))
+                sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+                samps.append(sample)
+            for _ in range(num_samples - loc_samples):
+                samps.append(np.array([-10., -10.]))  # add unviewable particles for open world
+            samps = np.array(samps)
+        else:
+            loc_samples = num_samples
+            samps = []
+            for _ in range(loc_samples):
+                mode_idx = np.random.randint(0, len(means))
+                sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+                samps.append(sample)
+            samps = np.array(samps)
 
-        rand2 = samps[np.random.randint(0, 5000)]
-        
-        rand_mid = np.random.rand(2,)
-        rand_mid[0] = rand_mid[0] * 8.0  # x between 0 and 8
-        rand_mid[1] = rand_mid[1] * 8.0  # y between 0 and 8
+        rand2 = samps[np.random.randint(0, samps.shape[0])]
+
+        rand_mid = np.random.rand(2,) * np.array([16.0, 8.0])
         
         self.max_violation = 0.0
         self.position = rand1
@@ -565,6 +582,8 @@ class FloorplanEnvTworoom(gym.Env):
 
         # Sample 5000 particles from the same distribution as rand2
         self.particles = samps
+        self.num_particles = int(self.particles.shape[0])
+        self.seen_particle_mask = np.zeros(self.num_particles, dtype=bool)
         self.build_particle_waypoint_path()
 
         # self.compute_skolem_seq()
@@ -635,7 +654,8 @@ class FloorplanEnvTworoom(gym.Env):
 
             # Draw small circles for particles with radius 2
             if self.in_same_room(self.position, particle_pos) or not is_egocentric:
-                pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
+                if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
+                    pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
@@ -687,6 +707,8 @@ class FloorplanEnvTworoom(gym.Env):
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
         pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        if OPEN_WORLD and (not is_egocentric or self.in_same_room(self.position, self.midpoint)):
+            pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius)
 
         # Blit the circle onto the main screen
         # screen.blit(cone_surface, (0, 0))
@@ -734,15 +756,42 @@ class FloorplanEnvTworoom(gym.Env):
         return True
 
     def reset_to_state(self, state):
-        self.position = state[:2]
+        self.t = 0
+        # Decode fixed sizes
+        num_particles = 5000
+        num_explore = 16
+        base_len = 6
+        particles_flat_len = num_particles * 2
+        mask_len = num_particles
+
+        # Core positions
+        self.position = state[0:2]
         self.target = state[2:4]
         self.midpoint = state[4:6]
         self.past_obs = np.ones(OBS_DIM,) * -1.
         self.curr_state[:2] = self.position
         self.curr_state[3] = state[3]
-        self.seen_explore_locations = state[6:].astype(bool)
+        
+        # Seen explore flags
+        explore_start = base_len
+        explore_end = explore_start + num_explore
+        self.seen_explore_locations = state[explore_start:explore_end].astype(bool)
+
+        # Particles (always taken from the tail for legacy compatibility)
+        self.particles = state[-particles_flat_len:].reshape(num_particles, 2)
+
+        # Seen particle mask (if present, otherwise initialize to zeros)
+        total_len = len(state)
+        if total_len >= base_len + num_explore + mask_len + particles_flat_len:
+            mask_start = explore_end
+            mask_end = mask_start + mask_len
+            self.seen_particle_mask = state[mask_start:mask_end].astype(bool)
+        else:
+            self.seen_particle_mask = np.zeros(num_particles, dtype=bool)
+
+        self.num_particles = int(self.particles.shape[0])
+
         self.constraint_viol = False
-        self.t = 0
         self.target_offset = state[2:4] - self.target
         self.curr_angle = state[2]
         self.max_violation = 0.0
@@ -757,7 +806,6 @@ class FloorplanEnvTworoom(gym.Env):
             for j in range(4):
                 self.explore_locations.append(np.array([i, j]) * 2.0 + np.array([1., 1.]))
 
-        self.particles = state[-10000:].reshape(5000, 2)
         self.build_particle_waypoint_path()
 
         observation = self.compute_observation()        
@@ -765,7 +813,8 @@ class FloorplanEnvTworoom(gym.Env):
         return np.concatenate([observation])
     
     def get_state(self):
-        return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), self.particles.flatten()])
+        seen_mask_as_float = self.seen_particle_mask.astype(float) if hasattr(self, 'seen_particle_mask') and self.seen_particle_mask is not None else np.zeros(self.particles.shape[0], dtype=float)
+        return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), seen_mask_as_float, self.particles.flatten()])
     
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
@@ -818,21 +867,34 @@ class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
             else:
                 means.append(np.random.uniform(room2_bounds[0], room2_bounds[1]))
         means = np.array(means)
+        rand_mid = np.random.rand(2,) * np.array([16.0, 8.0])
 
         # Sample from mixture
         num_samples = 5000
-        samps = []
-        for _ in range(num_samples):
-            mode_idx = np.random.randint(0, len(means))
-            sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
-            samps.append(sample)
-        samps = np.array(samps)
+        if OPEN_WORLD:
+            prob_not_at_midpoint = 0.5
+            loc_samples = int(num_samples * prob_not_at_midpoint)
+            samps = []
+            for _ in range(loc_samples):
+                mode_idx = np.random.randint(0, len(means))
+                sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+                samps.append(sample)
+            
+            for _ in range(num_samples - loc_samples):
+                samps.append(np.array([-10., -10.])) # add unviewable particles for open world
+            samps = np.array(samps)
+        else:
+            loc_samples = 5000
+            samps = []
+            for _ in range(loc_samples):
+                mode_idx = np.random.randint(0, len(means))
+                sample = np.random.normal(means[mode_idx], 0.25, size=(2,))
+                samps.append(sample)
+            samps = np.array(samps)
 
-        rand2 = samps[np.random.randint(0, 5000)]
+        rand2 = samps[np.random.randint(0, samps.shape[0])]  # where the target will go -- which of these targets is valid
 
-        rand_mid = np.random.rand(2,)
-        rand_mid[0] = rand_mid[0] * 8.0
-        rand_mid[1] = rand_mid[1] * 8.0
+        print('Target at: ', rand2)
 
         self.max_violation = 0.0
         self.position = rand1
@@ -868,8 +930,11 @@ class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
         self.has_seen_midpoint = False
 
         self.particles = samps
+        self.num_particles = int(self.particles.shape[0])
+        self.seen_particle_mask = np.zeros(self.num_particles, dtype=bool)
         self.build_particle_waypoint_path()
 
         return np.concatenate([self.compute_observation()]), {}
 
     
+

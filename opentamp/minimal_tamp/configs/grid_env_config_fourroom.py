@@ -1,6 +1,6 @@
 from opentamp.envs.floorplan_env_oneroom import FloorplanEnvOneroom
 from opentamp.envs.floorplan_env_tworoom_new import FloorplanEnvTworoom, FloorplanEnvTworoomSixMode
-from opentamp.envs.floorplan_env_fourroom_new import FloorplanEnvFourroom
+from opentamp.envs.floorplan_env_fourroom_new import FloorplanEnvFourroom, FloorplanEnvFourroomSixMode
 from opentamp.minimal_tamp.env import NavEnv, NavEnvTworoom, NavEnvFourroom
 from opentamp.minimal_tamp.custom_plan_logic import SimpleNavCustomPlanLogic
 from opentamp.minimal_tamp.custom_rollout_logic import SimpleNavCustomRolloutLogicOneRoom

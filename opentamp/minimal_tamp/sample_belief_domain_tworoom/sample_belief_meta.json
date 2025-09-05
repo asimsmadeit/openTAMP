@@ -37,6 +37,8 @@
         "ParagraphExplainsThesis": ["Robot"],
         "RobotAtVantage": ["Robot", "Vantage"],
         "CertainTargPosition": ["Robot"],
+        "CertainTargInRooms": ["Robot"],
+        "CertainTargNotInRooms": ["Robot"],
         "RobotNearTarget": ["Robot", "Target"],
         "RobotInRoom": ["Robot", "Room"],
         "TargetInRoom": ["Target", "Room"],

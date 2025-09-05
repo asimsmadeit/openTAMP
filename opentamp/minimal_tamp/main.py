@@ -729,6 +729,7 @@ class ThreadSafeDataset(Dataset):
                 state_tensor = state.astype(np.float32, copy=True)
             else:
                 state_tensor = np.array(state, dtype=np.float32, copy=True)
+
             if isinstance(action, np.ndarray):
                 if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
                     action_tensor = action.astype(np.int64, copy=True)
