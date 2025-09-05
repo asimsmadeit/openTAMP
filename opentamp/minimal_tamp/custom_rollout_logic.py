@@ -138,12 +138,8 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             num_samples = 5 if is_task_change else 1
             
             for j in range(num_samples):
-                if j == 0:
-                    sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
-                    sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
-                else:
-                    sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), np.nan, i))
-                    sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), np.nan, i))
+                sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
+                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
 
                 # Process observation and add to action-specific sample dictionary, predicting the actual actions
                 processed_obs = self.postproc_obs(
