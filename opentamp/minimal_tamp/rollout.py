@@ -93,7 +93,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     
     # add in no-ops
     if ADD_NOOP:
-        num_no_ops = 5
+        num_no_ops = 1
         for _ in range(num_no_ops):
             observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
             actions.append(np.array([0.0, 0.0]))
