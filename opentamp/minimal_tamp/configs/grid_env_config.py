@@ -28,14 +28,44 @@ IS_TWOROOM = True
 
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()
-    x0_particles = env.get_state()[-10000:].reshape(5000, 2)
+    state = env.get_state()
+    # Extract particles (last 10000 entries -> 5000 x 2)
+    x0_particles_all = state[-10000:].reshape(5000, 2)
+    # Extract has_seen mask from the 5000 entries immediately before particles
+    seen_mask = state[-(10000 + 5000):-10000]
+    # Keep only particles whose corresponding mask value == 0 (i.e., unseen)
+    if seen_mask.shape[0] == 5000:
+        unseen_mask = (seen_mask == 0)
+        if np.any(unseen_mask):
+            unseen_particles = x0_particles_all[unseen_mask]
+            n = unseen_particles.shape[0]
+            if n == 0:
+                x0_particles = x0_particles_all
+            elif n < 5000:
+                idx = np.random.randint(0, n, size=5000)
+                x0_particles = unseen_particles[idx]
+            elif n > 5000:
+                idx = np.random.choice(n, size=5000, replace=False)
+                x0_particles = unseen_particles[idx]
+            else:
+                x0_particles = unseen_particles
+        else:
+            x0_particles = x0_particles_all
+    else:
+        x0_particles = x0_particles_all
     belief_dict["rob"] = x0_particles
     device = "cpu"
 
     if IS_TWOROOM:
-        return NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+        ctx = NavEnvTworoom(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
     else:
-        return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+        ctx = NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
+    try:
+        if trajectory is not None and isinstance(trajectory, dict):
+            setattr(ctx, 'inputs_for_earliest_fail_event', trajectory.get('inputs_for_earliest_fail_event', None))
+    except Exception:
+        pass
+    return ctx
 
 config = {
     'trial_name': 'sample_grid_belief_maxpool_longrun',
@@ -52,12 +82,10 @@ config = {
         'hl_param_navigate_to_found_target': ImagePairVecLSTMNetMSE((3, 64, 64), 5, 2),
         'hl_param_navigate_to_unfound_target': ImagePairVecLSTMNetMSE((3, 64, 64), 5, 2),
         'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 5, 2),
-        'hl_param_no-op': ImagePairVecLSTMNetMSE((3, 64, 64), 5, 2),
         'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 7, 2),
         'navigate_to_found_target': ImagePairVecMLPNetMSE((3, 64, 64), 7, 2),
         'navigate_to_unfound_target': ImagePairVecMLPNetMSE((3, 64, 64), 7, 2),
         'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 7, 2),
-        'no-op': ImagePairVecMLPNetMSE((3, 64, 64), 7, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),

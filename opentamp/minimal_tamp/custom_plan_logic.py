@@ -61,6 +61,34 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         ts = op.active_timesteps
         ll_solver = ToySolver()
 
+        # If initial step and trajectory context exists with earliest fail inputs, guide ml_targ
+        did_set_ml_from_earliest = False
+        try:
+            if a_num == 0 and hasattr(env, 'trajectory') and env.trajectory and hasattr(env, 'inputs_for_earliest_fail_event') and env.inputs_for_earliest_fail_event is not None:
+                ef = env.inputs_for_earliest_fail_event
+                if isinstance(ef, dict) and ('hl_param_pred' in ef):
+                    pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2]
+                    particles = env.belief_dict['rob']
+                    if particles is not None and len(particles) > 0:
+                        dists = np.linalg.norm(particles - pred_pose, axis=1)
+                        nearest_idxs = np.argsort(dists)[:200]
+                        density_threshold = 1.0
+                        best_idx = None
+                        best_cnt = -1
+                        best_dist = 1e9
+                        for i in nearest_idxs:
+                            p = particles[i]
+                            cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
+                            if cnt > best_cnt or (cnt == best_cnt and dists[i] < best_dist):
+                                best_cnt = cnt
+                                best_dist = dists[i]
+                                best_idx = i
+                        if best_idx is not None:
+                            plan.params['ml_targ'].value[:, 0] = particles[best_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
+                            did_set_ml_from_earliest = True
+        except Exception:
+            pass
+
         # ensure current context is loaded for env objects
         for pred in op.preds:
             pred['pred'].env = env
@@ -79,23 +107,24 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             current_room = 4
         
         # if self.should_propose_same_room(current_room, env.belief_dict['rob']):
-        # Filter particles in the same room
-        if current_room == 1:
-            room_particles = env.belief_dict['rob'][
-                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
-            ]
-        elif current_room == 2:
-            room_particles = env.belief_dict['rob'][
-                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
-            ]
-        elif current_room == 3:
-            room_particles = env.belief_dict['rob'][
-                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
-            ]
-        else:  # current_room == 4
-            room_particles = env.belief_dict['rob'][
-                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
-            ]
+        # Filter particles in the same room (skip if already set from earliest fail)
+        if not did_set_ml_from_earliest:
+            if current_room == 1:
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
+                ]
+            elif current_room == 2:
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
+                ]
+            elif current_room == 3:
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
+                ]
+            else:  # current_room == 4
+                room_particles = env.belief_dict['rob'][
+                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
+                ]
 
         robot_pos = env.state[:2]  # Current robot position
         
@@ -114,23 +143,24 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         particle_densities.sort(key=lambda x: x[0], reverse=True)
         top_10_densest = particle_densities
         
-        # Set ml_targ to closest among top 10 densest particles to current robot pose
-        if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
-            # if open world, and certain that target is not in any room, set ml_targ to fallback position
-            plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
-        elif len(top_10_densest) > 0:
-            closest_particle = None
-            min_distance = float('inf')
-            
-            for density, idx, particle in top_10_densest:
-                distance_to_robot = np.linalg.norm(particle - robot_pos)
-                if distance_to_robot < min_distance:
-                    min_distance = distance_to_robot
-                    closest_particle = particle
-            
-            plan.params['ml_targ'].value[:, 0] = closest_particle
-        else:
-            plan.params['ml_targ'].value[:, 0] = robot_pos
+        # Set ml_targ to closest among top 10 densest particles to current robot pose, unless already set
+        if not did_set_ml_from_earliest:
+            if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
+                # if open world, and certain that target is not in any room, set ml_targ to fallback position
+                plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
+            elif len(top_10_densest) > 0:
+                closest_particle = None
+                min_distance = float('inf')
+                
+                for density, idx, particle in top_10_densest:
+                    distance_to_robot = np.linalg.norm(particle - robot_pos)
+                    if distance_to_robot < min_distance:
+                        min_distance = distance_to_robot
+                        closest_particle = particle
+                
+                plan.params['ml_targ'].value[:, 0] = closest_particle
+            else:
+                plan.params['ml_targ'].value[:, 0] = robot_pos
 
         plan.state_inds = env.get_state_inds() # to populate the solver
 

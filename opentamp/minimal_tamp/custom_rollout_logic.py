@@ -1,7 +1,7 @@
 import numpy as np
 import copy
 from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan
-from opentamp.minimal_tamp.rollout import ADD_NOOP
+from opentamp.minimal_tamp.rollout import ADD_NOOP, retime_trajectory
 
 MAX_SEQ_LEN = 10
 
@@ -156,7 +156,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             tmp_pos += actions_hist_arr[i]
 
     def postproc_obs(self, obs, task_param, task_name):
-        return np.concatenate([obs, task_param]) # here, convert to relative pose, for LL policy
+        return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):

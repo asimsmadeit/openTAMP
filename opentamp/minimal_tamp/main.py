@@ -16,13 +16,14 @@ import pickle
 import glob
 import importlib
 import multiprocessing as mp
+from multiprocessing import shared_memory as _mp_shm
 import gc
 from multiprocessing.managers import SyncManager
 mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 100
-GLOBAL_MEMORY_FRACTION_TRAINING = 0.4
+GLOBAL_MEMORY_FRACTION_TRAINING = 0.25
 GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
@@ -138,6 +139,38 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             loaded_models[pol_name].to(device)
             loaded_models[pol_name].eval()  # Set to evaluation mode
 
+    # Track final-step policy observation inputs
+    last_hl_input = None
+    last_hl_param_input = None
+    last_ll_obs = None
+    last_ll_policy_name = None
+
+    # Task/condition tracking for earliest event capture
+    HL_PARAM_CHANGE_THRESH = 1.0
+    try:
+        cond_dict = env.get_cond_dict()
+    except Exception:
+        cond_dict = None
+    prev_action_name = None
+    prev_hl_param = None
+    post_true_count_since_action_change = 0
+    earliest_event_idx = None
+    earliest_event_state = None
+    earliest_event_observation = None
+    earliest_event_reason = None
+    # Track raw policy inputs per step and for earliest event
+    curr_hl_input_raw = None
+    curr_hl_param_input_raw = None
+    curr_ll_input_raw = None
+    earliest_hl_input = None
+    earliest_hl_param_input = None
+    earliest_ll_input = None
+    earliest_ll_policy_name = None
+    earliest_pending_ll = False
+    earliest_hl_param_pred = None
+    earliest_hl_action_name = None
+    action_change_history = []
+
     # Rollout using the learned model
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
@@ -148,6 +181,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # else:
         #     concat_vec_norm = concat_vec
         hl_obs_tensor = torch.FloatTensor(concat_vec).unsqueeze(0).to(device)
+        last_hl_input = concat_vec.copy()
         # For recurrent HL, store normalized concat_vec in init_states
         if BACKWARD_SAMPLE:
             init_states.insert(0, concat_vec.copy())
@@ -175,17 +209,28 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 else:
                     hl_obs = stacked_states
                 hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
+                # Raw HL input (unnormalized)
+                curr_hl_input_raw = stacked_states.copy()
             else:
                 if hl_policy_name in norm_means and hl_policy_name in norm_stds:
                     hl_obs = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
                 else:
                     hl_obs = concat_vec
                 hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
+                # Raw HL input (unnormalized)
+                curr_hl_input_raw = concat_vec.copy()
 
             hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
+                    # Capture unnormalized input for logging
+                    try:
+                        last_hl_param_input = np.array(stacked_states).copy()
+                    except Exception:
+                        last_hl_param_input = None
+                    # Raw HL_PARAM input (unnormalized)
+                    curr_hl_param_input_raw = stacked_states.copy()
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
                         hl_param_input = stacked_states.copy()
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
@@ -200,6 +245,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             pass
             else:
                 hl_param_policy_name = 'hl_param'
+                # Capture unnormalized input for logging
+                try:
+                    last_hl_param_input = np.array(stacked_states).copy()
+                except Exception:
+                    last_hl_param_input = None
+                # Raw HL_PARAM input (unnormalized)
+                curr_hl_param_input_raw = stacked_states
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
                     hl_param_input = stacked_states
                     hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
@@ -214,7 +266,137 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         pass
     
         ll_policy_name = acts[hl_action]
+
+        # Evaluate pre/post conditions and detect earliest event BEFORE stepping env
+        try:
+            state_pre = env.get_state()
+            action_name = ll_policy_name
+            # Determine if action changed and/or hl_param changed drastically this step
+            action_changed = (prev_action_name is not None and action_name != prev_action_name)
+            param_changed = (prev_hl_param is not None and isinstance(prev_hl_param, np.ndarray) and isinstance(hl_param, np.ndarray) and np.linalg.norm(hl_param - prev_hl_param) > HL_PARAM_CHANGE_THRESH)
+
+            prev_post_ok = None
+            new_pre_ok = None
+            curr_post_ok = None
+            if isinstance(cond_dict, dict):
+                if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and prev_hl_param is not None:
+                    try:
+                        prev_post_ok = bool(cond_dict[prev_action_name]['post'](prev_hl_param))
+                    except Exception:
+                        prev_post_ok = None
+                if action_name in cond_dict and callable(cond_dict[action_name].get('pre', None)):
+                    try:
+                        new_pre_ok = bool(cond_dict[action_name]['pre'](hl_param))
+                    except Exception:
+                        new_pre_ok = None
+                if action_name in cond_dict and callable(cond_dict[action_name].get('post', None)):
+                    try:
+                        curr_post_ok = bool(cond_dict[action_name]['post'](hl_param))
+                    except Exception:
+                        curr_post_ok = None
+
+            # (2) Action changed while previous postcond is False
+            if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok):
+                earliest_event_idx = t
+                earliest_event_state = env.get_state()
+                try:
+                    earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                except Exception:
+                    earliest_event_observation = observation
+                earliest_event_reason = 'action_changed_prev_post_false'
+                # Capture earliest raw inputs available now
+                earliest_hl_input = curr_hl_input_raw
+                earliest_hl_param_input = curr_hl_param_input_raw
+                earliest_ll_policy_name = action_name
+                earliest_pending_ll = True
+                earliest_hl_param_pred = hl_param
+                earliest_hl_action_name = action_name
+
+            # (3) Action changed and new precond is False
+            if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok):
+                earliest_event_idx = t
+                earliest_event_state = env.get_state()
+                try:
+                    earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                except Exception:
+                    earliest_event_observation = observation
+                earliest_event_reason = 'action_changed_new_pre_false'
+                earliest_hl_input = curr_hl_input_raw
+                earliest_hl_param_input = curr_hl_param_input_raw
+                earliest_ll_policy_name = action_name
+                earliest_pending_ll = True
+                earliest_hl_param_pred = hl_param
+                earliest_hl_action_name = action_name
+
+            # (1) Count postcond truths since last action change
+            if action_changed:
+                post_true_count_since_action_change = 0
+            else:
+                if curr_post_ok is True:
+                    post_true_count_since_action_change += 1
+                    if earliest_event_idx is None and post_true_count_since_action_change >= 3:
+                        # Prefer last action-change snapshot; else fallback to current step
+                        if len(action_change_history) > 0:
+                            last_snap = action_change_history[-1]
+                            earliest_event_idx = int(last_snap.get('t', t))
+                            earliest_event_state = last_snap.get('state', env.get_state())
+                            earliest_hl_input = last_snap.get('hl')
+                            earliest_hl_param_input = last_snap.get('hl_param')
+                            earliest_ll_input = last_snap.get('ll')
+                            earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+                            earliest_hl_param_pred = last_snap.get('hl_param_pred')
+                            earliest_hl_action_name = last_snap.get('action_name')
+                            earliest_event_observation = {
+                                'hl': earliest_hl_input,
+                                'hl_param': earliest_hl_param_input,
+                                'll': earliest_ll_input,
+                                'll_policy_name': earliest_ll_policy_name,
+                                'hl_param_pred': earliest_hl_param_pred,
+                                'hl_action_name': earliest_hl_action_name
+                            }
+                            earliest_pending_ll = False
+                        else:
+                            earliest_event_idx = t
+                            earliest_event_state = env.get_state()
+                            earliest_hl_input = curr_hl_input_raw
+                            earliest_hl_param_input = curr_hl_param_input_raw
+                            earliest_ll_policy_name = action_name
+                            earliest_pending_ll = True
+                            earliest_hl_param_pred = hl_param
+                            earliest_hl_action_name = action_name
+                        earliest_event_reason = 'post_true_three_since_last_action_change'
+
+            # Update trackers (note: we only reset count on action change per spec)
+            prev_action_name = action_name
+            try:
+                prev_hl_param = np.array(hl_param, dtype=float)
+            except Exception:
+                prev_hl_param = hl_param
+        except Exception:
+            pass
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
+        curr_ll_input_raw = ll_obs
+        try:
+            last_ll_obs = np.array(ll_obs).copy()
+        except Exception:
+            last_ll_obs = None
+        last_ll_policy_name = ll_policy_name
+        # If earliest event was flagged on this timestep, capture LL input now and build observation dict
+        if earliest_pending_ll and earliest_ll_input is None and earliest_event_idx == t:
+            earliest_ll_input = curr_ll_input_raw
+            # Build combined earliest observation dict (unnormalized inputs)
+            try:
+                earliest_event_observation = {
+                    'hl': earliest_hl_input,
+                    'hl_param': earliest_hl_param_input,
+                    'll': earliest_ll_input,
+                    'll_policy_name': earliest_ll_policy_name,
+                    'hl_param_pred': earliest_hl_param_pred,
+                    'hl_action_name': earliest_hl_action_name
+                }
+            except Exception:
+                pass
+            earliest_pending_ll = False
         if ll_policy_name in norm_means and ll_policy_name in norm_stds:
             ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
         else:
@@ -230,8 +412,25 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 except Exception:
                     pass
         
-            # Take step in environment
-            next_observation, reward, done, truncated, info = env.step(action)
+        # Store snapshot for initial step or any action change (successful or not)
+        try:
+            if t == 0 or (prev_action_name is not None and ll_policy_name != prev_action_name):
+                action_change_history.append({
+                    't': t,
+                    'state': state_pre,
+                    'hl': curr_hl_input_raw,
+                    'hl_param': curr_hl_param_input_raw,
+                    'll': curr_ll_input_raw,
+                    'll_action': action,
+                    'action_name': ll_policy_name,
+                    'll_policy_name': ll_policy_name,
+                    'hl_param_pred': hl_param
+                })
+        except Exception:
+            pass
+
+        # Take step in environment
+        next_observation, reward, done, truncated, info = env.step(action)
         
         # Render and save frame
         frame = env.render()
@@ -251,6 +450,25 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         observation = next_observation
 
     stats_dict = env.compute_stats_dict()
+    # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
+    try:
+        stats_dict['inputs_for_earliest_fail_event'] = {
+            'hl': earliest_hl_input if earliest_hl_input is not None else last_hl_input,
+            'hl_param': earliest_hl_param_input if earliest_hl_param_input is not None else last_hl_param_input,
+            'll': earliest_ll_input if earliest_ll_input is not None else last_ll_obs,
+            'll_policy_name': earliest_ll_policy_name if earliest_ll_policy_name is not None else last_ll_policy_name,
+        }
+    except Exception:
+        pass
+
+    # Attach earliest-event tracking info for downstream consumers
+    try:
+        stats_dict['earliest_event_idx'] = earliest_event_idx
+        stats_dict['earliest_event_state'] = earliest_event_state
+        stats_dict['earliest_event_observation'] = earliest_event_observation
+        stats_dict['earliest_event_reason'] = earliest_event_reason
+    except Exception:
+        pass
 
     if animate_path:
         save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
@@ -469,16 +687,14 @@ class ThreadSafeDataset(Dataset):
     def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
-        self.states = manager.list([None] * max_size)
-        self.actions = manager.list([None] * max_size)
+        # ts stays as a manager list for masks/indices; states/actions are moved to shared memory buffers
         self.ts = manager.list([None] * max_size)
         self.max_size = max_size
         self.is_sequence = manager.Value('b', False)
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
         self.validation_split = validation_split
-        self.validation_states = manager.list([None] * (max_size//4))
-        self.validation_actions = manager.list([None] * (max_size//4))
+        # validation ts stays list; validation states/actions to shared memory buffers
         self.validation_ts = manager.list([None] * (max_size//4))
         self.log_frequency = log_frequency
         self.img_prefix = img_prefix
@@ -536,6 +752,162 @@ class ThreadSafeDataset(Dataset):
         self._act_n = 0
         self._act_mean = None
         self._act_M2 = None
+
+        # Shared memory buffers metadata (training)
+        self._state_shm_name = None
+        self._state_shape = None  # tuple
+        self._state_dtype = None  # np.dtype.str
+        self._state_shm = None
+        self._state_arr = None
+
+        self._action_shm_name = None
+        self._action_shape = None
+        self._action_dtype = None
+        self._action_shm = None
+        self._action_arr = None
+
+        # Shared memory buffers metadata (validation)
+        self._v_state_shm_name = None
+        self._v_state_shape = None
+        self._v_state_dtype = None
+        self._v_state_shm = None
+        self._v_state_arr = None
+
+        self._v_action_shm_name = None
+        self._v_action_shape = None
+        self._v_action_dtype = None
+        self._v_action_shm = None
+        self._v_action_arr = None
+
+        # Constants for shared memory sizing
+        self._max_bytes_per_buffer = 5 * 1024 * 1024 * 1024  # 5 GiB
+        self._max_seq_len = MAX_POLICY_TIMESTEP
+
+    # ---- Shared memory helpers ----
+    def _bytes_per_item(self, shape, dtype):
+        item_elems = 1
+        for d in shape:
+            item_elems *= int(d)
+        return item_elems * np.dtype(dtype).itemsize
+
+    def _cap_from_bytes(self, desired_cap, per_item_shape, dtype):
+        bpi = self._bytes_per_item(per_item_shape, dtype)
+        if bpi <= 0:
+            return 0
+        max_cap = max(1, int(self._max_bytes_per_buffer // bpi))
+        return min(int(desired_cap), max_cap)
+
+    def _alloc_shm(self, name_hint, shape, dtype):
+        nbytes = int(np.prod(shape)) * np.dtype(dtype).itemsize
+        shm = _mp_shm.SharedMemory(create=True, size=nbytes)
+        arr = np.ndarray(shape, dtype=dtype, buffer=shm.buf)
+        # Initialize to zeros/padding defaults
+        if np.issubdtype(arr.dtype, np.floating):
+            arr.fill(0.0)
+        else:
+            arr.fill(-1)
+        return shm, arr
+
+    def _attach_arrays_if_needed(self):
+        # Train buffers
+        if self._state_arr is None and self._state_shm_name is not None and self._state_shape is not None and self._state_dtype is not None:
+            shm = _mp_shm.SharedMemory(name=self._state_shm_name)
+            self._state_shm = shm
+            self._state_arr = np.ndarray(tuple(self._state_shape), dtype=np.dtype(self._state_dtype), buffer=shm.buf)
+        if self._action_arr is None and self._action_shm_name is not None and self._action_shape is not None and self._action_dtype is not None:
+            shm = _mp_shm.SharedMemory(name=self._action_shm_name)
+            self._action_shm = shm
+            self._action_arr = np.ndarray(tuple(self._action_shape), dtype=np.dtype(self._action_dtype), buffer=shm.buf)
+        # Validation buffers
+        if self._v_state_arr is None and self._v_state_shm_name is not None and self._v_state_shape is not None and self._v_state_dtype is not None:
+            shm = _mp_shm.SharedMemory(name=self._v_state_shm_name)
+            self._v_state_shm = shm
+            self._v_state_arr = np.ndarray(tuple(self._v_state_shape), dtype=np.dtype(self._v_state_dtype), buffer=shm.buf)
+        if self._v_action_arr is None and self._v_action_shm_name is not None and self._v_action_shape is not None and self._v_action_dtype is not None:
+            shm = _mp_shm.SharedMemory(name=self._v_action_shm_name)
+            self._v_action_shm = shm
+            self._v_action_arr = np.ndarray(tuple(self._v_action_shape), dtype=np.dtype(self._v_action_dtype), buffer=shm.buf)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # Remove non-picklable objects
+        for k in ['_state_shm', '_action_shm', '_v_state_shm', '_v_action_shm', '_state_arr', '_action_arr', '_v_state_arr', '_v_action_arr']:
+            state[k] = None
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # Reattach arrays lazily when first used
+        self._attach_arrays_if_needed()
+
+    def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
+        # Determine per-item shapes and dtypes
+        if is_sequence:
+            # State shape: (max_seq_len, feat_dim)
+            if example_state.ndim == 1:
+                feat_dim = int(example_state.shape[0])
+            else:
+                feat_dim = int(example_state.shape[-1])
+            state_item_shape = (self._max_seq_len, feat_dim)
+        else:
+            state_item_shape = (int(example_state.shape[-1]),)
+        state_dtype = np.float32
+
+        if self.policy_name == 'hl':
+            # Discrete class ids
+            if is_sequence:
+                action_item_shape = (self._max_seq_len,)
+            else:
+                action_item_shape = (1,)
+            action_dtype = np.int64
+        else:
+            if np.asarray(example_action).ndim == 0:
+                a_dim = 1
+            else:
+                a_dim = int(np.asarray(example_action).shape[-1])
+            if is_sequence:
+                action_item_shape = (self._max_seq_len, a_dim)
+            else:
+                action_item_shape = (a_dim,)
+            action_dtype = np.float32
+
+        if not is_validation:
+            # Training buffers
+            if self._state_arr is None:
+                cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
+                shm, arr = self._alloc_shm('state_train', (cap,) + state_item_shape, state_dtype)
+                self._state_shm = shm
+                self._state_arr = arr
+                self._state_shm_name = shm.name
+                self._state_shape = arr.shape
+                self._state_dtype = np.dtype(state_dtype).str
+            if self._action_arr is None:
+                cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
+                shm, arr = self._alloc_shm('action_train', (cap,) + action_item_shape, action_dtype)
+                self._action_shm = shm
+                self._action_arr = arr
+                self._action_shm_name = shm.name
+                self._action_shape = arr.shape
+                self._action_dtype = np.dtype(action_dtype).str
+        else:
+            # Validation buffers (size max_size//4)
+            vcap_base = max(1, self.max_size // 4)
+            if self._v_state_arr is None:
+                cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
+                shm, arr = self._alloc_shm('state_val', (cap,) + state_item_shape, state_dtype)
+                self._v_state_shm = shm
+                self._v_state_arr = arr
+                self._v_state_shm_name = shm.name
+                self._v_state_shape = arr.shape
+                self._v_state_dtype = np.dtype(state_dtype).str
+            if self._v_action_arr is None:
+                cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
+                shm, arr = self._alloc_shm('action_val', (cap,) + action_item_shape, action_dtype)
+                self._v_action_shm = shm
+                self._v_action_arr = arr
+                self._v_action_shm_name = shm.name
+                self._v_action_shape = arr.shape
+                self._v_action_dtype = np.dtype(action_dtype).str
 
     def _update_state_running(self, arr: np.ndarray):
         if arr is None:
@@ -700,15 +1072,22 @@ class ThreadSafeDataset(Dataset):
         return out if is_torch else out.detach().cpu().numpy()
 
     def __len__(self):
-        return len(self.states)
+        # Report training capacity for compatibility
+        if self._state_shape is not None:
+            return int(self._state_shape[0])
+        return int(self.max_size)
     
     def __getitem__(self, idx):
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            if idx >= len(self.states):
+            if self._state_arr is None or self._action_arr is None:
                 return None, None
-            state, action = self.states[idx], self.actions[idx]
+            if idx >= self._state_arr.shape[0]:
+                return None, None
+            state = self._state_arr[idx]
+            action = self._action_arr[idx]
         state = self.normalize_state(state)
-        action = self.normalize_action( action)
+        action = self.normalize_action(action)
         return state, action
     
     def add_samples(self, samples):
@@ -726,7 +1105,7 @@ class ThreadSafeDataset(Dataset):
         for state, action, t in samples:
             # Convert to numpy arrays
             if isinstance(state, np.ndarray):
-                state_tensor = state.astype(np.float32, copy=True)
+                state_tensor = state.copy()
             else:
                 state_tensor = np.array(state, dtype=np.float32, copy=True)
 
@@ -770,55 +1149,89 @@ class ThreadSafeDataset(Dataset):
                 except Exception:
                     pass
         
+        # Ensure shared memory buffers exist
+        example_state = state_tensors[-1] if len(state_tensors) > 0 else None
+        example_action = action_tensors[-1] if len(action_tensors) > 0 else None
+        if example_state is not None and example_action is not None:
+            self._ensure_buffers(is_validation, np.asarray(example_state), np.asarray(example_action), self.is_sequence.value)
+        self._attach_arrays_if_needed()
+
         with self.data_lock:
-            if self.is_sequence.value: # for sequences, store the entire sequences, as well as actions and timestep masks
+            if self.is_sequence.value:
                 if is_validation:
-                    cap = self.max_size // 4
+                    cap = self._v_state_arr.shape[0]
                     pos = self._w_val.value % cap
-                    s_store = state_tensors[-1]
-                    a_store = action_tensors
-                    t_store = t_tensors
-                    self.validation_states[pos] = s_store
-                    self.validation_actions[pos] = a_store
-                    self.validation_ts[pos] = t_store
+                    s_seq = state_tensors[-1]
+                    # write state (pad/truncate)
+                    if s_seq.ndim == 1:
+                        s_seq = s_seq.reshape(1, -1)
+                    T = int(min(self._max_seq_len, s_seq.shape[0]))
+                    self._v_state_arr[pos, :, :].fill(0.0)
+                    self._v_state_arr[pos, :T, :] = s_seq[:T]
+                    # write actions
+                    if self.policy_name == 'hl':
+                        self._v_action_arr[pos, :].fill(-1)
+                        a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
+                        tlen = min(T, a_seq.shape[0])
+                        self._v_action_arr[pos, :tlen] = a_seq[:tlen]
+                    else:
+                        a_seq = np.asarray(action_tensors, dtype=np.float32)
+                        if a_seq.ndim == 1:
+                            a_seq = a_seq.reshape(-1, 1)
+                        self._v_action_arr[pos, :, :].fill(0.0)
+                        tlen = min(T, a_seq.shape[0])
+                        self._v_action_arr[pos, :tlen, :] = a_seq[:tlen]
+                    # write ts
+                    self.validation_ts[pos] = t_tensors
                     self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                     self._filled_val.value = min(self._filled_val.value + 1, cap)
                 else:
-                    cap = self.max_size
+                    cap = self._state_arr.shape[0]
                     pos = self._w_train.value % cap
-                    s_store = state_tensors[-1]
-                    a_store = action_tensors
-                    t_store = t_tensors
-                    self.states[pos] = s_store
-                    self.actions[pos] = a_store
-                    self.ts[pos] = t_store
+                    s_seq = state_tensors[-1]
+                    if s_seq.ndim == 1:
+                        s_seq = s_seq.reshape(1, -1)
+                    T = int(min(self._max_seq_len, s_seq.shape[0]))
+                    self._state_arr[pos, :, :].fill(0.0)
+                    self._state_arr[pos, :T, :] = s_seq[:T]
+                    if self.policy_name == 'hl':
+                        self._action_arr[pos, :].fill(-1)
+                        a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
+                        tlen = min(T, a_seq.shape[0])
+                        self._action_arr[pos, :tlen] = a_seq[:tlen]
+                    else:
+                        a_seq = np.asarray(action_tensors, dtype=np.float32)
+                        if a_seq.ndim == 1:
+                            a_seq = a_seq.reshape(-1, 1)
+                        self._action_arr[pos, :, :].fill(0.0)
+                        tlen = min(T, a_seq.shape[0])
+                        self._action_arr[pos, :tlen, :] = a_seq[:tlen]
+                    self.ts[pos] = t_tensors
                     self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                     self._filled_train.value = min(self._filled_train.value + 1, cap)
-
             else:
                 if is_validation:
-                    cap = self.max_size // 4
+                    cap = self._v_state_arr.shape[0]
                     for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
                         pos = self._w_val.value % cap
-                        # For sequences, store last element only (previous behavior)
-                        s_store = s
-                        a_store = a
-                        t_store = tt
-                        self.validation_states[pos] = s_store
-                        self.validation_actions[pos] = a_store
-                        self.validation_ts[pos] = t_store
+                        self._v_state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                        if self.policy_name == 'hl':
+                            self._v_action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                        else:
+                            self._v_action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                        self.validation_ts[pos] = tt
                         self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                         self._filled_val.value = min(self._filled_val.value + 1, cap)
                 else:
-                    cap = self.max_size
+                    cap = self._state_arr.shape[0]
                     for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
                         pos = self._w_train.value % cap
-                        s_store = s
-                        a_store = a
-                        t_store = tt
-                        self.states[pos] = s_store
-                        self.actions[pos] = a_store
-                        self.ts[pos] = t_store
+                        self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                        if self.policy_name == 'hl':
+                            self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                        else:
+                            self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                        self.ts[pos] = tt
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
 
@@ -847,8 +1260,11 @@ class ThreadSafeDataset(Dataset):
 
     def get_all_data(self):
         self.load_normalization()
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            cap = self.max_size
+            if self._state_arr is None or self._action_arr is None:
+                return [], []
+            cap = self._state_arr.shape[0]
             filled = int(self._filled_train.value)
             if filled == 0:
                 return [], []
@@ -856,18 +1272,19 @@ class ThreadSafeDataset(Dataset):
             out_s, out_a = [], []
             for i in range(filled):
                 idx = (start + i) % cap
-                s = self.states[idx]
-                a = self.actions[idx]
-                if s is None or a is None:
-                    continue
+                s = self._state_arr[idx]
+                a = self._action_arr[idx]
                 out_s.append(self.normalize_state(s))
                 out_a.append(self.normalize_action(a))
             return out_s, out_a
     
     def get_validation_data(self):
         self.load_normalization()
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            cap = self.max_size // 4
+            if self._v_state_arr is None or self._v_action_arr is None:
+                return [], []
+            cap = self._v_state_arr.shape[0]
             filled = int(self._filled_val.value)
             if filled == 0:
                 return [], []
@@ -875,18 +1292,19 @@ class ThreadSafeDataset(Dataset):
             out_s, out_a = [], []
             for i in range(filled):
                 idx = (start + i) % cap
-                s = self.validation_states[idx]
-                a = self.validation_actions[idx]
-                if s is None or a is None:
-                    continue
+                s = self._v_state_arr[idx]
+                a = self._v_action_arr[idx]
                 out_s.append(self.normalize_state(s))
                 out_a.append(self.normalize_action(a))
             return out_s, out_a
     
     def get_validation_subset(self):
         self.load_normalization()
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            cap = self.max_size // 4
+            if self._v_state_arr is None or self._v_action_arr is None:
+                return None, None
+            cap = self._v_state_arr.shape[0]
             filled = int(self._filled_val.value)
             if filled == 0:
                 return None, None
@@ -898,11 +1316,9 @@ class ThreadSafeDataset(Dataset):
             selected_ts = []
             for off in idxs:
                 i = (start + int(off)) % cap
-                s = self.validation_states[i]
-                a = self.validation_actions[i]
+                s = self._v_state_arr[i]
+                a = self._v_action_arr[i]
                 t = self.validation_ts[i]
-                if s is None or a is None:
-                    continue
                 selected_states.append(self.normalize_state(torch.tensor(s)))
                 selected_actions.append(self.normalize_action(torch.tensor(a)))
                 selected_ts.append(t)
@@ -950,8 +1366,10 @@ class ThreadSafeDataset(Dataset):
     def get_dataloader(self, shuffle=True):
         self.load_normalization()
 
+        # If no buffers yet, nothing to load
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            if not self.states:
+            if self._state_arr is None or self._action_arr is None:
                 return None
         
         # Custom collate function to handle variable-sized sequences
@@ -986,23 +1404,33 @@ class ThreadSafeDataset(Dataset):
             actions_tensor = torch.stack(actions)
             return states_tensor, actions_tensor
         
-        dataset = torch.utils.data.TensorDataset(
-            torch.arange(len(self.states)),  # Just indices
-            torch.arange(len(self.actions))
-        )
+        self._attach_arrays_if_needed()
+        if self._state_arr is None or self._action_arr is None:
+            return None
+        num_items = int(min(self._filled_train.value, self._state_arr.shape[0]))
+        indices = torch.arange(num_items)
+        dataset = torch.utils.data.TensorDataset(indices)
+        
+        def _collate_fn(batch):
+            idxs = [i.item() for (i,) in batch]
+            pairs = [(self._state_arr[i], self._action_arr[i]) for i in idxs]
+            return collate_fn(pairs)
         
         return DataLoader(
             dataset,
             batch_size=self.batch_size,
             shuffle=shuffle,
-            collate_fn=lambda batch: collate_fn([(self.states[i.item()], self.actions[j.item()]) for i, j in batch]),
-            num_workers=32
+            collate_fn=_collate_fn,
+            num_workers=0
         )
 
     def get_random_subset(self):
         self.load_normalization()
+        self._attach_arrays_if_needed()
         with self.data_lock:
-            cap = self.max_size
+            if self._state_arr is None or self._action_arr is None:
+                return None, None
+            cap = self._state_arr.shape[0]
             filled = int(self._filled_train.value)
             if filled == 0:
                 return None, None
@@ -1013,11 +1441,9 @@ class ThreadSafeDataset(Dataset):
             selected_ts = []
             for off in idxs:
                 i = (start + int(off)) % cap
-                s = self.states[i]
-                a = self.actions[i]
+                s = self._state_arr[i]
+                a = self._action_arr[i]
                 t = self.ts[i]
-                if s is None or a is None:
-                    continue
                 selected_states.append(self.normalize_state(torch.tensor(s, device=self.device)))
                 selected_actions.append(self.normalize_action(torch.tensor(a, device=self.device)))
                 selected_ts.append(t)
@@ -1177,7 +1603,12 @@ class PlanServer():
                 if trajectory is not None:
                     if DEBUG:
                         print("loading from trajectory")
-                    init_obs = self.env.reset_to_state(trajectory[0].copy())
+                    # For now, retrieve but don't use beyond init resetting
+                    try:
+                        init_state = trajectory.get('earliest_event_state', None)
+                        init_obs = self.env.reset_to_state(np.array(init_state).copy()) if init_state is not None else self.env.reset()[0]
+                    except Exception:
+                        init_obs = self.env.reset()[0]
                 else:
                     init_obs = self.env.reset()[0]
 
@@ -1326,9 +1757,18 @@ class RolloutServer():
                     device_id=self.device_id
                 )
                 
-                # Store the trajectory if we have a dataset, and if the rollout was unsuccessful, AND if it's feedback time
+                # Store the earliest failure snapshot if rollout unsuccessful and it's feedback time
                 if (self.trajectory_dataset is not None and states is not None) and not is_success and time.time() - start_time > self.time_before_feedback:
-                    self.trajectory_dataset.add_trajectory(states)
+                    earliest_state = stats_dict.get('earliest_event_state', None)
+                    earliest_obs = stats_dict.get('earliest_event_observation', None)
+                    traj_record = {
+                        'earliest_event_state': earliest_state if earliest_state is not None else (states[0] if states else None),
+                        'inputs_for_earliest_fail_event': stats_dict.get('inputs_for_earliest_fail_event', None),
+                        'earliest_event_observation': earliest_obs,
+                        'earliest_event_reason': stats_dict.get('earliest_event_reason', None),
+                        'earliest_event_idx': stats_dict.get('earliest_event_idx', None)
+                    }
+                    self.trajectory_dataset.add_trajectory(traj_record)
                 
                 # Add metadata to stats
                 stats_dict['rollout_id'] = self.rollout_count
@@ -2224,15 +2664,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
+    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix)
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix)
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
+        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix)
     
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
+        shared_datasets[act] = ThreadSafeDataset(manager, max_size=5000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix)
 
     # Create shared trajectory dataset using manager
     trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
