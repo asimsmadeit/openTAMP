@@ -92,22 +92,22 @@ class FloorplanEnvTworoom(gym.Env):
             render_output_fullroom = self.render(is_egocentric=False)
             render_output_egocentric = self.render(is_egocentric=True)
             if len(render_output_fullroom.shape) == 3:
-                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).astype(np.float32).copy()
+                render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).copy()
             else:
-                render_output_fullroom = render_output_fullroom.astype(np.float32).copy()
+                render_output_fullroom = render_output_fullroom.copy()
             if len(render_output_egocentric.shape) == 3:
-                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).astype(np.float32).copy()
+                render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).copy()
             else:
-                render_output_egocentric = render_output_egocentric.astype(np.float32).copy()
-            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) / 127.5 - 1. # returns standardized image
+                render_output_egocentric = render_output_egocentric.copy()
+            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) # returns standardized image
         else:
             render_output = self.render()
             # Transpose from (H,W,C) to (C,H,W) and flatten
             if len(render_output.shape) == 3:
-                render_output = render_output.transpose(2, 0, 1).astype(np.float32).copy()
+                render_output = render_output.transpose(2, 0, 1).copy()
             else:
-                render_output = render_output.astype(np.float32).copy()
-            return render_output.flatten() / 127.5 - 1. # returns standardized image
+                render_output = render_output.copy()
+            return render_output.flatten() # returns standardized image
 
     def in_same_room(self, pos1, pos2):
         return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
@@ -818,6 +818,28 @@ class FloorplanEnvTworoom(gym.Env):
     
     def is_success(self):
         return bool(np.linalg.norm(self.position - self.target) < 0.3)
+
+    def get_cond_dict(self):
+        return {
+            'navigate_to_vantage_and_observe': {
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - hl_param) <= 0.5]) >= 500,
+                'post': lambda hl_param: np.linalg.norm(self.position - hl_param) <= 0.3,
+            },
+            'navigate_to_found_target': {
+                'pre': lambda hl_param: self.is_in_view(self.target) and np.linalg.norm(self.position + hl_param - self.target) > 0.3,
+                'post': lambda hl_param: np.linalg.norm(self.position - self.target) <= 0.3,
+            },
+            'navigate_to_unfound_target': {
+                'pre': lambda hl_param: (not self.is_in_view(self.midpoint) and np.mean(self.seen_particle_mask) >= 0.45) and np.linalg.norm(self.position + hl_param - self.midpoint) > 0.3,
+                'post': lambda hl_param: np.linalg.norm(self.position - self.midpoint) <= 0.3,
+            },
+            'navigate_to_other_room': {
+                'pre': lambda hl_param: (
+                    len([p for p in self.particles if not self.seen_particle_mask[i] and self.in_same_room(self.position, p) for i, p in enumerate(self.particles)]) / len(self.particles)
+                ) <= 0.05 and (np.linalg.norm(self.position + hl_param - np.array([4.0, 8.0])) < 0.3 or np.linalg.norm(self.position + hl_param - np.array([8.0, 4.0])) < 0.3),
+                'post': lambda hl_param: np.linalg.norm(self.position - hl_param) <= 0.3,
+            },
+        }
 
     def __getstate__(self):
         state = self.__dict__.copy()

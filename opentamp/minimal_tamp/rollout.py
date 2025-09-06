@@ -84,7 +84,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
         past_action = action
         past_task_param = task_param
-        past_acts_list_idx_onehot = np.zeros(len(acts))
+        past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
         past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
         frame = env.render()
         frames.append(frame)
@@ -100,7 +100,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
             task_params.append(np.array([0.0, 0.0]))
             task_hist_arr.append(len(acts) - 1) # no-op action index
             frames.append(env.render())
-            past_acts_list_idx_onehot = np.zeros(len(acts))
+            past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
             past_acts_list_idx_onehot[-1] = 1
 
     return observation
