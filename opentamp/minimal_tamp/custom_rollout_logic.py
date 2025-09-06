@@ -156,7 +156,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             tmp_pos += actions_hist_arr[i]
 
     def postproc_obs(self, obs, task_param, task_name):
-        return np.concatenate([obs, task_param]) # here, convert to relative pose, for LL policy
+        return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
 
 
 class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
