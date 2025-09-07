@@ -788,10 +788,7 @@ class ThreadSafeDataset(Dataset):
 
         # If a model is provided, allocate buffers immediately using model-declared shapes
         if model is not None:
-            try:
-                self._init_buffers_from_model(model)
-            except Exception:
-                pass
+            self._init_buffers_from_model(model)
 
         print(self._state_shm_name, self._state_shape, self._state_dtype)
         print(self._action_shm_name, self._action_shape, self._action_dtype)
