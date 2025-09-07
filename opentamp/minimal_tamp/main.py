@@ -30,6 +30,7 @@ CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
+PROB_USE_TRAJECTORY = 0.8
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -1838,7 +1839,7 @@ class PlanServer():
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
-                if self.trajectory_dataset is not None:
+                if self.trajectory_dataset is not None and r < PROB_USE_TRAJECTORY:
                     trajectory = self.trajectory_dataset.get_trajectory()
 
                 if trajectory is not None:
