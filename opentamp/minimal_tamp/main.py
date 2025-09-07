@@ -1000,6 +1000,7 @@ class ThreadSafeDataset(Dataset):
             try:
                 if hasattr(model, 'output_dim'):
                     action_dim = int(model.output_dim)
+                    print('model ', model, 'has output_dim', action_dim)
                 else:
                     action_dim = 1
             except Exception:
