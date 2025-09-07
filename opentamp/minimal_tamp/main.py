@@ -1447,7 +1447,7 @@ class ThreadSafeDataset(Dataset):
                 i = (start + int(off)) % cap
                 s = self._v_state_arr[i].copy()
                 a = self._v_action_arr[i].copy()
-                t = self.validation_ts[i].copy()
+                t = self.validation_ts[i]
                 selected_states.append(self.normalize_state(torch.tensor(s)))
                 selected_actions.append(self.normalize_action(torch.tensor(a)))
                 selected_ts.append(t)
@@ -1572,7 +1572,7 @@ class ThreadSafeDataset(Dataset):
                 i = (start + int(off)) % cap
                 s = self._state_arr[i].copy()
                 a = self._action_arr[i].copy()
-                t = self.ts[i].copy()
+                t = self.ts[i]
                 selected_states.append(self.normalize_state(torch.tensor(s, device=self.device)))
                 selected_actions.append(self.normalize_action(torch.tensor(a, device=self.device)))
                 selected_ts.append(t)
