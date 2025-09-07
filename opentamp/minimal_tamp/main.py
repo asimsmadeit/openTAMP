@@ -998,8 +998,8 @@ class ThreadSafeDataset(Dataset):
             # continuous: infer from projection layer if present, else fallback to 1
             action_dtype = np.float32
             try:
-                if hasattr(model, 'output_projection') and hasattr(model.output_projection, 'out_features'):
-                    action_dim = int(model.output_projection.out_features)
+                if hasattr(model, 'output_dim'):
+                    action_dim = int(model.output_dim)
                 else:
                     action_dim = 1
             except Exception:

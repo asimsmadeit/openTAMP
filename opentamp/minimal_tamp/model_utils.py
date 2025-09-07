@@ -1156,6 +1156,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         # Two independent CNN pipelines (copy of ImageVecLSTMNetMSE CNN)
         self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.0)
         self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.0)
+        self.output_dim = output_dim
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             AntiAliasDownsample2D(32, filt_size=3, stride=2),
@@ -1298,6 +1299,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
+        self.output_dim = output_dim
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1386,6 +1388,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
+        self.output_dim = output_dim
         # Two independent CNN pipelines (copy of ImageVecLSTMNetCrossEntropy CNN)
         self.cnn_dropout2d1 = BatchSharedChannelDropout2d(0.0)
         self.cnn_dropout2d2 = BatchSharedChannelDropout2d(0.0)
