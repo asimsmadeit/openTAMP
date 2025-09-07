@@ -982,7 +982,7 @@ class ThreadSafeDataset(Dataset):
         if hasattr(model, 'lstm'):
             self.is_sequence.value = True
         if hasattr(model, 'max_seq_len') and isinstance(model.max_seq_len, int) and model.max_seq_len > 0:
-            self._max_seq_len = int(model.max_seq_len)
+            self._max_seq_len = MAX_POLICY_TIMESTEP
 
         # State dtype policy: hl/hl_param -> uint8, others -> float32
         is_hl = (self.policy_name == 'hl')
