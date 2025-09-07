@@ -831,8 +831,8 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - hl_param) <= 0.5]) >= 500,
-                'post': lambda hl_param: np.linalg.norm(self.position - hl_param) <= 0.3,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500,
+                'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_found_target': {
                 'pre': lambda hl_param: self.is_in_view(self.target) and np.linalg.norm(self.position + hl_param - self.target) <= 0.3,
@@ -843,7 +843,7 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_other_room': {
-                'pre': np.linalg.norm(self.position + hl_param - np.array([4.0, 8.0])) <= 0.3 or np.linalg.norm(self.position + hl_param - np.array([12.0, 4.0])) < 0.3,
+                'pre': np.linalg.norm(self.position + hl_param - np.array([4.0, 8.0])) <= 0.3 or np.linalg.norm(self.position + hl_param - np.array([12.0, 8.0])) < 0.3,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
         }
