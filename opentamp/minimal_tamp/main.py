@@ -1010,8 +1010,8 @@ class ThreadSafeDataset(Dataset):
             action_item_shape = (1,) if is_hl else (action_dim,)
 
         # Allocate all four buffers now using registry
-        self._ensure_buffers(False, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
-        self._ensure_buffers(True, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
+        self._ensure_buffers(False, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
+        self._ensure_buffers(True, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
 
     def _update_state_running(self, arr: np.ndarray):
         if arr is None:
