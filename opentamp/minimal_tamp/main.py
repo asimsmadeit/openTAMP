@@ -273,8 +273,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             state_pre = env.get_state()
             action_name = ll_policy_name
             # Determine if action changed and/or hl_param changed drastically this step
-            action_changed = (prev_action_name is not None and action_name != prev_action_name)
-            param_changed = (prev_hl_param is not None and isinstance(prev_hl_param, np.ndarray) and isinstance(hl_param, np.ndarray) and np.linalg.norm(hl_param - prev_hl_param) > HL_PARAM_CHANGE_THRESH)
+            task_changed = (prev_action_name is not None and action_name != prev_action_name)
+            param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH)
+            action_changed = task_changed or param_changed
 
             prev_post_ok = None
             new_pre_ok = None
@@ -452,6 +453,39 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
     stats_dict = env.compute_stats_dict()
     # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
+
+    if earliest_event_idx is None and not env.is_success():
+        # Got caught on last, valid action -- add guidance on final action since change
+        if len(action_change_history) > 0:
+            last_snap = action_change_history[-1]
+            earliest_event_idx = int(last_snap.get('t', t))
+            earliest_event_state = last_snap.get('state', env.get_state())
+            earliest_hl_input = last_snap.get('hl')
+            earliest_hl_param_input = last_snap.get('hl_param')
+            earliest_ll_input = last_snap.get('ll')
+            earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+            earliest_hl_param_pred = last_snap.get('hl_param_pred')
+            earliest_hl_action_name = last_snap.get('action_name')
+            earliest_event_observation = {
+                'hl': earliest_hl_input,
+                'hl_param': earliest_hl_param_input,
+                'll': earliest_ll_input,
+                'll_policy_name': earliest_ll_policy_name,
+                'hl_param_pred': earliest_hl_param_pred,
+                'hl_action_name': earliest_hl_action_name
+            }
+            earliest_pending_ll = False
+        else:
+            earliest_event_idx = t
+            earliest_event_state = env.get_state()
+            earliest_hl_input = curr_hl_input_raw
+            earliest_hl_param_input = curr_hl_param_input_raw
+            earliest_ll_policy_name = action_name
+            earliest_pending_ll = True
+            earliest_hl_param_pred = hl_param
+            earliest_hl_action_name = action_name
+        earliest_event_reason = 'action_final_not_term'
+
     try:
         stats_dict['inputs_for_earliest_fail_event'] = {
             'hl': earliest_hl_input if earliest_hl_input is not None else last_hl_input,
@@ -840,6 +874,58 @@ class ThreadSafeDataset(Dataset):
             shm = _mp_shm.SharedMemory(name=self._v_action_shm_name)
             self._v_action_shm = shm
             self._v_action_arr = np.ndarray(tuple(self._v_action_shape), dtype=np.dtype(self._v_action_dtype), buffer=shm.buf)
+
+    def free_shared_memory(self):
+        # Close and unlink any SharedMemory segments allocated for this dataset (train/val, state/action)
+        def _close_and_unlink(name):
+            if not name:
+                return
+            try:
+                shm = _mp_shm.SharedMemory(name=name)
+                try:
+                    shm.close()
+                except Exception:
+                    pass
+                try:
+                    shm.unlink()
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    pass
+            except FileNotFoundError:
+                pass
+            except Exception:
+                pass
+
+        # Prefer metadata registry to get the authoritative names
+        for key in ['train_state', 'train_action', 'val_state', 'val_action']:
+            try:
+                meta = self._shm_meta.get(key, None)
+                if meta is not None:
+                    _close_and_unlink(meta.get('name', None))
+                    try:
+                        # Remove from registry so other processes won't try to attach
+                        del self._shm_meta[key]
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        # Also attempt via locally cached names in case registry unavailable
+        _close_and_unlink(self._state_shm_name)
+        _close_and_unlink(self._action_shm_name)
+        _close_and_unlink(self._v_state_shm_name)
+        _close_and_unlink(self._v_action_shm_name)
+
+        # Drop local references
+        self._state_arr = None
+        self._action_arr = None
+        self._v_state_arr = None
+        self._v_action_arr = None
+        self._state_shm = None
+        self._action_shm = None
+        self._v_state_shm = None
+        self._v_action_shm = None
 
     def __getstate__(self):
         state = self.__dict__.copy()
@@ -1635,35 +1721,61 @@ class ThreadSafeTrajectoryDataset:
         self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
         
+        # Manager-side GC hook (mirrors ThreadSafeDataset)
+        self._manager_ref = None
+        try:
+            addr = manager.address
+            auth = bytes(getattr(manager, '_authkey', b'')) if hasattr(manager, '_authkey') else manager._authkey
+            self._manager_ref = PicklableManagerRef(addr, auth)
+        except Exception:
+            self._manager_ref = None
+    
+    def _gc(self):
+        try:
+            gc.collect()
+        except Exception:
+            pass
+        try:
+            if self._manager_ref is not None:
+                self._manager_ref.gc_collect()
+        except Exception:
+            pass
+        
     def __len__(self):
         with self.data_lock:
-            return len(self.trajectories)
+            n = len(self.trajectories)
+        self._gc()
+        return n
     
     def add_trajectory(self, trajectory):
         with self.data_lock:
             self.trajectories.append(trajectory)
             
             # If we exceed the maximum size, remove the oldest trajectory
-            if len(self.trajectories) > self.max_trajectories:
+            while len(self.trajectories) > self.max_trajectories:
                 self.trajectories.pop(0)
+        self._gc()
     
     def get_trajectory(self, idx=None):
         with self.data_lock:
             if not self.trajectories:
-                return None
-            
-            if idx is None:
-                # Return a random trajectory by default
-                return random.choice(self.trajectories)
-            
-            if idx >= len(self.trajectories):
-                return None
-                
-            return self.trajectories[idx]
+                result = None
+            else:
+                if idx is None:
+                    # Return a random trajectory by default
+                    result = random.choice(self.trajectories)
+                elif idx >= len(self.trajectories):
+                    result = None
+                else:
+                    result = self.trajectories[idx]
+        self._gc()
+        return result
     
     def get_all_trajectories(self):
         with self.data_lock:
-            return self.trajectories.copy()
+            result = self.trajectories.copy()
+        self._gc()
+        return result
         
 
 class PlanServer():
@@ -1768,7 +1880,7 @@ class PlanServer():
 
                 # populate each training job
                 for pol_name, pol_samples in samples.items():
-                    if pol_samples:
+                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP: # check that a sample doesn't start after the max policy horizon
                         self.shared_datasets[pol_name].add_samples(pol_samples)
 
                 if DEBUG:
@@ -3018,6 +3130,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         _join_with_timeout(p, f"RolloutServer[{idx}]")
         if p.exitcode is not None and p.exitcode != 0:
             print(f"RolloutServer[{idx}] exited with code {p.exitcode}")
+    # Free shared memory buffers allocated for datasets now that all processes are done
+    try:
+        for ds in shared_datasets.values():
+            try:
+                ds.free_shared_memory()
+            except Exception:
+                pass
+    except Exception:
+        pass
     try:
         manager.shutdown()
     except Exception:
@@ -3031,6 +3152,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
 
     # Save stats_dicts to a JSON file
     with open(os.path.join(trial_path, 'stats_dicts.json'), 'w') as f:
+        stats_dicts = [{k: v for k, v in stats_dict.items() 
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'} for stats_dict in stats_dicts]
         json.dump(stats_dicts, f)
 
     print('Wrote stats_dicts to ', os.path.join(trial_path, 'stats_dicts.json'))

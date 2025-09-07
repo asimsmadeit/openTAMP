@@ -297,9 +297,13 @@ class FloorplanEnvTworoom(gym.Env):
         #    reward = -np.linalg.norm(self.position - self.target)
         #else:
         #    reward = -np.linalg.norm(self.position - np.array([8.0, 4.0])) - np.linalg.norm(self.target - np.array([8.0, 4.0]))
-
-        if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
-            self.has_seen_target = True
+        
+        if np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3:
+            if self.seen_particle_mask.mean() >= 0.45:
+                self.has_seen_target = True # have seen 95% of particles in room
+        else:
+            if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
+                self.has_seen_target = True
 
         ## update the explore locations
         for i, loc in enumerate(self.explore_locations):
@@ -355,7 +359,6 @@ class FloorplanEnvTworoom(gym.Env):
             reward -= 2.0
 
         explore_bonus = 10.0
-
         if self.in_same_room(self.position, self.target) and np.linalg.norm(self.position - self.target) < 2.0:
             if not self.has_seen_target:
                 # give a one-time bonus for first location, for unseen targets, and clear out remaning explore locs
@@ -417,12 +420,14 @@ class FloorplanEnvTworoom(gym.Env):
         
         # Subsample particles to around 100 for efficient waypoint assessment
         num_particles = self.particles.shape[0]
+
         if num_particles > 10000:
             sample_indices = np.random.choice(num_particles, size=100, replace=False)
             particles_subset = self.particles[sample_indices]
         else:
             particles_subset = self.particles
-        
+
+        particles_subset = particles_subset[np.linalg.norm(particles_subset - np.array([-10., -10.]), axis=1) >= 0.3]
         viewpoint = self.position.copy()
         num_subset_particles = particles_subset.shape[0]
         seen_mask = np.zeros((num_subset_particles,), dtype=bool)
@@ -430,7 +435,7 @@ class FloorplanEnvTworoom(gym.Env):
         seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         path = []
         # While the target is not in view from the current viewpoint, select next waypoint
-        while not self.is_in_view_from(viewpoint, self.target):
+        while not self.is_in_view_from(viewpoint, self.target) and seen_m.mean() < 0.95:
             candidates_idx = np.where(~seen_mask)[0]
             if candidates_idx.size == 0:
                 break
@@ -448,7 +453,11 @@ class FloorplanEnvTworoom(gym.Env):
             # Upon moving to this waypoint, mark all particles now in view as seen
             seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         # Append target as final waypoint
-        path.append(self.target.copy())
+        if self.is_in_view_from(viewpoint, self.target):
+            path.append(self.target.copy())
+        else:
+            path.append(self.midpoint.copy())
+        
         # Insert door waypoint when crossing rooms outside the clearance region
         stitched = []
         prev_point = self.position.copy()
@@ -653,7 +662,7 @@ class FloorplanEnvTworoom(gym.Env):
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
 
             # Draw small circles for particles with radius 2
-            if self.in_same_room(self.position, particle_pos) or not is_egocentric:
+            if not is_egocentric:
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
                     pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
             # else:
@@ -817,7 +826,7 @@ class FloorplanEnvTworoom(gym.Env):
         return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), seen_mask_as_float, self.particles.flatten()])
     
     def is_success(self):
-        return bool(np.linalg.norm(self.position - self.target) < 0.3)
+        return bool(np.linalg.norm(self.position - self.target) < 0.3 or ((np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3 and self.seen_particle_mask.mean() >= 0.45)) and np.linalg.norm(self.position - self.midpoint) < 0.3)
 
     def get_cond_dict(self):
         return {

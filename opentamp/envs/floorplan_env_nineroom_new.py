@@ -69,7 +69,7 @@ class FloorplanEnvNineRoom(gym.Env):
         self.sample_path = []
         self.sample_path_tail = []
         self.active_waypoint_idx = 0
-        self.view_radius = 1.5
+        self.view_radius = 2.0
 
     def _build_walls(self):
         walls = []
@@ -285,8 +285,12 @@ class FloorplanEnvNineRoom(gym.Env):
         if np.linalg.norm(self.target - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.target - self.position)
 
-        if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
-            self.has_seen_target = True
+        if np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3:
+            if self.seen_particle_mask.mean() >= 0.45:
+                self.has_seen_target = True # have seen 95% of particles in room
+        else:
+            if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
+                self.has_seen_target = True
 
         reward = self.compute_reward_path_progression() if self.use_waypoint_reward else 0.0
 
@@ -358,12 +362,16 @@ class FloorplanEnvNineRoom(gym.Env):
         else:
             particles_subset = self.particles
 
+        # Filter out sentinel particles (open world placeholders)
+        particles_subset = particles_subset[np.linalg.norm(particles_subset - np.array([-10., -10.]), axis=1) >= 0.3]
+
         viewpoint = self.position.copy()
         num_subset_particles = particles_subset.shape[0]
         seen_mask = np.zeros((num_subset_particles,), dtype=bool)
         seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         path = []
-        while not self.is_in_view_from(viewpoint, self.target):
+        # Continue until target is in view AND we have seen >=95% of non-sentinel particles
+        while (not self.is_in_view_from(viewpoint, self.target)) and (seen_mask.mean() < 0.95):
             candidates_idx = np.where(~seen_mask)[0]
             if candidates_idx.size == 0:
                 break
@@ -378,7 +386,11 @@ class FloorplanEnvNineRoom(gym.Env):
             path.append(next_point.copy())
             viewpoint = next_point.copy()
             seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
-        path.append(self.target.copy())
+        # Append target if in view, else fallback to midpoint
+        if self.is_in_view_from(viewpoint, self.target):
+            path.append(self.target.copy())
+        else:
+            path.append(self.midpoint.copy())
 
         stitched = []
         prev_point = self.position.copy()
@@ -664,7 +676,7 @@ class FloorplanEnvNineRoom(gym.Env):
                                self.particles.flatten()])
 
     def is_success(self):
-        return bool(np.linalg.norm(self.position - self.target) < 0.3)
+        return bool(np.linalg.norm(self.position - self.target) < 0.3 or ((np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3 and self.seen_particle_mask.mean() >= 0.45)) and np.linalg.norm(self.position - self.midpoint) < 0.3)
 
 
 class FloorplanEnvNineRoomRandomizeFloorplan(FloorplanEnvNineRoom):
@@ -832,7 +844,9 @@ class FloorplanEnvNineRoomRandomizeFloorplan(FloorplanEnvNineRoom):
         return path
 
     def build_particle_waypoint_path(self):
-        # Build BFS path over active rooms using door centers as waypoints
+        # Build BFS path over active rooms using door centers as waypoints,
+        # then augment with particle-based waypoints (non-sentinel only) until
+        # target is in view and >=95% of non-sentinel particles are seen.
         if not hasattr(self, 'particles') or self.particles is None:
             self.sample_path = [self.target.copy()]
             self.sample_path_tail = [0.0]
@@ -850,9 +864,36 @@ class FloorplanEnvNineRoomRandomizeFloorplan(FloorplanEnvNineRoom):
                 door = self._door_center_between(a, b)
                 if door is not None:
                     path.append(door.copy())
-        path.append(self.target.copy())
+        # Particle-aware augmentation: filter out sentinel particles and continue exploring
+        particles_subset = self.particles
+        particles_subset = particles_subset[np.linalg.norm(particles_subset - np.array([-10., -10.]), axis=1) >= 0.3]
+        viewpoint = prev_pos.copy()
+        if particles_subset.shape[0] > 0:
+            seen_mask = np.zeros((particles_subset.shape[0],), dtype=bool)
+            seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
+            while (not self.is_in_view_from(viewpoint, self.target)) and (seen_mask.mean() < 0.95):
+                candidates_idx = np.where(~seen_mask)[0]
+                if candidates_idx.size == 0:
+                    break
+                candidates = particles_subset[candidates_idx]
+                dists = np.linalg.norm(candidates - viewpoint, axis=1)
+                next_rel_idx = int(np.argmin(dists))
+                next_idx = int(candidates_idx[next_rel_idx])
+                next_point = particles_subset[next_idx]
+                if self.is_in_view_from(viewpoint, next_point):
+                    seen_mask[next_idx] = True
+                    continue
+                path.append(next_point.copy())
+                viewpoint = next_point.copy()
+                seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
 
-        # Stitch path: simply sequence the door centers then target
+        # Append final target or midpoint depending on visibility
+        if self.is_in_view_from(viewpoint, self.target):
+            path.append(self.target.copy())
+        else:
+            path.append(self.midpoint.copy())
+
+        # Stitch path: sequence the doors and particle waypoints to final goal
         self.sample_path = path
         self.sample_path_tail = [0.0 for _ in range(len(self.sample_path))]
         tail = 0.0

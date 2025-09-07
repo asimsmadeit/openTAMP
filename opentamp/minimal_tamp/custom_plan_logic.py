@@ -71,21 +71,23 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     particles = env.belief_dict['rob']
                     if particles is not None and len(particles) > 0:
                         dists = np.linalg.norm(particles - pred_pose, axis=1)
-                        nearest_idxs = np.argsort(dists)[:200]
-                        density_threshold = 1.0
-                        best_idx = None
-                        best_cnt = -1
-                        best_dist = 1e9
-                        for i in nearest_idxs:
-                            p = particles[i]
+                        density_threshold = 0.1
+                        min_density_count = int(0.1 * len(particles))  # 10% of all particles
+                        
+                        # Find particles with at least 10% of particles within 0.1 radius
+                        valid_particles = []
+                        for i, p in enumerate(particles):
                             cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
-                            if cnt > best_cnt or (cnt == best_cnt and dists[i] < best_dist):
-                                best_cnt = cnt
-                                best_dist = dists[i]
-                                best_idx = i
-                        if best_idx is not None:
-                            plan.params['ml_targ'].value[:, 0] = particles[best_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
+                            if cnt >= min_density_count:
+                                valid_particles.append(i)
+                        
+                        # Among valid particles, find the nearest to pred_pose
+                        if valid_particles:
+                            valid_dists = dists[valid_particles]
+                            nearest_valid_idx = valid_particles[np.argmin(valid_dists)]
+                            plan.params['ml_targ'].value[:, 0] = particles[nearest_valid_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
                             did_set_ml_from_earliest = True
+                            print('Set ml_targ from earliest fail event')
         except Exception:
             pass
 

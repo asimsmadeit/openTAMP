@@ -319,9 +319,12 @@ class FloorplanEnvFourroom(gym.Env):
         if np.linalg.norm(self.target - self.position) < self.closest_distance:
             self.closest_distance = np.linalg.norm(self.target - self.position)
 
-        if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
-            self.has_seen_target = True
-
+        if np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3:
+            if self.seen_particle_mask.mean() >= 0.45:
+                self.has_seen_target = True # have seen 95% of particles in room
+        else:
+            if np.linalg.norm(self.position - self.target) < 2.0 and self.in_same_room(self.position, self.target):
+                self.has_seen_target = True
         # for obstacle in self.obstacles:
         # if np.linalg.norm(self.position - self.obstacle) < 0.3:
         #     constraint_viol = 0.3 - np.linalg.norm(self.position - self.obstacle)
@@ -458,6 +461,8 @@ class FloorplanEnvFourroom(gym.Env):
             particles_subset = self.particles[sample_indices]
         else:
             particles_subset = self.particles
+        # Filter out sentinel particles (open world placeholders)
+        particles_subset = particles_subset[np.linalg.norm(particles_subset - np.array([-10., -10.]), axis=1) >= 0.3]
         
         viewpoint = self.position.copy()
         num_subset_particles = particles_subset.shape[0]
@@ -465,7 +470,8 @@ class FloorplanEnvFourroom(gym.Env):
         # Mark particles currently visible from the start as seen
         seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         path = []
-        while not self.is_in_view_from(viewpoint, self.target):
+        # Continue until target is in view AND we have seen >=95% of non-sentinel particles
+        while (not self.is_in_view_from(viewpoint, self.target)) and (seen_mask.mean() < 0.95):
             candidates_idx = np.where(~seen_mask)[0]
             if candidates_idx.size == 0:
                 break
@@ -482,8 +488,11 @@ class FloorplanEnvFourroom(gym.Env):
             viewpoint = next_point.copy()
             # Mark all newly visible as seen
             seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
-        # Append target
-        path.append(self.target.copy())
+        # Append target if in view, else fallback to midpoint
+        if self.is_in_view_from(viewpoint, self.target):
+            path.append(self.target.copy())
+        else:
+            path.append(self.midpoint.copy())
         # Stitch with door points for both vertical and horizontal walls as needed
         stitched = []
         prev_point = self.position.copy()
@@ -866,7 +875,8 @@ class FloorplanEnvFourroom(gym.Env):
         return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), seen_mask_as_float, self.particles.flatten()])
      
     def is_success(self):
-        return bool(np.linalg.norm(self.position - self.target) < 0.3)
+        return bool(np.linalg.norm(self.position - self.target) < 0.3 or ((np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3 and self.seen_particle_mask.mean() >= 0.45)) and np.linalg.norm(self.position - self.midpoint) < 0.3)
+
 
 class FloorplanEnvFourroomSixMode(FloorplanEnvFourroom):
     def reset(self, seed=None):
