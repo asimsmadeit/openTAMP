@@ -24,7 +24,7 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 150
-GLOBAL_MEMORY_FRACTION_TRAINING = 0.4
+GLOBAL_MEMORY_FRACTION_TRAINING = 0.2
 GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
@@ -1445,9 +1445,9 @@ class ThreadSafeDataset(Dataset):
             selected_ts = []
             for off in idxs:
                 i = (start + int(off)) % cap
-                s = self._v_state_arr[i]
-                a = self._v_action_arr[i]
-                t = self.validation_ts[i]
+                s = self._v_state_arr[i].copy()
+                a = self._v_action_arr[i].copy()
+                t = self.validation_ts[i].copy()
                 selected_states.append(self.normalize_state(torch.tensor(s)))
                 selected_actions.append(self.normalize_action(torch.tensor(a)))
                 selected_ts.append(t)
@@ -1570,9 +1570,9 @@ class ThreadSafeDataset(Dataset):
             selected_ts = []
             for off in idxs:
                 i = (start + int(off)) % cap
-                s = self._state_arr[i]
-                a = self._action_arr[i]
-                t = self.ts[i]
+                s = self._state_arr[i].copy()
+                a = self._action_arr[i].copy()
+                t = self.ts[i].copy()
                 selected_states.append(self.normalize_state(torch.tensor(s, device=self.device)))
                 selected_actions.append(self.normalize_action(torch.tensor(a, device=self.device)))
                 selected_ts.append(t)
