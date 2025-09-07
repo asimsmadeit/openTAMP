@@ -23,8 +23,8 @@ from multiprocessing.managers import SyncManager
 mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 100
-GLOBAL_MEMORY_FRACTION_TRAINING = 0.25
+MAX_POLICY_TIMESTEP = 150
+GLOBAL_MEMORY_FRACTION_TRAINING = 0.4
 GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
@@ -1236,7 +1236,7 @@ class ThreadSafeDataset(Dataset):
 
             state_tensors.append(state_tensor)
             if action_tensor is not None:
-                action_tensors.append(action_tensor)\
+                action_tensors.append(action_tensor)
             if t < MAX_POLICY_TIMESTEP:
                 t_tensors.append(t)
             # Update local class counts for HL dataset only
@@ -1910,7 +1910,10 @@ class RolloutServer():
                 stats_dict['timestamp'] = time.time()
                 stats_dict['is_success'] = is_success
                 
-                self.stats_dicts.append(stats_dict)
+                # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
+                filtered_stats = {k: v for k, v in stats_dict.items() 
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'}
+                self.stats_dicts.append(filtered_stats)
                 
                 # Save GIF if needed
                 if save_gif and frames:
