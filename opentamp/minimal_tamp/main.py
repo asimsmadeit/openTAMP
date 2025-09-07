@@ -981,7 +981,6 @@ class ThreadSafeDataset(Dataset):
         # Sequence detection and length
         if hasattr(model, 'lstm'):
             self.is_sequence.value = True
-        if hasattr(model, 'max_seq_len') and isinstance(model.max_seq_len, int) and model.max_seq_len > 0:
             self._max_seq_len = MAX_POLICY_TIMESTEP
 
         # State dtype policy: hl/hl_param -> uint8, others -> float32
@@ -999,8 +998,7 @@ class ThreadSafeDataset(Dataset):
             action_dtype = np.float32
             try:
                 if hasattr(model, 'output_dim'):
-                    action_dim = int(model.output_dim)
-                    print('model ', model, 'has output_dim', action_dim)
+                    action_dim = model.output_dim
                 else:
                     action_dim = 1
             except Exception:
