@@ -793,6 +793,11 @@ class ThreadSafeDataset(Dataset):
             except Exception:
                 pass
 
+        print(self._state_shm_name, self._state_shape, self._state_dtype)
+        print(self._action_shm_name, self._action_shape, self._action_dtype)
+        print(self._v_state_shm_name, self._v_state_shape, self._v_state_dtype)
+        print(self._v_action_shm_name, self._v_action_shape, self._v_action_dtype)
+
     # ---- Shared memory helpers ----
     def _bytes_per_item(self, shape, dtype):
         item_elems = 1
