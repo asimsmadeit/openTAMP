@@ -130,30 +130,18 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
-        tmp_pos = plan.params['rob'].pose[:, 0]
         for i in range(len(task_hist_arr)):
-            # Check if there's a task change or if task parameters changed significantly
-            is_task_change = i == 0 or task_hist_arr[i] != task_hist_arr[i-1]
-            if not is_task_change and i > 0:
-                # Check if task parameters changed significantly even if task index is the same
-                param_diff = np.linalg.norm(task_param_hist_arr[i] - task_param_hist_arr[i-1])
-                is_task_change = param_diff > 1.0  # threshold for significant parameter change
-            num_samples = 5 if is_task_change else 1
-            
-            for j in range(num_samples):
-                sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
+            sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
+            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
 
-                # Process observation and add to action-specific sample dictionary, predicting the actual actions
-                processed_obs = self.postproc_obs(
-                    obs_hist_arr[i],
-                    task_param_hist_arr[i], 
-                    acts[task_hist_arr[i]]
-                )
+            # Process observation and add to action-specific sample dictionary, predicting the actual actions
+            processed_obs = self.postproc_obs(
+                obs_hist_arr[i],
+                task_param_hist_arr[i], 
+                acts[task_hist_arr[i]]
+            )
 
-                sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
-            
-            tmp_pos += actions_hist_arr[i]
+            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
