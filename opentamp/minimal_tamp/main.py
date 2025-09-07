@@ -298,20 +298,36 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # (2) Action changed while previous postcond is False
             if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok):
-                earliest_event_idx = t
-                earliest_event_state = env.get_state()
-                try:
-                    earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
-                except Exception:
-                    earliest_event_observation = observation
+                # Prefer last action-change snapshot; else fallback to current step
+                if len(action_change_history) > 0:
+                    last_snap = action_change_history[-1]
+                    earliest_event_idx = int(last_snap.get('t', t))
+                    earliest_event_state = last_snap.get('state', env.get_state())
+                    earliest_hl_input = last_snap.get('hl')
+                    earliest_hl_param_input = last_snap.get('hl_param')
+                    earliest_ll_input = last_snap.get('ll')
+                    earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+                    earliest_hl_param_pred = last_snap.get('hl_param_pred')
+                    earliest_hl_action_name = last_snap.get('action_name')
+                    earliest_event_observation = {
+                        'hl': earliest_hl_input,
+                        'hl_param': earliest_hl_param_input,
+                        'll': earliest_ll_input,
+                        'll_policy_name': earliest_ll_policy_name,
+                        'hl_param_pred': earliest_hl_param_pred,
+                        'hl_action_name': earliest_hl_action_name
+                    }
+                    earliest_pending_ll = False
+                else:
+                    earliest_event_idx = t
+                    earliest_event_state = env.get_state()
+                    earliest_hl_input = curr_hl_input_raw
+                    earliest_hl_param_input = curr_hl_param_input_raw
+                    earliest_ll_policy_name = action_name
+                    earliest_pending_ll = True
+                    earliest_hl_param_pred = hl_param
+                    earliest_hl_action_name = action_name
                 earliest_event_reason = 'action_changed_prev_post_false'
-                # Capture earliest raw inputs available now
-                earliest_hl_input = curr_hl_input_raw
-                earliest_hl_param_input = curr_hl_param_input_raw
-                earliest_ll_policy_name = action_name
-                earliest_pending_ll = True
-                earliest_hl_param_pred = hl_param
-                earliest_hl_action_name = action_name
 
             # (3) Action changed and new precond is False
             if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok):
@@ -336,36 +352,20 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
                     if earliest_event_idx is None and post_true_count_since_action_change >= 3:
-                        # Prefer last action-change snapshot; else fallback to current step
-                        if len(action_change_history) > 0:
-                            last_snap = action_change_history[-1]
-                            earliest_event_idx = int(last_snap.get('t', t))
-                            earliest_event_state = last_snap.get('state', env.get_state())
-                            earliest_hl_input = last_snap.get('hl')
-                            earliest_hl_param_input = last_snap.get('hl_param')
-                            earliest_ll_input = last_snap.get('ll')
-                            earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
-                            earliest_hl_param_pred = last_snap.get('hl_param_pred')
-                            earliest_hl_action_name = last_snap.get('action_name')
-                            earliest_event_observation = {
-                                'hl': earliest_hl_input,
-                                'hl_param': earliest_hl_param_input,
-                                'll': earliest_ll_input,
-                                'll_policy_name': earliest_ll_policy_name,
-                                'hl_param_pred': earliest_hl_param_pred,
-                                'hl_action_name': earliest_hl_action_name
-                            }
-                            earliest_pending_ll = False
-                        else:
-                            earliest_event_idx = t
-                            earliest_event_state = env.get_state()
-                            earliest_hl_input = curr_hl_input_raw
-                            earliest_hl_param_input = curr_hl_param_input_raw
-                            earliest_ll_policy_name = action_name
-                            earliest_pending_ll = True
-                            earliest_hl_param_pred = hl_param
-                            earliest_hl_action_name = action_name
+                        earliest_event_idx = t
+                        earliest_event_state = env.get_state()
+                        try:
+                            earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                        except Exception:
+                            earliest_event_observation = observation
                         earliest_event_reason = 'post_true_three_since_last_action_change'
+                        # Capture earliest raw inputs available now
+                        earliest_hl_input = curr_hl_input_raw
+                        earliest_hl_param_input = curr_hl_param_input_raw
+                        earliest_ll_policy_name = action_name
+                        earliest_pending_ll = True
+                        earliest_hl_param_pred = hl_param
+                        earliest_hl_action_name = action_name
 
             # Update trackers (note: we only reset count on action change per spec)
             prev_action_name = action_name
