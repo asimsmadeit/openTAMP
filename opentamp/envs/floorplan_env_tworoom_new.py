@@ -435,7 +435,7 @@ class FloorplanEnvTworoom(gym.Env):
         seen_mask |= np.linalg.norm(particles_subset - viewpoint, axis=1) < self.view_radius
         path = []
         # While the target is not in view from the current viewpoint, select next waypoint
-        while not self.is_in_view_from(viewpoint, self.target) and seen_m.mean() < 0.95:
+        while not self.is_in_view_from(viewpoint, self.target) and seen_mask.mean() < 0.95:
             candidates_idx = np.where(~seen_mask)[0]
             if candidates_idx.size == 0:
                 break
