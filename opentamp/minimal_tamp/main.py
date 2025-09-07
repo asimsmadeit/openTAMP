@@ -684,7 +684,7 @@ def save_gif(frames, animate_path, idx, act_per_ts=[], hl_param_per_ts=[], state
     print(f"Rollout saved as 'model_rollout_{idx}.gif'")
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100):
+    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100, model=None):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
         # ts stays as a manager list for masks/indices; states/actions are moved to shared memory buffers
@@ -786,6 +786,13 @@ class ThreadSafeDataset(Dataset):
         # Stores entries like {'name': str, 'shape': tuple, 'dtype': str}
         self._shm_meta = manager.dict()
 
+        # If a model is provided, allocate buffers immediately using model-declared shapes
+        if model is not None:
+            try:
+                self._init_buffers_from_model(model)
+            except Exception:
+                pass
+
     # ---- Shared memory helpers ----
     def _bytes_per_item(self, shape, dtype):
         item_elems = 1
@@ -803,7 +810,10 @@ class ThreadSafeDataset(Dataset):
         arr = np.ndarray(shape, dtype=dtype, buffer=shm.buf)
         # Initialize to zeros/padding defaults
         if np.issubdtype(arr.dtype, np.floating):
-            arr.fill(0.0)
+            # float buffers: use NaN for sequence padding by default
+            arr.fill(np.nan)
+        elif arr.dtype == np.uint8:
+            arr.fill(0)
         else:
             arr.fill(-1)
         return shm, arr
@@ -946,6 +956,61 @@ class ThreadSafeDataset(Dataset):
                     self._v_action_shape = arr.shape
                     self._v_action_dtype = np.dtype(action_dtype).str
                     self._shm_meta[val_action_key] = {'name': self._v_action_shm_name, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
+
+    def _init_buffers_from_model(self, model):
+        # Derive feature dims from model (image + vector)
+        img_dim = 0
+        vec_dim = 0
+        if hasattr(model, 'img_shape') and model.img_shape is not None:
+            try:
+                img_dim = int(np.prod(tuple(model.img_shape)))
+            except Exception:
+                img_dim = 0
+        if hasattr(model, 'vec_dim') and model.vec_dim is not None:
+            try:
+                vec_dim = int(model.vec_dim)
+            except Exception:
+                vec_dim = 0
+        feat_dim = img_dim + vec_dim if (img_dim + vec_dim) > 0 else (self._feat_start if self._feat_start > 0 else 1)
+
+        # Sequence detection and length
+        if hasattr(model, 'lstm'):
+            self.is_sequence.value = True
+        if hasattr(model, 'max_seq_len') and isinstance(model.max_seq_len, int) and model.max_seq_len > 0:
+            self._max_seq_len = int(model.max_seq_len)
+
+        # State dtype policy: hl/hl_param -> uint8, others -> float32
+        is_hl = (self.policy_name == 'hl')
+        is_hl_param = (self.policy_name is not None and self.policy_name.startswith('hl_param'))
+        state_dtype = np.uint8 if (is_hl or is_hl_param) else np.float32
+
+        # Action dims/dtypes
+        # Discrete for 'hl' (store single class id); continuous otherwise
+        if is_hl:
+            action_dtype = np.int64
+            action_dim = 1
+        else:
+            # continuous: infer from projection layer if present, else fallback to 1
+            action_dtype = np.float32
+            try:
+                if hasattr(model, 'output_projection') and hasattr(model.output_projection, 'out_features'):
+                    action_dim = int(model.output_projection.out_features)
+                else:
+                    action_dim = 1
+            except Exception:
+                action_dim = 1
+
+        # Build per-item shapes
+        if self.is_sequence.value:
+            state_item_shape = (self._max_seq_len, feat_dim)
+            action_item_shape = (self._max_seq_len,) if is_hl else (self._max_seq_len, action_dim)
+        else:
+            state_item_shape = (feat_dim,)
+            action_item_shape = (1,) if is_hl else (action_dim,)
+
+        # Allocate all four buffers now using registry
+        self._ensure_buffers(False, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if (not self.is_sequence.value and not is_hl) else np.array([0], dtype=np.int64), self.is_sequence.value)
+        self._ensure_buffers(True, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if (not self.is_sequence.value and not is_hl) else np.array([0], dtype=np.int64), self.is_sequence.value)
 
     def _update_state_running(self, arr: np.ndarray):
         if arr is None:
@@ -1146,6 +1211,8 @@ class ThreadSafeDataset(Dataset):
                 state_tensor = state.copy()
             else:
                 state_tensor = np.array(state, dtype=np.float32, copy=True)
+            # Convert to float32 for training regardless of buffer dtype
+            state_tensor = state_tensor.astype(np.float32, copy=False)
 
             if isinstance(action, np.ndarray):
                 if action.dtype in [np.int32, np.int64] or np.issubdtype(action.dtype, np.integer):
@@ -1204,21 +1271,32 @@ class ThreadSafeDataset(Dataset):
                     if s_seq.ndim == 1:
                         s_seq = s_seq.reshape(1, -1)
                     T = int(min(self._max_seq_len, s_seq.shape[0]))
-                    self._v_state_arr[pos, :, :].fill(0.0)
+                    self._v_state_arr[pos, :, :].fill(np.nan)
                     self._v_state_arr[pos, :T, :] = s_seq[:T]
                     # write actions
                     if self.policy_name == 'hl':
                         self._v_action_arr[pos, :].fill(-1)
+                        # place actions at their exact timesteps if ts provided
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                            ts_list = t_tensors
+                        else:
+                            ts_list = list(range(T))
                         a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
-                        tlen = min(T, a_seq.shape[0])
-                        self._v_action_arr[pos, :tlen] = a_seq[:tlen]
+                        for k, ts in enumerate(ts_list[:len(a_seq)]):
+                            if 0 <= int(ts) < self._max_seq_len:
+                                self._v_action_arr[pos, int(ts)] = a_seq[k]
                     else:
                         a_seq = np.asarray(action_tensors, dtype=np.float32)
                         if a_seq.ndim == 1:
                             a_seq = a_seq.reshape(-1, 1)
-                        self._v_action_arr[pos, :, :].fill(0.0)
-                        tlen = min(T, a_seq.shape[0])
-                        self._v_action_arr[pos, :tlen, :] = a_seq[:tlen]
+                        self._v_action_arr[pos, :, :].fill(np.nan)
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                            ts_list = t_tensors
+                        else:
+                            ts_list = list(range(T))
+                        for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                            if 0 <= int(ts) < self._max_seq_len:
+                                self._v_action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
                     # write ts
                     self.validation_ts[pos] = t_tensors
                     self._w_val.value = (self._w_val.value + 1) % (cap * 2)
@@ -1230,20 +1308,30 @@ class ThreadSafeDataset(Dataset):
                     if s_seq.ndim == 1:
                         s_seq = s_seq.reshape(1, -1)
                     T = int(min(self._max_seq_len, s_seq.shape[0]))
-                    self._state_arr[pos, :, :].fill(0.0)
+                    self._state_arr[pos, :, :].fill(np.nan)
                     self._state_arr[pos, :T, :] = s_seq[:T]
                     if self.policy_name == 'hl':
                         self._action_arr[pos, :].fill(-1)
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                            ts_list = t_tensors
+                        else:
+                            ts_list = list(range(T))
                         a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
-                        tlen = min(T, a_seq.shape[0])
-                        self._action_arr[pos, :tlen] = a_seq[:tlen]
+                        for k, ts in enumerate(ts_list[:len(a_seq)]):
+                            if 0 <= int(ts) < self._max_seq_len:
+                                self._action_arr[pos, int(ts)] = a_seq[k]
                     else:
                         a_seq = np.asarray(action_tensors, dtype=np.float32)
                         if a_seq.ndim == 1:
                             a_seq = a_seq.reshape(-1, 1)
-                        self._action_arr[pos, :, :].fill(0.0)
-                        tlen = min(T, a_seq.shape[0])
-                        self._action_arr[pos, :tlen, :] = a_seq[:tlen]
+                        self._action_arr[pos, :, :].fill(np.nan)
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                            ts_list = t_tensors
+                        else:
+                            ts_list = list(range(T))
+                        for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                            if 0 <= int(ts) < self._max_seq_len:
+                                self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
                     self.ts[pos] = t_tensors
                     self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                     self._filled_train.value = min(self._filled_train.value + 1, cap)
