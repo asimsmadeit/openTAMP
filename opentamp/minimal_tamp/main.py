@@ -968,7 +968,7 @@ class ThreadSafeDataset(Dataset):
         vec_dim = 0
         if hasattr(model, 'img_shape') and model.img_shape is not None:
             try:
-                img_dim = int(np.prod(tuple(model.img_shape)))
+                img_dim = int(np.prod(tuple(model.img_shape))) * 2
             except Exception:
                 img_dim = 0
         if hasattr(model, 'vec_dim') and model.vec_dim is not None:
