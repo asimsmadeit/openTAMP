@@ -1063,8 +1063,8 @@ class ThreadSafeDataset(Dataset):
         # Compute from running stats only (no full scans)
         if self._n > 1 and self._mean_tail is not None and self._M2_tail is not None and self._state_total_dim is not None:
             var_tail = self._M2_tail / float(self._n - 1)
-            fm = np.zeros((self._state_total_dim,), dtype=np.float32)
-            fs = np.ones((self._state_total_dim,), dtype=np.float32)
+            fm = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0
+            fs = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0
             fm[self._feat_start:] = self._mean_tail.astype(np.float32)
             fs[self._feat_start:] = np.sqrt(var_tail + 1e-8).astype(np.float32)
             self.feature_mean = fm
