@@ -130,9 +130,16 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
+        # Check if we have trajectory data with inputs for earliest fail event
+        if hasattr(env, 'trajectory') and env.trajectory and hasattr(env, 'inputs_for_earliest_fail_event') and env.inputs_for_earliest_fail_event:
+            # Prepend the obs_hist_arr with the appropriate "inputs for earliest fail event"
+            prepended_obs_hist_arr = env.inputs_for_earliest_fail_event['hl'] + obs_hist_arr
+        else:
+            prepended_obs_hist_arr = obs_hist_arr
+        
         for i in range(len(task_hist_arr)):
-            sample_dict['hl'].append((np.array(obs_hist_arr[:i+1]), task_hist_arr[i], i))                
-            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(obs_hist_arr[:i+1]), task_param_hist_arr[i], i))
+            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i))                
+            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(

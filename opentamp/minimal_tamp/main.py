@@ -18,6 +18,7 @@ import importlib
 import multiprocessing as mp
 from multiprocessing import shared_memory as _mp_shm
 import gc
+gc.set_threshold(120, 5, 5) # eager garbage collection
 from multiprocessing.managers import SyncManager
 mp.set_start_method('spawn', force=True)
 
@@ -1235,8 +1236,9 @@ class ThreadSafeDataset(Dataset):
 
             state_tensors.append(state_tensor)
             if action_tensor is not None:
-                action_tensors.append(action_tensor)
-            t_tensors.append(t)
+                action_tensors.append(action_tensor)\
+            if t < MAX_POLICY_TIMESTEP:
+                t_tensors.append(t)
             # Update local class counts for HL dataset only
             if self.policy_name == 'hl' and action_tensor is not None:
                 try:
@@ -1278,7 +1280,7 @@ class ThreadSafeDataset(Dataset):
                     if self.policy_name == 'hl':
                         self._v_action_arr[pos, :].fill(-1)
                         # place actions at their exact timesteps if ts provided
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                             ts_list = t_tensors
                         else:
                             ts_list = list(range(T))
@@ -1291,7 +1293,7 @@ class ThreadSafeDataset(Dataset):
                         if a_seq.ndim == 1:
                             a_seq = a_seq.reshape(-1, 1)
                         self._v_action_arr[pos, :, :].fill(np.nan)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                             ts_list = t_tensors
                         else:
                             ts_list = list(range(T))
@@ -1313,7 +1315,7 @@ class ThreadSafeDataset(Dataset):
                     self._state_arr[pos, :T, :] = s_seq[:T]
                     if self.policy_name == 'hl':
                         self._action_arr[pos, :].fill(-1)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                             ts_list = t_tensors
                         else:
                             ts_list = list(range(T))
@@ -1326,7 +1328,7 @@ class ThreadSafeDataset(Dataset):
                         if a_seq.ndim == 1:
                             a_seq = a_seq.reshape(-1, 1)
                         self._action_arr[pos, :, :].fill(np.nan)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0 and isinstance(t_tensors[0], (list, np.ndarray)):
+                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                             ts_list = t_tensors
                         else:
                             ts_list = list(range(T))
