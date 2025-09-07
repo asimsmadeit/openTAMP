@@ -1771,7 +1771,12 @@ class PlanServer():
 
                 if DEBUG:
                     print('Samples added!')
-
+                
+                del pol_samples
+                del plan
+                del pln_ctx
+                del samples
+                del frames
                 gc.collect()
             else:
                 time.sleep(1)
