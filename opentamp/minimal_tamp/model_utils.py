@@ -1149,7 +1149,7 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1295,96 +1295,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256):
-        super().__init__()
-        self.img_shape = img_shape
-        self.vec_dim = vec_dim
-        self.output_dim = output_dim
-        # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
-        self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(64, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(128, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Flatten(),
-        )
-        self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(32, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(64, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
-            AntiAliasDownsample2D(128, filt_size=3, stride=2),
-            nn.ReLU(inplace=True),
-            nn.Flatten(),
-        )
-        with torch.no_grad():
-            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
-        self.cnn_linear1 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-        )
-        self.cnn_linear2 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-        )
-        self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
-        self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim),
-            nn.ReLU(inplace=True),
-            nn.Dropout(0.1),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(inplace=True),
-            nn.Dropout(0.1),
-            nn.Linear(hidden_dim, output_dim)
-        )
-        self.lr = 1e-3
-        self.apply(self.init_weights)
-
-    def init_weights(self, module):
-        if isinstance(module, nn.Linear):
-            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
-            if module.bias is not None:
-                nn.init.constant_(module.bias, 0)
-        elif isinstance(module, nn.Conv2d):
-            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
-            if module.bias is not None:
-                nn.init.constant_(module.bias, 0)
-
-    def forward(self, x):
-        img_dim = int(np.prod(self.img_shape))
-        img1_flat = x[..., :img_dim]
-        img2_flat = x[..., img_dim:2*img_dim]
-        vec = x[..., -self.vec_dim:]
-        imgs1 = img1_flat.reshape(-1, *self.img_shape)
-        imgs2 = img2_flat.reshape(-1, *self.img_shape)
-        img_feats1 = self.cnn_conv1(imgs1)
-        img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1)
-        img_latents2 = self.cnn_linear2(img_feats2)
-        mlp_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
-        mlp_input = self.output_norm(mlp_input)
-        output = self.mlp(mlp_input)
-        return output
-
-    def predict_as_discrete(self, x):
-        output = self.forward(x)
-        _, predicted_class = torch.max(output, dim=1)
-        return predicted_class
-
-    def loss_function(self, x, target):
-        output = self.forward(x)
-        return nn.functional.mse_loss(output, target)
-
-class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
