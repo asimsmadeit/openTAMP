@@ -125,43 +125,43 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
                 ]
 
-        robot_pos = env.state[:2]  # Current robot position
-        
-        # Find the nearest particle with more than 100 samples within radius 2
-        # Calculate density for all particles
-        particle_densities = []
-        density_threshold = 1.0
+            robot_pos = env.state[:2]  # Current robot position
+            
+            # Find the nearest particle with more than 100 samples within radius 2
+            # Calculate density for all particles
+            particle_densities = []
+            density_threshold = 1.0
 
-        for i, particle in enumerate(room_particles):
-            # Calculate density by counting nearby particles within radius 2
-            distances = np.linalg.norm(room_particles - particle, axis=1)
-            nearby_count = np.sum(distances < density_threshold)
-            particle_densities.append((nearby_count, i, particle))
-        
-        # Sort by density (descending) and take top 10
-        particle_densities.sort(key=lambda x: x[0], reverse=True)
-        top_10_densest = particle_densities
-        
-        # Set ml_targ to closest among top 10 densest particles to current robot pose, unless already set
-        if not did_set_ml_from_earliest:
-            if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
-                # if open world, and certain that target is not in any room, set ml_targ to fallback position
-                plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
-            elif len(top_10_densest) > 0:
-                closest_particle = None
-                min_distance = float('inf')
-                
-                for density, idx, particle in top_10_densest:
-                    distance_to_robot = np.linalg.norm(particle - robot_pos)
-                    if distance_to_robot < min_distance:
-                        min_distance = distance_to_robot
-                        closest_particle = particle
-                
-                plan.params['ml_targ'].value[:, 0] = closest_particle
-            else:
-                plan.params['ml_targ'].value[:, 0] = robot_pos
+            for i, particle in enumerate(room_particles):
+                # Calculate density by counting nearby particles within radius 2
+                distances = np.linalg.norm(room_particles - particle, axis=1)
+                nearby_count = np.sum(distances < density_threshold)
+                particle_densities.append((nearby_count, i, particle))
+            
+            # Sort by density (descending) and take top 10
+            particle_densities.sort(key=lambda x: x[0], reverse=True)
+            top_10_densest = particle_densities
+            
+            # Set ml_targ to closest among top 10 densest particles to current robot pose, unless already set
+            if not did_set_ml_from_earliest:
+                if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
+                    # if open world, and certain that target is not in any room, set ml_targ to fallback position
+                    plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
+                elif len(top_10_densest) > 0:
+                    closest_particle = None
+                    min_distance = float('inf')
+                    
+                    for density, idx, particle in top_10_densest:
+                        distance_to_robot = np.linalg.norm(particle - robot_pos)
+                        if distance_to_robot < min_distance:
+                            min_distance = distance_to_robot
+                            closest_particle = particle
+                    
+                    plan.params['ml_targ'].value[:, 0] = closest_particle
+                else:
+                    plan.params['ml_targ'].value[:, 0] = robot_pos
 
-        plan.state_inds = env.get_state_inds() # to populate the solver
+            plan.state_inds = env.get_state_inds() # to populate the solver
 
         init_traj = []
         # if env.trajectory:
