@@ -310,7 +310,7 @@ class NavEnvTworoom(ParticleFilterEnv):
                     [
                         {'type': 'CertainTargPosition', 'args': ['rob']},
                         {'type': 'CertainTargNotInRooms', 'args': ['rob']},
-                    
+                    ]
                 )
 
 class NavEnvFourroom(NavEnvTworoom):
