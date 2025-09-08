@@ -1149,7 +1149,7 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=256, num_layers=2, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1194,7 +1194,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         self.fusion_linear = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
         )
-        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
@@ -1295,7 +1295,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, hidden_dim=512):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, hidden_dim=256):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1384,7 +1384,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=256, num_layers=2, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1430,7 +1430,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         self.fusion_linear = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
         )
-        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_head = nn.Sequential(
