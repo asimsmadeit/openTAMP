@@ -1300,7 +1300,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=128):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim

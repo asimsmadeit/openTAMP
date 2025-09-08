@@ -662,7 +662,7 @@ class FloorplanEnvTworoom(gym.Env):
             pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
 
             # Draw small circles for particles with radius 2
-            if not is_egocentric:
+            if not is_egocentric or self.in_same_room(self.position, particle_pos):
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
                     pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
             # else:
