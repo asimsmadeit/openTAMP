@@ -63,33 +63,30 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         # If initial step and trajectory context exists with earliest fail inputs, guide ml_targ
         did_set_ml_from_earliest = False
-        try:
-            if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and hasattr(env, 'trajectory'):
-                ef = env.trajectory['inputs_for_earliest_fail_event']
-                if isinstance(ef, dict) and ('hl_param_pred' in ef):
-                    pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2] + plan.params['rob'].pose[:, ts[0]]
-                    particles = env.belief_dict['rob']
-                    if particles is not None and len(particles) > 0:
-                        dists = np.linalg.norm(particles - pred_pose, axis=1)
-                        density_threshold = 0.1
-                        min_density_count = int(0.1 * len(particles))  # 10% of all particles
-                        
-                        # Find particles with at least 10% of particles within 0.1 radius
-                        valid_particles = []
-                        for i, p in enumerate(particles):
-                            cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
-                            if cnt >= min_density_count:
-                                valid_particles.append(i)
-                        
-                        # Among valid particles, find the nearest to pred_pose
-                        if valid_particles:
-                            valid_dists = dists[valid_particles]
-                            nearest_valid_idx = valid_particles[np.argmin(valid_dists)]
-                            plan.params['ml_targ'].value[:, 0] = particles[nearest_valid_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
-                            did_set_ml_from_earliest = True
-                            print('Set ml_targ from earliest fail event')
-        except Exception:
-            pass
+        if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and hasattr(env, 'trajectory'):
+            ef = env.trajectory['earliest_event_observation']
+            if isinstance(ef, dict) and ('hl_param_pred' in ef):
+                pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2] + plan.params['rob'].pose[:, ts[0]]
+                particles = env.belief_dict['rob']
+                if particles is not None and len(particles) > 0:
+                    dists = np.linalg.norm(particles - pred_pose, axis=1)
+                    density_threshold = 0.1
+                    min_density_count = int(0.1 * len(particles))  # 10% of all particles
+                    
+                    # Find particles with at least 10% of particles within 0.1 radius
+                    valid_particles = []
+                    for i, p in enumerate(particles):
+                        cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
+                        if cnt >= min_density_count:
+                            valid_particles.append(i)
+                    
+                    # Among valid particles, find the nearest to pred_pose
+                    if valid_particles:
+                        valid_dists = dists[valid_particles]
+                        nearest_valid_idx = valid_particles[np.argmin(valid_dists)]
+                        plan.params['ml_targ'].value[:, 0] = particles[nearest_valid_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
+                        did_set_ml_from_earliest = True
+                        print('Set ml_targ from earliest fail event')
 
         # ensure current context is loaded for env objects
         for pred in op.preds:
