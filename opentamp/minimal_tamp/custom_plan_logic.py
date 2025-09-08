@@ -97,7 +97,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
 
         # If initial step and trajectory context exists with earliest fail inputs, guide ml_targ
         did_set_ml_from_earliest = False
-        if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and env.trajectory is not None and env.trajectory['earliest_event_observation']['earliest_action_name'] == 'navigate_to_vantage_and_observe':
+        if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and env.trajectory is not None and env.trajectory['earliest_event_observation']['hl_action_name'] == 'navigate_to_vantage_and_observe':
             ef = env.trajectory['earliest_event_observation']
             if isinstance(ef, dict) and ('hl_param_pred' in ef):
                 pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2] + plan.params['rob'].pose[:, ts[0]]
