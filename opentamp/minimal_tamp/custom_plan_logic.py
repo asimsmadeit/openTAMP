@@ -61,13 +61,47 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         ts = op.active_timesteps
         ll_solver = ToySolver()
 
+        # ensure current context is loaded for env objects
+        for pred in op.preds:
+            pred['pred'].env = env
+
+        # if not env.trajectory:
+            # Sample 100 random particles
+            # Determine current room based on robot position (4 rooms)
+        robot_x, robot_y = plan.params['rob'].pose[0, ts[0]], plan.params['rob'].pose[1, ts[0]]
+        if robot_x < 8 and robot_y < 8:
+            current_room = 1
+        elif robot_x >= 8 and robot_y < 8:
+            current_room = 2
+        elif robot_x >= 8 and robot_y >= 8:
+            current_room = 3
+        else:  # robot_x < 8 and robot_y >= 8
+            current_room = 4
+
+        if current_room == 1:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
+            ]
+        elif current_room == 2:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
+            ]
+        elif current_room == 3:
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
+            ]
+        else:  # current_room == 4
+            room_particles = env.belief_dict['rob'][
+                (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
+            ]
+
         # If initial step and trajectory context exists with earliest fail inputs, guide ml_targ
         did_set_ml_from_earliest = False
-        if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and env.trajectory is not None:
+        if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and env.trajectory is not None and env.trajectory['earliest_event_observation']['earliest_action_name'] == 'navigate_to_vantage_and_observe':
             ef = env.trajectory['earliest_event_observation']
             if isinstance(ef, dict) and ('hl_param_pred' in ef):
                 pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2] + plan.params['rob'].pose[:, ts[0]]
-                particles = env.belief_dict['rob']
+                particles = room_particles
                 if particles is not None and len(particles) > 0:
                     dists = np.linalg.norm(particles - pred_pose, axis=1)
                     density_threshold = 0.1
@@ -87,44 +121,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         plan.params['ml_targ'].value[:, 0] = particles[nearest_valid_idx] if not IS_OPEN_WORLD or op.name != 'navigate_to_unfound_target' else plan.params['start'].value[:, 0]
                         did_set_ml_from_earliest = True
                         print('Set ml_targ from earliest fail event')
-
-        # ensure current context is loaded for env objects
-        for pred in op.preds:
-            pred['pred'].env = env
-
-        # if not env.trajectory:
-            # Sample 100 random particles
-            # Determine current room based on robot position (4 rooms)
-        robot_x, robot_y = plan.params['rob'].pose[0, ts[0]], plan.params['rob'].pose[1, ts[0]]
-        if robot_x < 8 and robot_y < 8:
-            current_room = 1
-        elif robot_x >= 8 and robot_y < 8:
-            current_room = 2
-        elif robot_x >= 8 and robot_y >= 8:
-            current_room = 3
-        else:  # robot_x < 8 and robot_y >= 8
-            current_room = 4
         
         # if self.should_propose_same_room(current_room, env.belief_dict['rob']):
         # Filter particles in the same room (skip if already set from earliest fail)
         if not did_set_ml_from_earliest:
-            if current_room == 1:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] < 8) & (env.belief_dict['rob'][:, 0] >= -9.0) & (env.belief_dict['rob'][:, 1] >= -9.0)
-                ]
-            elif current_room == 2:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] < 8)
-                ]
-            elif current_room == 3:
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] >= 8) & (env.belief_dict['rob'][:, 1] >= 8)
-                ]
-            else:  # current_room == 4
-                room_particles = env.belief_dict['rob'][
-                    (env.belief_dict['rob'][:, 0] < 8) & (env.belief_dict['rob'][:, 1] >= 8)
-                ]
-
             robot_pos = env.state[:2]  # Current robot position
             
             # Find the nearest particle with more than 100 samples within radius 2
