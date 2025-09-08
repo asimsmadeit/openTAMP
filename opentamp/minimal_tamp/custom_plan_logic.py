@@ -64,8 +64,8 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         # If initial step and trajectory context exists with earliest fail inputs, guide ml_targ
         did_set_ml_from_earliest = False
         try:
-            if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and hasattr(env, 'trajectory') and env.trajectory and hasattr(env, 'inputs_for_earliest_fail_event') and env.inputs_for_earliest_fail_event is not None:
-                ef = env.inputs_for_earliest_fail_event
+            if a_num == 0 and op.name == 'navigate_to_vantage_and_observe' and hasattr(env, 'trajectory'):
+                ef = env.trajectory['inputs_for_earliest_fail_event']
                 if isinstance(ef, dict) and ('hl_param_pred' in ef):
                     pred_pose = np.array(ef['hl_param_pred']).reshape(-1)[:2] + plan.params['rob'].pose[:, ts[0]]
                     particles = env.belief_dict['rob']

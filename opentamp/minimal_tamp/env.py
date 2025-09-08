@@ -207,6 +207,47 @@ class NavEnvTworoom(ParticleFilterEnv):
             likelihood = multivariate_normal.pdf(abstract_particle, mean=obs, cov=cov_matrix)
             return likelihood
         
+    # duplicate for rob + ml_targ
+    def compute_if_certain(self, rob_belief):
+        # Subsample 100 particles for density computation
+        sample_size = min(100, len(rob_belief))
+        sample_indices = np.random.choice(len(rob_belief), size=sample_size, replace=False)
+        rob_belief_sample = rob_belief[sample_indices]
+        
+        # Find the highest density point within ball of radius 0.5 
+        highest_density = 0
+        highest_density_position = np.mean(rob_belief, axis=0)  # fallback to mean
+        
+        for particle in rob_belief_sample:
+            # Count particles within radius 0.5 of this particle
+            distances = np.linalg.norm(rob_belief - particle, axis=1)
+            density = np.sum(distances <= 0.5)
+            
+            if density > highest_density:
+                highest_density = density
+                highest_density_position = particle
+
+        # Calculate the absolute deviation from the highest density position for each particle
+        deviations = np.abs(rob_belief - highest_density_position)
+        
+        # Count particles that deviate by more than 0.1 in either coordinate
+        exceeds_threshold = np.logical_or(
+            deviations[:, 0] > 0.3,
+            deviations[:, 1] > 0.3
+        )
+        
+        # Calculate the portion of particles that exceed the threshold
+        portion_deviating = np.sum(exceeds_threshold) / len(rob_belief)
+        return portion_deviating < 0.05
+
+    def compute_if_in_rooms(self, rob_belief):
+        # Count particles where both x and y coordinates are above 0.0
+        particles_above_zero = np.sum((rob_belief[:, 0] >= 0.0) & (rob_belief[:, 1] >= 0.0))
+        
+        # Calculate the portion of particles above 0.0
+        portion_above_zero = particles_above_zero / len(rob_belief)
+        return portion_above_zero >= 0.95
+
     def populate_problem_file(self, problem_file, env):
         for obj in problem_file['init_objs']:
             for attr, _ in obj.items():
@@ -255,6 +296,22 @@ class NavEnvTworoom(ParticleFilterEnv):
                 {'type': 'VantageInRoom', 'args': ['vantage', vantage_room]}
             ]
         )
+
+        if self.compute_if_certain(self.belief_dict.get('rob', np.array([]))):
+            if self.compute_if_in_rooms(self.belief_dict.get('rob', np.array([]))):
+                problem_file['init_preds'].extend(
+                    [
+                        {'type': 'CertainTargPosition', 'args': ['rob']},
+                        {'type': 'CertainTargInRooms', 'args': ['rob']},
+                    ]
+                )
+            else:
+                problem_file['init_preds'].extend(
+                    [
+                        {'type': 'CertainTargPosition', 'args': ['rob']},
+                        {'type': 'CertainTargNotInRooms', 'args': ['rob']},
+                    
+                )
 
 class NavEnvFourroom(NavEnvTworoom):
     def populate_problem_file(self, problem_file, env):

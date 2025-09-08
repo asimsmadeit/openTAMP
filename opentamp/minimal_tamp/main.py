@@ -1843,8 +1843,7 @@ class PlanServer():
                     trajectory = self.trajectory_dataset.get_trajectory()
 
                 if trajectory is not None:
-                    if DEBUG:
-                        print("loading from trajectory")
+                    print("loading from trajectory")
                     # For now, retrieve but don't use beyond init resetting
                     try:
                         init_state = trajectory.get('earliest_event_state', None)

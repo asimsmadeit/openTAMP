@@ -34,25 +34,31 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     # Extract has_seen mask from the 5000 entries immediately before particles
     seen_mask = state[-(10000 + 5000):-10000]
     # Keep only particles whose corresponding mask value == 0 (i.e., unseen)
-    if seen_mask.shape[0] == 5000:
-        unseen_mask = (seen_mask == 0)
-        if np.any(unseen_mask):
-            unseen_particles = x0_particles_all[unseen_mask]
-            n = unseen_particles.shape[0]
-            if n == 0:
-                x0_particles = x0_particles_all
-            elif n < 5000:
-                idx = np.random.randint(0, n, size=5000)
-                x0_particles = unseen_particles[idx]
-            elif n > 5000:
-                idx = np.random.choice(n, size=5000, replace=False)
-                x0_particles = unseen_particles[idx]
+    seen_target = False
+    for i in range(5000):
+        if np.linalg.norm(x0_particles_all[i] - env.target) < 0.1 and seen_mask[i] == 1:
+            seen_target = True
+            x0_particles = np.array([env.target.copy()] * 5000) # become certain of target location, at the true location
+    if not seen_target:
+        if seen_mask.shape[0] == 5000:
+            unseen_mask = (seen_mask == 0)
+            if np.any(unseen_mask):
+                unseen_particles = x0_particles_all[unseen_mask]
+                n = unseen_particles.shape[0]
+                if n == 0:
+                    x0_particles = x0_particles_all
+                elif n < 5000:
+                    idx = np.random.randint(0, n, size=5000)
+                    x0_particles = unseen_particles[idx]
+                elif n > 5000:
+                    idx = np.random.choice(n, size=5000, replace=False)
+                    x0_particles = unseen_particles[idx]
+                else:
+                    x0_particles = unseen_particles
             else:
-                x0_particles = unseen_particles
+                x0_particles = x0_particles_all
         else:
             x0_particles = x0_particles_all
-    else:
-        x0_particles = x0_particles_all
     belief_dict["rob"] = x0_particles
     device = "cpu"
 
