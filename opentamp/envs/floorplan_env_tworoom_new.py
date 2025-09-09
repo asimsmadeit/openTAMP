@@ -14,6 +14,12 @@ pygame.init()
 from matplotlib.patches import Wedge
 
 from collections import OrderedDict
+try:
+    import moderngl
+    _HAS_MODERNGL = True
+except Exception:
+    moderngl = None
+    _HAS_MODERNGL = False
 
 MOV_INCR = 1
 NUM_OBSTACLES = 1
@@ -24,7 +30,7 @@ OPEN_WORLD = True
 OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvTworoom(gym.Env):
-    def __init__(self, use_waypoint_reward: bool = False):
+    def __init__(self, use_waypoint_reward: bool = False, render_backend: str = 'pygame'):
         ## assemble the board, and initialize position of to the center of a random square
         # Outer walls (low and high bounds)
         self.walls = [
@@ -76,6 +82,17 @@ class FloorplanEnvTworoom(gym.Env):
         self._screen = pygame.Surface((int(self.sq_height), int(self.sq_height)))
         self._particle_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
         self._cone_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
+        # Rendering backend selection: 'pygame' (default) or 'opengl'
+        self.render_backend = render_backend if render_backend in ('pygame', 'opengl') else 'pygame'
+        # ModernGL resources (lazy-init)
+        self._gl_ctx = None
+        self._gl_fbo = None
+        self._gl_prog_points = None
+        self._gl_prog_lines = None
+        self._gl_vao_points = None
+        self._gl_vao_lines = None
+        self._gl_vbo_points = None
+        self._gl_vbo_lines = None
 
     def compute_observation(self):
         # obs_arr = [self.position]
@@ -615,6 +632,13 @@ class FloorplanEnvTworoom(gym.Env):
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb', is_egocentric=True):
+        if self.render_backend == 'opengl':
+            img = self._render_opengl(is_egocentric=is_egocentric)
+            if img is not None:
+                return img
+            # Fallback to pygame if GL unavailable
+            # Switch to pygame for subsequent renders to avoid repeated attempts
+            self.render_backend = 'pygame'
         pygame.event.pump()
         
         ## simply do the environment with an added dot for the current location of the objcet
@@ -742,6 +766,209 @@ class FloorplanEnvTworoom(gym.Env):
         image_data = np.transpose(image_data, (1, 0, 2))
 
         return image_data
+
+    def _ensure_gl(self, width: int, height: int) -> bool:
+        if not _HAS_MODERNGL:
+            return False
+        try:
+            if self._gl_ctx is None:
+                # Create a headless context
+                try:
+                    self._gl_ctx = moderngl.create_standalone_context()
+                except Exception:
+                    # Try EGL backend explicitly if default fails
+                    self._gl_ctx = moderngl.create_standalone_context(backend='egl')
+            # Create or resize framebuffer
+            recreate_fbo = (
+                self._gl_fbo is None or
+                getattr(self._gl_fbo, 'size', None) != (width, height)
+            )
+            if recreate_fbo:
+                if self._gl_fbo is not None:
+                    try:
+                        self._gl_fbo.release()
+                    except Exception:
+                        pass
+                self._gl_fbo = self._gl_ctx.simple_framebuffer((int(width), int(height)), components=4)
+            # Compile shaders once
+            if self._gl_prog_points is None:
+                self._gl_prog_points = self._gl_ctx.program(
+                    vertex_shader='\n'.join([
+                        '#version 330',
+                        'in vec2 in_pos;',
+                        'uniform float u_point_size;',
+                        'void main() {',
+                        '    gl_Position = vec4(in_pos, 0.0, 1.0);',
+                        '    gl_PointSize = u_point_size;',
+                        '}'
+                    ]),
+                    fragment_shader='\n'.join([
+                        '#version 330',
+                        'uniform vec4 u_color;',
+                        'out vec4 f_color;',
+                        'void main() {',
+                        '    vec2 c = gl_PointCoord * 2.0 - 1.0;',
+                        '    if (dot(c, c) > 1.0) { discard; }',
+                        '    f_color = u_color;',
+                        '}'
+                    ]),
+                )
+            if self._gl_prog_lines is None:
+                self._gl_prog_lines = self._gl_ctx.program(
+                    vertex_shader='\n'.join([
+                        '#version 330',
+                        'in vec2 in_pos;',
+                        'void main() {',
+                        '    gl_Position = vec4(in_pos, 0.0, 1.0);',
+                        '}'
+                    ]),
+                    fragment_shader='\n'.join([
+                        '#version 330',
+                        'uniform vec4 u_color;',
+                        'out vec4 f_color;',
+                        'void main() {',
+                        '    f_color = u_color;',
+                        '}'
+                    ]),
+                )
+            return True
+        except Exception:
+            # Cleanup on failure
+            try:
+                if self._gl_ctx is not None:
+                    self._gl_ctx.release()
+            except Exception:
+                pass
+            self._gl_ctx = None
+            self._gl_fbo = None
+            self._gl_prog_points = None
+            self._gl_prog_lines = None
+            return False
+
+    def _to_ndc_from_pixel(self, px: float, py: float, width: int, height: int):
+        # Convert pixel coords (origin top-left) to NDC (origin center, y up)
+        x_ndc = (px / float(width)) * 2.0 - 1.0
+        y_ndc = -((py / float(height)) * 2.0 - 1.0)
+        return x_ndc, y_ndc
+
+    def _render_opengl(self, is_egocentric: bool = True):
+        try:
+            sq_height = int(self.sq_height)
+            width, height = sq_height, sq_height
+            if not self._ensure_gl(width, height):
+                return None
+            ctx = self._gl_ctx
+            fbo = self._gl_fbo
+            fbo.use()
+            ctx.enable(moderngl.BLEND)
+            ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+            # Clear to white
+            fbo.clear(1.0, 1.0, 1.0, 1.0)
+
+            edge_width = float(self.edge_width)
+            circle_radius_px_small = 4.0
+            # Compute larger translucent view circle pixel radius
+            interior = float(self.sq_height - 2.0 * edge_width)
+            if is_egocentric:
+                view_circle_radius_px = 2.0 * (interior / 12.0)
+            else:
+                view_circle_radius_px = 2.0 * (interior / 16.0)
+
+            # Helper to map world->pixel like pygame version
+            def world_to_pixel(pos):
+                p = tuple(self.get_pixel_position(np.array(pos, dtype=float), self.sq_height, self.edge_width, is_egocentric))
+                return float(p[0]), float(p[1])
+
+            # 1) Draw walls as lines (black)
+            wall_pts = []
+            for wall in self.walls:
+                p0x, p0y = world_to_pixel(wall[0])
+                p1x, p1y = world_to_pixel(wall[1])
+                x0, y0 = self._to_ndc_from_pixel(p0x, p0y, width, height)
+                x1, y1 = self._to_ndc_from_pixel(p1x, p1y, width, height)
+                wall_pts.extend([x0, y0, x1, y1])
+            if len(wall_pts) > 0:
+                vbo_lines = ctx.buffer(np.asarray(wall_pts, dtype='f4').tobytes())
+                vao_lines = ctx.simple_vertex_array(self._gl_prog_lines, vbo_lines, 'in_pos')
+                self._gl_prog_lines['u_color'].value = (0.0, 0.0, 0.0, 1.0)
+                vao_lines.render(mode=moderngl.LINES)
+                vao_lines.release()
+                vbo_lines.release()
+
+            # 2) Draw particles as red circular points
+            particle_positions_ndc = []
+            num_to_draw = min(100, int(len(self.particles))) if hasattr(self, 'particles') and self.particles is not None else 0
+            if num_to_draw > 0:
+                for i in range(num_to_draw):
+                    particle_pos = self.particles[i]
+                    if is_egocentric and (not self.in_same_room(self.position, particle_pos)):
+                        continue
+                    if OPEN_WORLD and np.linalg.norm(particle_pos - np.array([-10., -10.])) <= 0.3:
+                        continue
+                    px, py = world_to_pixel(particle_pos)
+                    x, y = self._to_ndc_from_pixel(px, py, width, height)
+                    particle_positions_ndc.extend([x, y])
+                if len(particle_positions_ndc) > 0:
+                    vbo_pts = ctx.buffer(np.asarray(particle_positions_ndc, dtype='f4').tobytes())
+                    vao_pts = ctx.simple_vertex_array(self._gl_prog_points, vbo_pts, 'in_pos')
+                    self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                    self._gl_prog_points['u_color'].value = (1.0, 0.0, 0.0, 1.0)
+                    vao_pts.render(mode=moderngl.POINTS)
+                    vao_pts.release()
+                    vbo_pts.release()
+
+            # 3) Translucent view circle centered at agent (yellow, alpha=0.5)
+            px, py = world_to_pixel(self.position)
+            x, y = self._to_ndc_from_pixel(px, py, width, height)
+            vbo_view = ctx.buffer(np.asarray([x, y], dtype='f4').tobytes())
+            vao_view = ctx.simple_vertex_array(self._gl_prog_points, vbo_view, 'in_pos')
+            self._gl_prog_points['u_point_size'].value = float(view_circle_radius_px * 2.0)
+            self._gl_prog_points['u_color'].value = (1.0, 1.0, 0.0, 0.5)
+            vao_view.render(mode=moderngl.POINTS)
+            vao_view.release()
+            vbo_view.release()
+
+            # 4) Agent (blue)
+            vbo_agent = ctx.buffer(np.asarray([x, y], dtype='f4').tobytes())
+            vao_agent = ctx.simple_vertex_array(self._gl_prog_points, vbo_agent, 'in_pos')
+            self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+            self._gl_prog_points['u_color'].value = (0.0, 0.0, 1.0, 1.0)
+            vao_agent.render(mode=moderngl.POINTS)
+            vao_agent.release()
+            vbo_agent.release()
+
+            # 5) Target (green if within 2.0 and egocentric)
+            if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+                tx, ty = world_to_pixel(self.target + self.target_offset)
+                gx, gy = self._to_ndc_from_pixel(tx, ty, width, height)
+                vbo_t = ctx.buffer(np.asarray([gx, gy], dtype='f4').tobytes())
+                vao_t = ctx.simple_vertex_array(self._gl_prog_points, vbo_t, 'in_pos')
+                self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                self._gl_prog_points['u_color'].value = (0.0, 1.0, 0.0, 1.0)
+                vao_t.render(mode=moderngl.POINTS)
+                vao_t.release()
+                vbo_t.release()
+
+            # 6) Midpoint (orange) if visible criteria (match pygame: always in fullroom; in egocentric only if same room)
+            if OPEN_WORLD and (not is_egocentric or self.in_same_room(self.position, self.midpoint)):
+                mx, my = world_to_pixel(self.midpoint)
+                ox, oy = self._to_ndc_from_pixel(mx, my, width, height)
+                vbo_m = ctx.buffer(np.asarray([ox, oy], dtype='f4').tobytes())
+                vao_m = ctx.simple_vertex_array(self._gl_prog_points, vbo_m, 'in_pos')
+                self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                self._gl_prog_points['u_color'].value = (1.0, 0.647, 0.0, 1.0)
+                vao_m.render(mode=moderngl.POINTS)
+                vao_m.release()
+                vbo_m.release()
+
+            # Read back RGB
+            data = fbo.read(components=3, alignment=1)
+            img = np.frombuffer(data, dtype=np.uint8).reshape((height, width, 3))
+            # Flip vertically to match pygame's top-left origin
+            img = np.flip(img, axis=0)
+            return img
+        except Exception:
+            return None
     
     def compute_stats_dict(self):
         return {'dist_to_targ': np.linalg.norm(self.target - self.position),
@@ -863,6 +1090,10 @@ class FloorplanEnvTworoom(gym.Env):
         state['_screen'] = None
         state['_particle_surface'] = None
         state['_cone_surface'] = None
+        # Drop OpenGL objects (not picklable)
+        for gl_attr in ('_gl_ctx', '_gl_fbo', '_gl_prog_points', '_gl_prog_lines', '_gl_vao_points', '_gl_vao_lines', '_gl_vbo_points', '_gl_vbo_lines'):
+            if gl_attr in state:
+                state[gl_attr] = None
         return state
 
     def __setstate__(self, state):
@@ -884,6 +1115,21 @@ class FloorplanEnvTworoom(gym.Env):
         for attr in ("_screen", "_particle_surface", "_cone_surface"):
             if hasattr(self, attr):
                 setattr(self, attr, None)
+        # Release GL resources
+        for res_attr in ("_gl_vao_points", "_gl_vao_lines", "_gl_vbo_points", "_gl_vbo_lines", "_gl_prog_points", "_gl_prog_lines", "_gl_fbo"):
+            obj = getattr(self, res_attr, None)
+            if obj is not None:
+                try:
+                    obj.release()
+                except Exception:
+                    pass
+                setattr(self, res_attr, None)
+        if getattr(self, '_gl_ctx', None) is not None:
+            try:
+                self._gl_ctx.release()
+            except Exception:
+                pass
+            self._gl_ctx = None
 
 class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
     def reset(self, seed=None):
