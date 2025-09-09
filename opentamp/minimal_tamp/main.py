@@ -282,9 +282,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             new_pre_ok = None
             curr_post_ok = None
             if isinstance(cond_dict, dict):
-                if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and prev_hl_param is not None:
+                if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and past_task_param is not None:
                     try:
-                        prev_post_ok = bool(cond_dict[prev_action_name]['post'](prev_hl_param))
+                        prev_post_ok = bool(cond_dict[prev_action_name]['post'](past_task_param))
                     except Exception:
                         prev_post_ok = None
                 if action_name in cond_dict and callable(cond_dict[action_name].get('pre', None)):
