@@ -110,7 +110,8 @@ class FloorplanEnvTworoom(gym.Env):
             return render_output.flatten() # returns standardized image
 
     def in_same_room(self, pos1, pos2):
-        return (pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)
+        # always returns false for any sentinels
+        return ((pos1[0] <= 8.0 and pos2[0] <= 8.0) or (pos1[0] >= 8.0 and pos2[0] >= 8.0)) and (pos1[0] >= -1.0 and pos2[0] >= -1.0)
     
     # returns true if entry and exit point is above the wall (approximation to remove collisions)
     def in_clearance_region(self, pos1, pos2):
@@ -831,7 +832,7 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 and not self.has_seen_target,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_found_target': {
@@ -845,7 +846,7 @@ class FloorplanEnvTworoom(gym.Env):
             'navigate_to_other_room': {
                 'pre': lambda hl_param: (np.linalg.norm(self.position + hl_param - np.array([4.0, 8.0])) <= 0.3 or np.linalg.norm(self.position + hl_param - np.array([12.0, 8.0])) < 0.3) 
                 and len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 0.05 * self.num_particles
-                and not self.in_same_room(self.position, self.position + hl_param),
+                and not self.in_same_room(self.position, self.position + hl_param) and not self.has_seen_target,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
         }
