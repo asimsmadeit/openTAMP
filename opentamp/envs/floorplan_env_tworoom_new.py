@@ -69,6 +69,7 @@ class FloorplanEnvTworoom(gym.Env):
         self.sample_path_tail = []
         self.active_waypoint_idx = 0
         self.view_radius = 1.5
+        self.has_seen_target = False
         # Preallocate reusable PyGame Surfaces for rendering
         self.sq_height = 64.
         self.edge_width = 2.
