@@ -353,7 +353,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
-                    if earliest_event_idx is None and post_true_count_since_action_change >= 2 and not env.is_success():
+                    if earliest_event_idx is None and post_true_count_since_action_change >= 1 and not env.is_success():
                         earliest_event_idx = t
                         earliest_event_state = env.get_state()
                         try:

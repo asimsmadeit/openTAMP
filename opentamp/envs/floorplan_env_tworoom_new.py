@@ -492,7 +492,13 @@ class FloorplanEnvTworoom(gym.Env):
         dist_to_next = float(np.linalg.norm(self.position - self.sample_path[idx]))
         tail_remaining = float(self.sample_path_tail[idx])
         full_path_distance = self.sample_path_tail[0]
-        return -(dist_to_next + tail_remaining) + full_path_distance # increase reward through time, positive for better credit assignment
+        if self.has_seen_target:
+            if np.linalg.norm(self.target - self.sample_path[-1]) > 0.3:
+                return -(dist_to_next + tail_remaining) + full_path_distance + min(10.0, -np.log(np.linalg.norm(self.position - self.midpoint))) # increase reward through time, positive for better credit assignment, with precision reward
+            else:
+                return -(dist_to_next + tail_remaining) + full_path_distance + min(10.0, -np.log(np.linalg.norm(self.position - self.target))) # increase reward through time, positive for better credit assignment
+        else:
+            return -(dist_to_next + tail_remaining) + full_path_distance # increase reward through time, positive for better credit assignment
 
     def reset(self, seed=None):
         self.t = 0
@@ -833,7 +839,7 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 and not self.has_seen_target,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 1.0]) >= 1500 and not self.has_seen_target,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_found_target': {
@@ -841,13 +847,13 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_unfound_target': {
-                'pre': lambda hl_param: np.mean(self.seen_particle_mask) >= 0.475 and np.linalg.norm(self.position + hl_param - self.midpoint) <= 0.3,
+                'pre': lambda hl_param: np.mean(self.seen_particle_mask) >= 0.45 and np.linalg.norm(self.position + hl_param - self.midpoint) <= 0.3,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_other_room': {
                 'pre': lambda hl_param: (np.linalg.norm(self.position + hl_param - np.array([4.0, 8.0])) <= 0.3 or np.linalg.norm(self.position + hl_param - np.array([12.0, 8.0])) < 0.3) 
                 and len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 0.05 * self.num_particles
-                and not self.in_same_room(self.position, self.position + hl_param) and not self.has_seen_target,
+                and not self.in_same_room(self.position, self.position + hl_param),
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
         }
