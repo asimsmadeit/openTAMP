@@ -762,6 +762,8 @@ class ThreadSafeDataset(Dataset):
         self._cached_action_std = None
         self._last_saved_norm_version = -1
         self._last_saved_action_version = -1
+        # Freeze flag to stop normalization updates once training begins
+        self.freeze_normalization = manager.Value('b', False)
         # Cached torch tensors and versions (CPU, moved on demand)
         self._cached_feature_mean_t = None
         self._cached_feature_std_t = None
@@ -1147,6 +1149,8 @@ class ThreadSafeDataset(Dataset):
             self._act_M2 += d * (row.astype(np.float32) - self._act_mean)
 
     def update_normalization(self):
+        if getattr(self, 'freeze_normalization', None) is not None and self.freeze_normalization.value:
+            return
         # Compute from running stats only (no full scans)
         if self._n > 1 and self._mean_tail is not None and self._M2_tail is not None and self._state_total_dim is not None:
             var_tail = self._M2_tail / float(self._n - 1)
@@ -1469,7 +1473,7 @@ class ThreadSafeDataset(Dataset):
             print(f'Server: {self.policy_name} -- Utilization: states {self._filled_train.value}/{self.max_size} ({self._filled_train.value/self.max_size*100:.1f}%), val_states {self._filled_val.value}/{self.max_size//4} ({(self._filled_val.value/(self.max_size//4))*100:.1f}%)')
 
         # Update normalization after adding samples
-        if self.update_normalization_interval > 0 and self.sample_count % self.update_normalization_interval == 0:   
+        if (not self.freeze_normalization.value) and self.update_normalization_interval > 0 and self.sample_count % self.update_normalization_interval == 0:   
             self.update_normalization()
             self.save_normalization()
         self.sample_count += 1
@@ -3049,6 +3053,13 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
                 time.sleep(min(60, remaining))  # Update every minute or at the end
         if time.time() - start_time < total_run_time:
             print("Starting training phase...")
+            # Freeze normalization updates across all datasets at train start
+            try:
+                for _ds in shared_datasets.values():
+                    if hasattr(_ds, 'freeze_normalization') and _ds.freeze_normalization is not None:
+                        _ds.freeze_normalization.value = True
+            except Exception:
+                pass
             for training_process in training_processes:
                 training_process.start()
             while time.time() - start_time < min(time_before_rollout, total_run_time):
