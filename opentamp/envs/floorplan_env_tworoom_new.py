@@ -491,7 +491,8 @@ class FloorplanEnvTworoom(gym.Env):
         idx = min(self.active_waypoint_idx, last_index)
         dist_to_next = float(np.linalg.norm(self.position - self.sample_path[idx]))
         tail_remaining = float(self.sample_path_tail[idx])
-        return -(dist_to_next + tail_remaining)
+        full_path_distance = self.sample_path_tail[0]
+        return -(dist_to_next + tail_remaining) + full_path_distance # increase reward through time, positive for better credit assignment
 
     def reset(self, seed=None):
         self.t = 0

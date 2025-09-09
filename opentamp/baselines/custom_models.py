@@ -24,6 +24,7 @@ from stable_baselines3.common.utils import zip_strict
 from torch import nn
 
 from sb3_contrib.common.recurrent.type_aliases import RNNStates
+from minimal_tamp.model_utils import AntiAliasDownsample2D
 
 class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     """
@@ -95,20 +96,26 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
         channels, height, width = 3, 64, 64
 
         self.cnn1 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(32, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(64, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 128, kernel_size=3, stride=1, padding=1),
+            AntiAliasDownsample2D(128, filt_size=3, stride=2),
             nn.ReLU(inplace=True),
             nn.Flatten(),
         )
