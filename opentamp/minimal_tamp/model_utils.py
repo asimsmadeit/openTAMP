@@ -381,7 +381,7 @@ class MultimodalGaussianTransformerNet(nn.Module):
         return nll
 
 class ImageVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -661,7 +661,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target, weight=weight)
 
 class ImageVecLSTMNetMinLoss(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20):
         super().__init__()
         self.img_shape = img_shape  # (C, H, W)
         self.vec_dim = vec_dim
@@ -1149,7 +1149,7 @@ class ImageVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1185,20 +1185,12 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
         )
-        self.fusion_linear = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(cnn_latent_dim, lstm_hidden_dim),
-            nn.ReLU(inplace=True),
-        )
-        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Dropout(0.1),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
@@ -1261,7 +1253,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         fusion_input = self.fusion_norm(fusion_input)
-        fusion_output = self.fusion_linear(fusion_input)
+        fusion_output = fusion_input
         lstm_input = self.lstm_input_dropout(fusion_output)
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -1277,7 +1269,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]
         fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
         fusion_input_last = self.fusion_norm(fusion_input_last)
-        fusion_output_last = self.fusion_linear(fusion_input_last)
+        fusion_output_last = fusion_input_last
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
         output = self.output_head(x_out_with_skip)
         if added_batch_dim:
@@ -1294,7 +1286,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1377,7 +1369,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1414,19 +1406,11 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Linear(linear_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
         )
-        self.fusion_linear = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(cnn_latent_dim, lstm_hidden_dim),
-            nn.ReLU(inplace=True),
-        )
-        self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + cnn_latent_dim * 2 + vec_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Dropout(0.1),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
@@ -1502,7 +1486,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         fusion_input = self.fusion_norm(fusion_input)
-        fusion_output = self.fusion_linear(fusion_input)
+        fusion_output = fusion_input
         lstm_input = self.lstm_input_dropout(fusion_output)
         
         if packed:
@@ -1522,7 +1506,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
         fusion_input_last = self.fusion_norm(fusion_input_last)
-        fusion_output_last = self.fusion_linear(fusion_input_last)
+        fusion_output_last = fusion_input_last
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
         x_out_with_skip = self.output_norm(x_out_with_skip)
         logits = self.output_head(x_out_with_skip)
