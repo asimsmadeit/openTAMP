@@ -104,7 +104,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 particles = room_particles
                 if particles is not None and len(particles) > 0:
                     dists = np.linalg.norm(particles - pred_pose, axis=1)
-                    density_threshold = 0.1
+                    density_threshold = 0.5
                     min_density_count = int(0.1 * len(particles))  # 10% of all particles
                     
                     # Find particles with at least 10% of particles within 0.1 radius
@@ -113,7 +113,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
                         if cnt >= min_density_count:
                             valid_particles.append(i)
-                    
+
                     # Among valid particles, find the nearest to pred_pose
                     if valid_particles:
                         valid_dists = dists[valid_particles]

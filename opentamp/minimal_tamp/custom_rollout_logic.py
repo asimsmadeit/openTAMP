@@ -131,9 +131,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
         # Check if we have trajectory data with inputs for earliest fail event
-        if hasattr(env, 'trajectory') and env.trajectory and hasattr(env, 'inputs_for_earliest_fail_event') and env.inputs_for_earliest_fail_event:
+        if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
             # Prepend the obs_hist_arr with the appropriate "inputs for earliest fail event"
-            prepended_obs_hist_arr = env.inputs_for_earliest_fail_event['hl'] + obs_hist_arr
+            print('Prepending obs_hist_arr with inputs for earliest fail event')
+            prepended_obs_hist_arr = np.concatenate([env.trajectory['inputs_for_earliest_fail_event']['hl'], obs_hist_arr], axis=0)
         else:
             prepended_obs_hist_arr = obs_hist_arr
         
