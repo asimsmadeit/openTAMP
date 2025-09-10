@@ -177,7 +177,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
-        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot])
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
         # else:
