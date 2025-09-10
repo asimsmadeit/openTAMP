@@ -1502,7 +1502,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
         fusion_input = self.fusion_norm(fusion_input)
-        fusion_output = fusion_input
+        fusion_output = self.fusion_linear(fusion_input)
         lstm_input = self.lstm_input_dropout(fusion_output)
         
         if packed:
@@ -1522,7 +1522,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
         fusion_input_last = self.fusion_norm(fusion_input_last)
-        fusion_output_last = fusion_input_last
+        fusion_output_last = self.fusion_linear(fusion_input_last)
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
         x_out_with_skip = self.output_norm(x_out_with_skip)
         logits = self.output_head(x_out_with_skip)
