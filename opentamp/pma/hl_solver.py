@@ -2,6 +2,8 @@ import re
 import subprocess
 import os
 import opentamp
+import resource
+from collections import OrderedDict
 from opentamp.core.internal_repr.action import Action
 from opentamp.core.internal_repr.plan import Plan
 import signal
@@ -16,6 +18,27 @@ class HLSolver(object):
         # self.cleanup_files = cleanup_files
         self.cleanup_files = True
         self.abs_domain = abs_domain if abs_domain else self._translate_domain(meta_config, act_config, first_ts_pre=True)
+
+
+def _limit_mem(max_bytes: int = 1024**3):
+    """
+    Returns a preexec_fn that caps the process address space (and related limits)
+    to max_bytes. Intended for use with subprocess to bound RAM per process.
+    """
+    def _setter():
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (max_bytes, max_bytes))
+        except Exception:
+            pass
+        try:
+            resource.setrlimit(resource.RLIMIT_DATA, (max_bytes, max_bytes))
+        except Exception:
+            pass
+        try:
+            resource.setrlimit(resource.RLIMIT_RSS, (max_bytes, max_bytes))
+        except Exception:
+            pass
+    return _setter
 
     def _translate_domain(self, domain_config):
         """
@@ -617,8 +640,8 @@ class FDSolver(FFSolver):
     FD_ARGS = ["--alias", "seq-sat-lama-2011"]
     FILE_PREFIX = "temp_"
     PDDL_DIR = opentamp.__path__._path[0]+"/pddl_files/"
-    # Class-level cache for storing previous planning results
-    _planning_cache = {}
+    # Class-level LRU-like cache for storing previous planning results (bounded)
+    _planning_cache = OrderedDict()
 
     def _run_planner(self, abs_domain, abs_prob, label=''):
         """
@@ -633,9 +656,11 @@ class FDSolver(FFSolver):
         # Create cache key from domain and problem strings
         cache_key = (abs_domain, abs_prob)
 
-        # Check if we've already solved this exact problem
+        # Check if we've already solved this exact problem; refresh order (LRU)
         if cache_key in FDSolver._planning_cache:
-            return FDSolver._planning_cache[cache_key]
+            plan = FDSolver._planning_cache.pop(cache_key)
+            FDSolver._planning_cache[cache_key] = plan
+            return plan
         
         if not os.path.isdir(FDSolver.PDDL_DIR):
             os.mkdir(FDSolver.PDDL_DIR)
@@ -662,7 +687,12 @@ class FDSolver(FFSolver):
 
         with open(log_file, "w+") as f:
             try:
-                proc = subprocess.Popen(commands+pddl_files, stdout=f, start_new_session=True)
+                proc = subprocess.Popen(
+                    commands+pddl_files,
+                    stdout=f,
+                    start_new_session=True,
+                    preexec_fn=_limit_mem(1024 * 1024 * 1024)
+                )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
                 print('Error: FD solve timed out!')
@@ -704,8 +734,17 @@ class FDSolver(FFSolver):
         if PATCH and plan != Plan.IMPOSSIBLE:
             plan = self._patch_redundancy(plan)
 
-        # Cache the result before returning
-        FDSolver._planning_cache[cache_key] = plan
+        # Cache the result before returning (bounded to 100 entries)
+        try:
+            if cache_key in FDSolver._planning_cache:
+                # refresh existing
+                FDSolver._planning_cache.pop(cache_key)
+            elif len(FDSolver._planning_cache) >= 100:
+                # evict oldest
+                FDSolver._planning_cache.popitem(last=False)
+            FDSolver._planning_cache[cache_key] = plan
+        except Exception:
+            pass
         
         return plan
 
