@@ -1355,9 +1355,9 @@ class ThreadSafeDataset(Dataset):
             self._ensure_buffers(is_validation, np.asarray(example_state), np.asarray(example_action), self.is_sequence.value)
         self._attach_arrays_if_needed()
 
-        with self.data_lock:
-            if self.is_sequence.value:
-                if is_validation:
+        if self.is_sequence.value:
+            if is_validation:
+                with self.data_lock:
                     cap = self._v_state_arr.shape[0]
                     pos = self._w_val.value % cap
                     s_seq = state_tensors[-1]
@@ -1395,7 +1395,8 @@ class ThreadSafeDataset(Dataset):
                     self.validation_ts[pos] = t_tensors
                     self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                     self._filled_val.value = min(self._filled_val.value + 1, cap)
-                else:
+            else:
+                with self.data_lock:
                     cap = self._state_arr.shape[0]
                     pos = self._w_train.value % cap
                     s_seq = state_tensors[-1]
@@ -1429,10 +1430,11 @@ class ThreadSafeDataset(Dataset):
                     self.ts[pos] = t_tensors
                     self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                     self._filled_train.value = min(self._filled_train.value + 1, cap)
-            else:
-                if is_validation:
-                    cap = self._v_state_arr.shape[0]
-                    for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+        else:
+            if is_validation:
+                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                    with self.data_lock:
+                        cap = self._v_state_arr.shape[0]
                         pos = self._w_val.value % cap
                         self._v_state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
                         if self.policy_name == 'hl':
@@ -1442,9 +1444,10 @@ class ThreadSafeDataset(Dataset):
                         self.validation_ts[pos] = tt
                         self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                         self._filled_val.value = min(self._filled_val.value + 1, cap)
-                else:
-                    cap = self._state_arr.shape[0]
-                    for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+            else:
+                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                    with self.data_lock:
+                        cap = self._state_arr.shape[0]
                         pos = self._w_train.value % cap
                         self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
                         if self.policy_name == 'hl':
@@ -1455,12 +1458,12 @@ class ThreadSafeDataset(Dataset):
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
 
-            # Trigger garbage collection in the manager process after large mutations
-            try:
-                if self._manager_ref is not None:
-                    self._manager_ref.gc_collect()
-            except Exception:
-                pass
+        # Trigger garbage collection in the manager process after large mutations
+        try:
+            if self._manager_ref is not None:
+                self._manager_ref.gc_collect()
+        except Exception:
+            pass
 
         # Merge local class counts into shared counts
         if self.policy_name == 'hl' and local_counts:
