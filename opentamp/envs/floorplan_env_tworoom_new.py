@@ -973,7 +973,8 @@ class FloorplanEnvTworoom(gym.Env):
     def compute_stats_dict(self):
         return {'dist_to_targ': np.linalg.norm(self.target - self.position),
                 'min_dist': self.closest_distance,
-                    'max_constraint_violation': self.max_violation}
+                'max_constraint_violation': self.max_violation, 
+                'has_seen_target': self.has_seen_target}
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
         #for wall in self.walls:
@@ -1067,7 +1068,7 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 1.0]) >= 500 and not self.has_seen_target,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 and not self.has_seen_target,
                 'post': lambda hl_param: np.linalg.norm(hl_param) <= 0.3,
             },
             'navigate_to_found_target': {
