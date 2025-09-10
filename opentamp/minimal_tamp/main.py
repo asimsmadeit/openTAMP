@@ -8,7 +8,7 @@ import time
 import random
 import copy
 import matplotlib.pyplot as plt
-from collections import OrderedDict
+from collections import OrderedDict, deque
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE, ADD_NOOP
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
@@ -31,6 +31,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
+MIN_TRAIN_UPDATES_PER_MIN = 50
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -353,7 +354,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
-                    if earliest_event_idx is None and post_true_count_since_action_change >= 2 and not env.is_success():
+                    if earliest_event_idx is None and post_true_count_since_action_change >= 1 and not env.is_success():
                         earliest_event_idx = t
                         earliest_event_state = env.get_state()
                         try:
@@ -791,6 +792,11 @@ class ThreadSafeDataset(Dataset):
         self._act_mean = None
         self._act_M2 = None
 
+        # Shared trainer update rate (updates per minute), updated by TrainServer
+        self.train_update_rate = manager.Value('d', 0.0)
+        # Shared flag: becomes True when TrainServer starts training for this dataset
+        self.trainer_started = manager.Value('b', False)
+
         # Shared memory buffers metadata (training)
         self._state_shm_name = None
         self._state_shape = None  # tuple
@@ -941,6 +947,29 @@ class ThreadSafeDataset(Dataset):
         self.__dict__.update(state)
         # Reattach arrays lazily when first used
         self._attach_arrays_if_needed()
+
+    def _should_accept_samples(self):
+        # Allow until trainer starts; then warmup; then gate by trainer speed
+        try:
+            if not self.trainer_started.value:
+                return True
+        except Exception:
+            return True
+        # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
+        try:
+            filled = int(self._filled_train.value)
+        except Exception:
+            filled = 0
+        warmup_threshold = max(2 * int(self.batch_size), 64)
+        if filled < warmup_threshold:
+            return True
+        try:
+            rate = float(self.train_update_rate.value)
+        except Exception:
+            rate = None
+        if rate is None:
+            return True
+        return rate >= float(MIN_TRAIN_UPDATES_PER_MIN)
 
     def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
         # Determine per-item shapes and dtypes
@@ -1287,6 +1316,12 @@ class ThreadSafeDataset(Dataset):
         return state, action
     
     def add_samples(self, samples):
+        # Backpressure: if trainer update rate drops below threshold, skip ingestion
+        try:
+            if not self._should_accept_samples():
+                return
+        except Exception:
+            pass
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
         state_tensors = []
         action_tensors = []
@@ -2198,6 +2233,9 @@ class TrainServer():
         self.total_run_time = total_run_time
         self.device_id = device_id
         self.start_time = start_time
+        # Track update timestamps for rate calculation (per minute)
+        self._update_times = deque(maxlen=6000)
+        self._last_rate_update_time = 0.0
 
     def compute_validation_loss(self):
         """
@@ -2257,6 +2295,11 @@ class TrainServer():
             self.device = torch.device("cpu")
         print(f"Model {self.policy_name} using device: {self.device}")
         self.model.to(self.device)
+        # Signal dataset that the trainer has started so datasets can enable backpressure
+        try:
+            self.shared_dataset.trainer_started.value = True
+        except Exception:
+            pass
         
         # Create optimizer outside the loop to maintain persistent state
         if self.policy_name[:2] == 'hl':
@@ -2363,6 +2406,20 @@ class TrainServer():
                             torch.nn.utils.clip_grad_norm_(lstm_params, 5.0)
                         
                         optimizer.step()
+                        # --- Update trainer throughput metric (updates per minute) ---
+                        now_ts = time.time()
+                        self._update_times.append(now_ts)
+                        # Drop entries older than 60s
+                        cutoff = now_ts - 60.0
+                        while self._update_times and self._update_times[0] < cutoff:
+                            self._update_times.popleft()
+                        if now_ts - self._last_rate_update_time > 0.5:
+                            try:
+                                # Number of updates in the last 60 seconds
+                                self.shared_dataset.train_update_rate.value = float(len(self._update_times))
+                            except Exception:
+                                pass
+                            self._last_rate_update_time = now_ts
                         
                         self.losses.append(loss.item())
                         
