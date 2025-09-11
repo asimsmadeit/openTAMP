@@ -31,7 +31,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
-MIN_TRAIN_UPDATES_PER_MIN = 25
+MIN_TRAIN_UPDATES_PER_MIN = 50
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -797,6 +797,10 @@ class ThreadSafeDataset(Dataset):
         # Shared flag: becomes True when TrainServer starts training for this dataset
         self.trainer_started = manager.Value('b', False)
 
+        # Throughput counters: cumulative samples written to train/val buffers
+        self.samples_written_train = manager.Value('i', 0)
+        self.samples_written_val = manager.Value('i', 0)
+
         # Shared memory buffers metadata (training)
         self._state_shm_name = None
         self._state_shape = None  # tuple
@@ -1430,6 +1434,7 @@ class ThreadSafeDataset(Dataset):
                     self.validation_ts[pos] = t_tensors
                     self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                     self._filled_val.value = min(self._filled_val.value + 1, cap)
+                    self.samples_written_val.value = int(self.samples_written_val.value) + 1
             else:
                 with self.data_lock:
                     cap = self._state_arr.shape[0]
@@ -1465,6 +1470,8 @@ class ThreadSafeDataset(Dataset):
                     self.ts[pos] = t_tensors
                     self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                     self._filled_train.value = min(self._filled_train.value + 1, cap)
+                    # Count one training sample row written
+                    self.samples_written_train.value = int(self.samples_written_train.value) + 1
         else:
             if is_validation:
                 for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
@@ -1479,6 +1486,8 @@ class ThreadSafeDataset(Dataset):
                         self.validation_ts[pos] = tt
                         self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                         self._filled_val.value = min(self._filled_val.value + 1, cap)
+                        # Count per-row validation write
+                        self.samples_written_val.value = int(self.samples_written_val.value) + 1
             else:
                 for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
                     with self.data_lock:
@@ -1492,6 +1501,8 @@ class ThreadSafeDataset(Dataset):
                         self.ts[pos] = tt
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
+                        # Count per-row training write
+                        self.samples_written_train.value = int(self.samples_written_train.value) + 1
 
         # Trigger garbage collection in the manager process after large mutations
         try:
@@ -1956,7 +1967,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
+    def __init__(self, config, model_save_path, acts, shared_datasets=None, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
         """
         Initializes the RolloutServer.
         
@@ -1977,6 +1988,7 @@ class RolloutServer():
         self.config = config
         self.model_save_path = model_save_path
         self.acts = acts
+        self.shared_datasets = shared_datasets
         self.rollout_interval = rollout_interval  # Time between rollouts in seconds
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         self.rollout_count = 0
@@ -2005,6 +2017,9 @@ class RolloutServer():
 
         self.model_locks = model_locks
         self.start_time = start_time
+        # Previous counters for rate calculations
+        self._prev_sample_counts = {}
+        self._prev_aggregate = None
 
     def run(self):
         """
@@ -2063,6 +2078,63 @@ class RolloutServer():
                 stats_dict['server_id'] = self.server_idx
                 stats_dict['timestamp'] = time.time()
                 stats_dict['is_success'] = is_success
+
+                # --- Inject throughput metrics into stats ---
+                try:
+                    now_ts = time.time()
+                    if isinstance(self.shared_datasets, dict):
+                        agg_updates_sum = 0.0
+                        have_updates = False
+                        agg_train_total = 0
+                        agg_val_total = 0
+                        prev_agg = self._prev_aggregate
+                        for pname, ds in self.shared_datasets.items():
+                            upd = None
+                            tr = None
+                            va = None
+                            try:
+                                upd = float(ds.train_update_rate.value)
+                                agg_updates_sum += upd
+                                have_updates = True
+                            except Exception:
+                                pass
+                            try:
+                                tr = int(ds.samples_written_train.value)
+                                va = int(ds.samples_written_val.value)
+                                agg_train_total += tr
+                                agg_val_total += va
+                            except Exception:
+                                pass
+                            if upd is not None:
+                                stats_dict[f'updates_per_min_{pname}'] = float(upd)
+                            if tr is not None:
+                                stats_dict[f'samples_written_train_total_{pname}'] = float(tr)
+                            if va is not None:
+                                stats_dict[f'samples_written_val_total_{pname}'] = float(va)
+                            prev = self._prev_sample_counts.get(pname, None)
+                            if prev is not None and tr is not None and va is not None:
+                                dt = max(1e-6, now_ts - float(prev['ts']))
+                                train_per_min = (tr - int(prev['train'])) / (dt / 60.0)
+                                val_per_min = (va - int(prev['val'])) / (dt / 60.0)
+                                stats_dict[f'samples_written_train_per_min_{pname}'] = float(max(0.0, train_per_min))
+                                stats_dict[f'samples_written_val_per_min_{pname}'] = float(max(0.0, val_per_min))
+                            if tr is not None and va is not None:
+                                self._prev_sample_counts[pname] = {'train': tr, 'val': va, 'ts': now_ts}
+
+                        # Aggregates across all datasets
+                        stats_dict['samples_written_train_total_all'] = float(agg_train_total)
+                        stats_dict['samples_written_val_total_all'] = float(agg_val_total)
+                        if have_updates:
+                            stats_dict['updates_per_min_sum_all'] = float(agg_updates_sum)
+                        if prev_agg is not None:
+                            dt = max(1e-6, now_ts - float(prev_agg['ts']))
+                            train_per_min_all = (agg_train_total - int(prev_agg['train'])) / (dt / 60.0)
+                            val_per_min_all = (agg_val_total - int(prev_agg['val'])) / (dt / 60.0)
+                            stats_dict['samples_written_train_per_min_all'] = float(max(0.0, train_per_min_all))
+                            stats_dict['samples_written_val_per_min_all'] = float(max(0.0, val_per_min_all))
+                        self._prev_aggregate = {'train': agg_train_total, 'val': agg_val_total, 'ts': now_ts}
+                except Exception as _e:
+                    pass
                 
                 # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
                 filtered_stats = {k: v for k, v in stats_dict.items() 
@@ -3066,6 +3138,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             config,
             model_save_path=trial_path + "/weights",
             acts=acts,
+            shared_datasets=shared_datasets,
             rollout_interval=5,
             trajectory_dataset=trajectory_dataset,
             recur_hl=recur_hl,
