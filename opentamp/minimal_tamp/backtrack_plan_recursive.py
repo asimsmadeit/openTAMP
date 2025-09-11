@@ -8,7 +8,7 @@ from opentamp.core.internal_repr.plan import Plan
 import json
 import heapq
 DEBUG = False
-MAX_REFINE_STEPS = 100
+MAX_REFINE_STEPS = 20
 
 class Node:
     def __init__(self, plan, abstract_state, env, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
