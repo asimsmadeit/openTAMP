@@ -104,7 +104,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 particles = room_particles
                 if particles is not None and len(particles) > 0:
                     dists = np.linalg.norm(particles - pred_pose, axis=1)
-                    density_threshold = 0.6
+                    density_threshold = 0.5
                     min_density_count = int(0.45 * len(particles))  # half of all particles in same room
                     
                     # Find particles with at least 10% of particles within 0.1 radius
@@ -130,8 +130,8 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             # Find the nearest particle with more than 100 samples within radius 2
             # Calculate density for all particles
             particle_densities = []
-            density_threshold = 0.4
-            min_density_count = int(0.4 * len(room_particles)) # half of all particles in same room 
+            density_threshold = 0.5
+            min_density_count = int(0.45 * len(room_particles)) # half of all particles in same room 
 
             for i, particle in enumerate(room_particles):
                 # Calculate density by counting nearby particles within radius 2
