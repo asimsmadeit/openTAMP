@@ -111,8 +111,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     valid_particles = []
                     for i, p in enumerate(particles):
                         cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
-                        if cnt >= min_density_count:
-                            valid_particles.append(i)
+                        valid_particles.append(i)
 
                     # Among valid particles, find the nearest to pred_pose
                     if valid_particles:
@@ -137,8 +136,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 # Calculate density by counting nearby particles within radius 2
                 distances = np.linalg.norm(room_particles - particle, axis=1)
                 nearby_count = np.sum(distances < density_threshold)
-                if nearby_count >= min_density_count:
-                    particle_densities.append((nearby_count, i, particle))
+                particle_densities.append((nearby_count, i, particle))
             
             # Sort by density (descending) and take top 10
             particle_densities.sort(key=lambda x: x[0], reverse=True)
