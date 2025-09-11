@@ -105,7 +105,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                 if particles is not None and len(particles) > 0:
                     dists = np.linalg.norm(particles - pred_pose, axis=1)
                     density_threshold = 0.5
-                    min_density_count = int(0.1 * len(particles))  # 10% of all particles
+                    min_density_count = int(0.5 * len(particles))  # half of all particles in same room
                     
                     # Find particles with at least 10% of particles within 0.1 radius
                     valid_particles = []
@@ -130,28 +130,30 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             # Find the nearest particle with more than 100 samples within radius 2
             # Calculate density for all particles
             particle_densities = []
-            density_threshold = 1.0
+            density_threshold = 0.5
+            min_density_count = int(0.5 * len(room_particles)) # half of all particles in same room 
 
             for i, particle in enumerate(room_particles):
                 # Calculate density by counting nearby particles within radius 2
                 distances = np.linalg.norm(room_particles - particle, axis=1)
                 nearby_count = np.sum(distances < density_threshold)
-                particle_densities.append((nearby_count, i, particle))
+                if nearby_count >= min_density_count:
+                    particle_densities.append((nearby_count, i, particle))
             
             # Sort by density (descending) and take top 10
             particle_densities.sort(key=lambda x: x[0], reverse=True)
-            top_10_densest = particle_densities
+            top_densest = particle_densities
             
             # Set ml_targ to closest among top 10 densest particles to current robot pose, unless already set
             if not did_set_ml_from_earliest:
                 if IS_OPEN_WORLD and op.name == 'navigate_to_unfound_target':
                     # if open world, and certain that target is not in any room, set ml_targ to fallback position
                     plan.params['ml_targ'].value[:, 0] = plan.params['start'].value[:, 0]
-                elif len(top_10_densest) > 0:
+                elif len(top_densest) > 0:
                     closest_particle = None
                     min_distance = float('inf')
                     
-                    for density, idx, particle in top_10_densest:
+                    for density, idx, particle in top_densest:
                         distance_to_robot = np.linalg.norm(particle - robot_pos)
                         if distance_to_robot < min_distance:
                             min_distance = distance_to_robot
