@@ -504,6 +504,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         stats_dict['earliest_event_state'] = earliest_event_state
         stats_dict['earliest_event_observation'] = earliest_event_observation
         stats_dict['earliest_event_reason'] = earliest_event_reason
+        stats_dict['earliest_failed_action_name'] = earliest_hl_action_name
+        stats_dict['earliest_failure_reason'] = earliest_event_reason
     except Exception:
         pass
 
@@ -2069,7 +2071,9 @@ class RolloutServer():
                         'inputs_for_earliest_fail_event': stats_dict.get('inputs_for_earliest_fail_event', None),
                         'earliest_event_observation': earliest_obs,
                         'earliest_event_reason': stats_dict.get('earliest_event_reason', None),
-                        'earliest_event_idx': stats_dict.get('earliest_event_idx', None)
+                        'earliest_event_idx': stats_dict.get('earliest_event_idx', None),
+                        'earliest_failed_action_name': stats_dict.get('earliest_failed_action_name', None),
+                        'earliest_failure_reason': stats_dict.get('earliest_failure_reason', None)
                     }
                     self.trajectory_dataset.add_trajectory(traj_record)
                 

@@ -1194,9 +1194,9 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True)
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
+        # self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
+        # self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -1260,7 +1260,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
-        fusion_input = self.fusion_norm(fusion_input)
+        # fusion_input = self.fusion_norm(fusion_input)
         fusion_output = self.fusion_linear(fusion_input)
         lstm_input = self.lstm_input_dropout(fusion_output)
         if packed:
@@ -1276,9 +1276,10 @@ class ImagePairVecLSTMNetMSE(nn.Module):
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]
         last_vec = vec[batch_indices, last_valid_indices, :]
         fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        fusion_input_last = self.fusion_norm(fusion_input_last)
+        # fusion_input_last = self.fusion_norm(fusion_input_last)
         fusion_output_last = self.fusion_linear(fusion_input_last)
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
+        # x_out_with_skip = self.output_norm(x_out_with_skip)
         output = self.output_head(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
@@ -1328,7 +1329,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
         )
-        self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
+        # self.output_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + self.vec_dim, hidden_dim),
             nn.ReLU(inplace=True),
@@ -1363,7 +1364,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         img_latents1 = self.cnn_linear1(img_feats1)
         img_latents2 = self.cnn_linear2(img_feats2)
         mlp_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
-        mlp_input = self.output_norm(mlp_input)
+        # mlp_input = self.output_norm(mlp_input)
         output = self.mlp(mlp_input)
         return output
 
@@ -1423,7 +1424,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True)
         )
         self.lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
+        # self.fusion_norm = nn.LayerNorm(cnn_latent_dim * 2 + vec_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim * 2, lstm_hidden_dim),
@@ -1434,7 +1435,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Dropout(0.1),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
+        # self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
         self.lr = 1e-3
         self.apply(self.init_weights)
         self.use_class_weights = False
@@ -1501,7 +1502,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         img_latents1 = img_latents1.view(batch, seq, -1)
         img_latents2 = img_latents2.view(batch, seq, -1)
         fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
-        fusion_input = self.fusion_norm(fusion_input)
+        # fusion_input = self.fusion_norm(fusion_input)
         fusion_output = self.fusion_linear(fusion_input)
         lstm_input = self.lstm_input_dropout(fusion_output)
         
@@ -1521,10 +1522,10 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         last_img_latents2 = img_latents2[batch_indices, last_valid_indices, :]  # [batch, cnn_latent_dim]
         last_vec = vec[batch_indices, last_valid_indices, :]  # [batch, vec_dim]
         fusion_input_last = torch.cat([last_img_latents1, last_img_latents2, last_vec], dim=-1)
-        fusion_input_last = self.fusion_norm(fusion_input_last)
+        # fusion_input_last = self.fusion_norm(fusion_input_last)
         fusion_output_last = self.fusion_linear(fusion_input_last)
         x_out_with_skip = torch.cat([x_out, fusion_output_last], dim=-1)
-        x_out_with_skip = self.output_norm(x_out_with_skip)
+        # x_out_with_skip = self.output_norm(x_out_with_skip)
         logits = self.output_head(x_out_with_skip)
         
         # Remove batch dimension if it was added
@@ -1796,3 +1797,51 @@ class BatchSharedChannelDropout2d(nn.Module):
         mask = mask / (1 - self.p)
         return x * mask
 
+
+import torch.nn as nn
+
+def freeze_layernorm_and_groupnorm_affines(model: nn.Module):
+    """Freeze γ/β for LayerNorm and GroupNorm (they still normalize per-sample)."""
+    for m in model.modules():
+        if isinstance(m, (nn.LayerNorm, nn.GroupNorm)):
+            if m.elementwise_affine:  # LN/GN may be affine=False
+                if m.weight is not None:
+                    m.weight.requires_grad = False
+                if m.bias is not None:
+                    m.bias.requires_grad = False
+
+def freeze_batchnorm(model: nn.Module, freeze_affine: True, freeze_running_stats: True):
+    """
+    Freeze BN's affine params and stop its running mean/var from changing,
+    WITHOUT putting the whole model in eval().
+
+    NB: We'll set only the BN layers to .eval() so Dropout etc. keep training.
+    """
+    for m in model.modules():
+        if isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d)):
+            # Stop updates to running stats
+            if freeze_running_stats:
+                m.eval()               # uses running stats; stops updating buffers
+                m.momentum = 0.0       # belt-and-suspenders: no EMA drift if toggled
+            # Freeze γ/β
+            if freeze_affine and m.affine:
+                if m.weight is not None:
+                    m.weight.requires_grad = False
+                if m.bias is not None:
+                    m.bias.requires_grad = False
+
+def unfreeze_all_norms(model: nn.Module):
+    """Reverse the freeze if you want to fine-tune later."""
+    for m in model.modules():
+        if isinstance(m, (nn.LayerNorm, nn.GroupNorm)):
+            if getattr(m, "weight", None) is not None:
+                m.weight.requires_grad = True
+            if getattr(m, "bias", None) is not None:
+                m.bias.requires_grad = True
+        if isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d)):
+            if getattr(m, "weight", None) is not None:
+                m.weight.requires_grad = True
+            if getattr(m, "bias", None) is not None:
+                m.bias.requires_grad = True
+            m.train(True)  # re-enable BN stat updates
+            m.momentum = 0.1  # PyTorch default
