@@ -572,7 +572,22 @@ class FloorplanEnvTworoom(gym.Env):
 
         rand2 = samps[np.random.randint(0, samps.shape[0])]
 
-        rand_mid = np.random.rand(2,) * np.array([16.0, 8.0])
+        # Sample midpoint from same distribution as particle means, ensuring distance >= 2 from all particles
+        max_attempts = 100
+        for attempt in range(max_attempts):
+            # Choose room for midpoint (50% chance each)
+            mid_room = np.random.choice([0, 1])  # 0 for room1, 1 for room2
+            
+            # Sample midpoint from chosen room
+            if mid_room == 0:
+                rand_mid = np.random.uniform(room1_bounds[0], room1_bounds[1])
+            else:
+                rand_mid = np.random.uniform(room2_bounds[0], room2_bounds[1])
+            
+            # Check if midpoint is at least distance 2 from all particles
+            min_dist_to_particles = np.min(np.linalg.norm(samps - rand_mid, axis=1))
+            if min_dist_to_particles >= 2.0:
+                break
         
         self.max_violation = 0.0
         self.position = rand1
