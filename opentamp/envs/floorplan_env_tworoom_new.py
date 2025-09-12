@@ -570,7 +570,7 @@ class FloorplanEnvTworoom(gym.Env):
                 samps.append(sample)
             samps = np.array(samps)
 
-        rand2 = samps[-1]
+        rand2 = samps[np.random.randint(0, samps.shape[0])]
 
         rand_mid = np.random.rand(2,) * np.array([16.0, 8.0])
         
