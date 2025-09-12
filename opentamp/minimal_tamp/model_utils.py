@@ -1624,7 +1624,7 @@ class AntiAliasDownsample2D(nn.Module):
             a = np.array([1., 4., 6., 4., 1.], dtype=np.float32)
         filt_2d = np.outer(a, a)
         filt_2d = filt_2d / filt_2d.sum()
-        filt = torch.tensor(filt_2d, dtype=np.float32)
+        filt = torch.tensor(filt_2d, dtype=torch.float32)
         self.register_buffer('filt', filt[None, None, :, :].repeat(channels, 1, 1, 1))
         self.channels = channels
         self.stride = stride
