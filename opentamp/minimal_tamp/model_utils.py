@@ -1306,7 +1306,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         self.vec_dim = vec_dim
         self.output_dim = output_dim
         # Two independent CNN pipelines (copy of ImageVecMLPNetMSE CNN)
-         self.cnn_conv1 = nn.Sequential(
+        self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             AntiAliasDownsample2d(stride=2),
             nn.ReLU(inplace=True),
