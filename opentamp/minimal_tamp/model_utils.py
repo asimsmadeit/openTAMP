@@ -419,7 +419,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
     def init_weights(self, module):
         """Initialize weights with optimal schemes including forget gate bias trick"""
         if isinstance(module, nn.Linear):
-            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
         
@@ -436,7 +436,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
                     param.data[hidden_size:2*hidden_size].fill_(1.0)
         
         elif isinstance(module, nn.Conv2d):
-            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
@@ -1216,7 +1216,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
-            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
         elif isinstance(module, nn.LSTM):
@@ -1230,7 +1230,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
                     hidden_size = param.size(0) // 4
                     param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
-            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
@@ -1355,11 +1355,11 @@ class ImagePairVecMLPNetMSE(nn.Module):
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
-            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
         elif isinstance(module, nn.Conv2d):
-            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
@@ -1456,7 +1456,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
     def init_weights(self, module):
         """Initialize weights with optimal schemes including forget gate bias trick"""
         if isinstance(module, nn.Linear):
-            nn.init.kaiming_normal_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
         
@@ -1473,7 +1473,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
                     param.data[hidden_size:2*hidden_size].fill_(1.0)
         
         elif isinstance(module, nn.Conv2d):
-            nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
@@ -1624,7 +1624,7 @@ class AntiAliasDownsample2D(nn.Module):
             a = np.array([1., 4., 6., 4., 1.], dtype=np.float32)
         filt_2d = np.outer(a, a)
         filt_2d = filt_2d / filt_2d.sum()
-        filt = torch.tensor(filt_2d, dtype=torch.float32)
+        filt = torch.tensor(filt_2d, dtype=x.dtype, device=x.device)
         self.register_buffer('filt', filt[None, None, :, :].repeat(channels, 1, 1, 1))
         self.channels = channels
         self.stride = stride
