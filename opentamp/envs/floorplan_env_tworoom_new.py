@@ -1097,15 +1097,16 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda hl_param: np.linalg.norm(hl_param) < 0.5 or self.has_seen_target,
             },
             'navigate_to_found_target': {
-                'pre': lambda hl_param: self.is_in_view(self.target),
+                'pre': lambda hl_param: self.is_in_view(self.target) and self.in_same_room(self.position, self.target),
                 'post': lambda hl_param: np.linalg.norm(self.position - self.target) < 0.5,
             },
             'navigate_to_unfound_target': {
-                'pre': lambda hl_param: np.mean(self.seen_particle_mask) >= 0.45,
+                'pre': lambda hl_param: np.mean(self.seen_particle_mask) >= 0.45 and self.in_same_room(self.position, self.midpoint),
                 'post': lambda hl_param: np.linalg.norm(self.position - self.midpoint) < 0.5,
             },
             'navigate_to_other_room': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500 
+                            and (not self.has_seen_target or (not self.in_same_room(self.position, self.midpoint) if np.linalg.norm(self.target - np.array([-10., -10.])) < 0.3 else not self.in_same_room(self.position, self.target))),
                 'post': lambda hl_param: np.linalg.norm(self.position - np.array([4.0, 4.0])) <= 0.5 or np.linalg.norm(self.position - np.array([12.0, 4.0])) <= 0.5,
             },
         }

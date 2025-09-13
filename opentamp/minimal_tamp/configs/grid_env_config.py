@@ -78,20 +78,20 @@ config = {
     'domain_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json' if IS_TWOROOM else 'minimal_tamp/sample_belief_domain/sample_belief_meta.json',
     'acts_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json' if IS_TWOROOM else 'minimal_tamp/sample_belief_domain/sample_belief_acts.json',
     'problem_file': 'minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json' if IS_TWOROOM else 'minimal_tamp/sample_belief_domain/sample_belief_prob.json',
-    'sim_cls': FloorplanEnvTworoomIcon if IS_TWOROOM else FloorplanEnvOneroom,
+    'sim_cls': FloorplanEnvTworoom if IS_TWOROOM else FloorplanEnvOneroom,
     'pln_ctx_method': get_plan_ctx,
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImagePairVecLSTMNetCrossEntropy((3, 64, 64), 17, 4),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 64, 64), 17, 2),
-        'hl_param_navigate_to_found_target': ImagePairVecLSTMNetMSE((3, 64, 64), 17, 2),
-        'hl_param_navigate_to_unfound_target': ImagePairVecLSTMNetMSE((3, 64, 64), 17, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 17, 2),
-        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 19, 2),
-        'navigate_to_found_target': ImagePairVecMLPNetMSE((3, 64, 64), 19, 2),
-        'navigate_to_unfound_target': ImagePairVecMLPNetMSE((3, 64, 64), 19, 2),
-        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 19, 2),
+        'hl': ImagePairVecLSTMNetCrossEntropy((3, 64, 64), 4, 4),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_found_target': ImagePairVecLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_unfound_target': ImagePairVecLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 4, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_found_target': ImagePairVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_unfound_target': ImagePairVecMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 6, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
@@ -102,10 +102,10 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 64,
     'num_rollout_servers': 8,
-    'time_before_train': 10 * 60,      # seconds
-    'time_before_rollout': 15 * 60,    # seconds
-    'time_before_feedback': 20 * 60,  # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 30 * 60,      # seconds
+    'time_before_rollout': 35 * 60,    # seconds
+    'time_before_feedback': 40 * 60,  # seconds
+    'total_run_time': 180 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
