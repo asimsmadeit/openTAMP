@@ -2413,7 +2413,7 @@ class TrainServer():
                             cycle_length = 5000 
                             warmup_prop = 0.01
                             warmup_steps = int(warmup_prop * cycle_length)
-                            min_lr = self.learning_rate * 0.1  # Lower minimum for better convergence
+                            min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
                             
                             if iter_num_total < warmup_steps:
                                 # Linear warmup from 5% to 100% of base LR
