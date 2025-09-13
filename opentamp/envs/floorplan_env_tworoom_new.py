@@ -1494,6 +1494,87 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         return None
 
     @classmethod
+    def _normalize_name(cls, s: str) -> str:
+        try:
+            import re
+            s2 = ''.join(ch.lower() if ch.isalnum() else ' ' for ch in str(s))
+            s2 = re.sub(r"\s+", " ", s2).strip()
+            return s2
+        except Exception:
+            return str(s).lower().strip()
+
+    @classmethod
+    def _load_caches_if_needed(cls, path: str):
+        # Ensure dataset caches are present in this process (spawn-safe)
+        if (cls._ICON_MEM_Y is not None and cls._ICON_MEM_CLASSNAMES is not None and
+            (cls._ICON_SRC_TYPE == 'mem' or (cls._ICON_SRC_TYPE == 'h5' and cls._ICON_H5_PATH == path))):
+            return
+        if path is None:
+            return
+        try:
+            import h5py  # type: ignore
+            with h5py.File(path, 'r') as f:
+                # Minimal: record shapes and small arrays
+                if 'X' in f:
+                    cls._ICON_H5_SHAPE = f['X'].shape
+                try:
+                    cls._ICON_MEM_Y = np.array(f['Y']).squeeze()
+                except Exception:
+                    cls._ICON_MEM_Y = None
+                try:
+                    cn = f['classnames']
+                    names = []
+                    if len(cn.shape) == 2 and cn.shape[0] == 1:
+                        C = cn.shape[1]
+                        for j in range(C):
+                            ref = cn[0, j]
+                            node = f[ref]
+                            arr = node[()]
+                            try:
+                                s = ''.join(chr(int(x)) for x in np.array(arr).ravel())
+                            except Exception:
+                                s = bytes(arr).decode('utf-8', errors='ignore')
+                            names.append(s)
+                    else:
+                        for j in range(cn.shape[0]):
+                            ref = cn[j] if len(cn.shape) == 1 else cn[j, 0]
+                            node = f[ref]
+                            arr = node[()]
+                            try:
+                                s = ''.join(chr(int(x)) for x in np.array(arr).ravel())
+                            except Exception:
+                                s = bytes(arr).decode('utf-8', errors='ignore')
+                            names.append(s)
+                    cls._ICON_MEM_CLASSNAMES = names
+                except Exception:
+                    cls._ICON_MEM_CLASSNAMES = None
+            cls._ICON_SRC_TYPE = 'h5'
+            cls._ICON_H5_PATH = path
+            cls._ICON_MEM_X = None
+        except Exception:
+            try:
+                from scipy.io import loadmat  # type: ignore
+                mat = loadmat(path, squeeze_me=True, struct_as_record=False)
+                X = mat.get('X', None)
+                if X is not None:
+                    cls._ICON_MEM_X = X
+                    cls._ICON_SRC_TYPE = 'mem'
+                    cls._ICON_H5_PATH = None
+                    cls._ICON_H5_SHAPE = getattr(X, 'shape', None)
+                cls._ICON_MEM_Y = mat.get('Y', None)
+                cn = mat.get('classnames', None)
+                if cn is not None:
+                    try:
+                        names = [str(x) if isinstance(x, str) else ''.join(x.tolist()) for x in cn.squeeze().tolist()]
+                    except Exception:
+                        names = [str(x) for x in np.array(cn).ravel().tolist()]
+                    cls._ICON_MEM_CLASSNAMES = names
+                else:
+                    cls._ICON_MEM_CLASSNAMES = None
+            except Exception:
+                pass
+
+    @classmethod
     def _build_eligible_once(cls):
         if cls._ELIGIBLE is not None:
             return
@@ -1504,11 +1585,13 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         # Convert 1-based to 0-based if needed
         if y.size > 0 and y.min() >= 1 and y.max() <= len(cls._ICON_MEM_CLASSNAMES):
             y = y - 1
-        allowed = set(cls.DISTINGUISHABLE_CLASS_LIST)
+        # Normalize names for robust matching
+        allowed = set(cls._normalize_name(n) for n in cls.DISTINGUISHABLE_CLASS_LIST)
+        norm_names = [cls._normalize_name(n) for n in cls._ICON_MEM_CLASSNAMES]
         eligible = []
         for i, ci in enumerate(y.tolist()):
             try:
-                name = cls._ICON_MEM_CLASSNAMES[int(ci)]
+                name = norm_names[int(ci)]
             except Exception:
                 continue
             if name in allowed:
@@ -1516,13 +1599,34 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         cls._ELIGIBLE = np.array(eligible, dtype=int)
 
     def _choose_eligible_icon_index(self):
-        # Use precomputed eligible set for fast sampling
+        # Ensure dataset caches exist in this process
+        self.__class__._load_caches_if_needed(self.icon_mat_path)
+        # Use precomputed eligible set for fast sampling (build if needed)
         self.__class__._build_eligible_once()
         pool = self.__class__._ELIGIBLE
         if not isinstance(pool, np.ndarray) or pool.size == 0:
-            print("No eligible icon indices found")
-            return None
-        return int(np.random.choice(pool))
+            # Retry build after ensuring caches
+            self.__class__._ELIGIBLE = None
+            self.__class__._build_eligible_once()
+            pool = self.__class__._ELIGIBLE
+        if isinstance(pool, np.ndarray) and pool.size > 0:
+            return int(np.random.choice(pool))
+        # Fallback: sample any index from dataset
+        n = 0
+        try:
+            if self.__class__._ICON_MEM_Y is not None:
+                n = int(np.asarray(self.__class__._ICON_MEM_Y).shape[0])
+            elif self.__class__._ICON_MEM_X is not None:
+                n = int(self.__class__._ICON_MEM_X.shape[0])
+            elif self.__class__._ICON_H5_SHAPE is not None:
+                n = int(self.__class__._ICON_H5_SHAPE[0])
+        except Exception:
+            n = 0
+        if n <= 0:
+            print("Warning: Icon dataset size unknown; defaulting to index 0")
+            return 0
+        print("Warning: No eligible icon indices found; using random index from full set")
+        return int(np.random.randint(0, n))
 
     def _overlay_icon_on_image(self, image: np.ndarray, center_px: tuple, color: tuple, idx: int = None) -> None:
         H, W, _ = image.shape
@@ -1664,7 +1768,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         cone_surface = self._cone_surface  # Reuse
         cone_surface.fill((0, 0, 0, 0))  # Clear with full transparency
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of th`e arc for the cone effect
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -1682,7 +1786,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
-
+        
         if is_egocentric:
             circle_radius = 8.
         else:
@@ -1742,7 +1846,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         # Pick a random element whose class name is in the distinguishable list
         obs, info = super().reset(seed=seed)
         self._icon_index = self._choose_eligible_icon_index()
-        while not self._icon_index:
+        while self._icon_index is None:
             self._icon_index = self._choose_eligible_icon_index()
         # Cache one-hot once per episode
         onehot = self.__class__._get_icon_onehot(int(self._icon_index))
@@ -1752,8 +1856,17 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         r = random.random()
         if r < 0.5:
             self._distractor_index = self._choose_eligible_icon_index()
-            while not self._distractor_index or self.__class__._ICON_MEM_Y[self._distractor_index] == self.__class__._ICON_MEM_Y[self._icon_index]:
+            tries = 0
+            max_tries = 10
+            while (
+                tries < max_tries and
+                (self._distractor_index is None or self._icon_index is None or (
+                    self.__class__._ICON_MEM_Y is not None and
+                    self.__class__._ICON_MEM_Y[int(self._distractor_index)] == self.__class__._ICON_MEM_Y[int(self._icon_index)]
+                ))
+            ):
                 self._distractor_index = self._choose_eligible_icon_index()
+                tries += 1
             # Choose a random particle position that is at least distance 1 from target
             while True:
                 random_particle_idx = np.random.randint(0, len(self.particles))
