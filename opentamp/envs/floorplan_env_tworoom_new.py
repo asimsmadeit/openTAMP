@@ -1263,6 +1263,8 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
     # Caches for labels and names (small; safe to keep in memory)
     _ICON_MEM_Y = None
     _ICON_MEM_CLASSNAMES = None
+    # Precomputed eligible indices (by class name)
+    _ELIGIBLE = None
 
     DISTINGUISHABLE_CLASS_LIST = [
         'anchor',
@@ -1383,10 +1385,17 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
                 except Exception as exc:
                     print(f"Warning: Failed to set up icon dataset from {self.icon_mat_path}: {exc}")
 
-        # Selected icon index for current episode
+        # Selected icon index and cached one-hot for current episode
         self._icon_index = None
+        self._icon_onehot = None
         self.distractor_position = np.array([-10., -10.])
         self._distractor_index = -1
+
+        # Precompute eligible indices once per process (fast random sampling on reset)
+        try:
+            self.__class__._build_eligible_once()
+        except Exception:
+            pass
 
     @staticmethod
     def _pick_contrasting_color_to_red() -> tuple:
@@ -1484,30 +1493,36 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
                 pass
         return None
 
-    def _choose_eligible_icon_index(self):
-        # Requires cached Y and classnames
-        Y = self.__class__._ICON_MEM_Y
-        classnames = self.__class__._ICON_MEM_CLASSNAMES
-        if Y is None or classnames is None:
-            return None
-        y = np.asarray(Y).astype(int).ravel()
+    @classmethod
+    def _build_eligible_once(cls):
+        if cls._ELIGIBLE is not None:
+            return
+        if cls._ICON_MEM_Y is None or cls._ICON_MEM_CLASSNAMES is None:
+            cls._ELIGIBLE = np.array([], dtype=int)
+            return
+        y = np.asarray(cls._ICON_MEM_Y).astype(int).ravel()
         # Convert 1-based to 0-based if needed
-        if y.min() >= 1 and y.max() <= len(classnames):
+        if y.size > 0 and y.min() >= 1 and y.max() <= len(cls._ICON_MEM_CLASSNAMES):
             y = y - 1
-        allowed = set(self.DISTINGUISHABLE_CLASS_LIST)
-        # Build boolean mask of eligible indices
+        allowed = set(cls.DISTINGUISHABLE_CLASS_LIST)
         eligible = []
         for i, ci in enumerate(y.tolist()):
             try:
-                name = classnames[int(ci)]
+                name = cls._ICON_MEM_CLASSNAMES[int(ci)]
             except Exception:
                 continue
             if name in allowed:
                 eligible.append(i)
-        if not eligible:
+        cls._ELIGIBLE = np.array(eligible, dtype=int)
+
+    def _choose_eligible_icon_index(self):
+        # Use precomputed eligible set for fast sampling
+        self.__class__._build_eligible_once()
+        pool = self.__class__._ELIGIBLE
+        if not isinstance(pool, np.ndarray) or pool.size == 0:
             print("No eligible icon indices found")
             return None
-        return int(np.random.choice(eligible))
+        return int(np.random.choice(pool))
 
     def _overlay_icon_on_image(self, image: np.ndarray, center_px: tuple, color: tuple, idx: int = None) -> None:
         H, W, _ = image.shape
@@ -1712,7 +1727,15 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
 
     def compute_observation_icon(self):
         obs = super().compute_observation()
-        obs = np.concatenate([obs, self._get_icon_onehot(int(self._icon_index))])
+        # Use cached one-hot; compute once per episode for speed
+        onehot = self._icon_onehot
+        if onehot is None:
+            oh = self.__class__._get_icon_onehot(int(self._icon_index)) if self._icon_index is not None else None
+            if oh is None:
+                oh = np.zeros(len(self.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
+            self._icon_onehot = oh
+            onehot = oh
+        obs = np.concatenate([obs, onehot])
         return obs
 
     def reset(self, seed=None):
@@ -1721,6 +1744,11 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         self._icon_index = self._choose_eligible_icon_index()
         while not self._icon_index:
             self._icon_index = self._choose_eligible_icon_index()
+        # Cache one-hot once per episode
+        onehot = self.__class__._get_icon_onehot(int(self._icon_index))
+        if onehot is None:
+            onehot = np.zeros(len(self.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
+        self._icon_onehot = onehot
         r = random.random()
         if r < 0.5:
             self._distractor_index = self._choose_eligible_icon_index()
@@ -1767,6 +1795,11 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         else:
             self._icon_index = -1
             base_state = state
+        # Cache one-hot for restored state
+        onehot = self.__class__._get_icon_onehot(int(self._icon_index)) if self._icon_index is not None and self._icon_index >= 0 else None
+        if onehot is None:
+            onehot = np.zeros(len(self.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
+        self._icon_onehot = onehot
         
         super().reset_to_state(base_state)
 
