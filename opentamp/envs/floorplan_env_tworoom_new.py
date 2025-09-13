@@ -1,4 +1,5 @@
 import opentamp
+import os
 import subprocess
 import random
 import gymnasium as gym
@@ -107,8 +108,8 @@ class FloorplanEnvTworoom(gym.Env):
         
         if IS_TWOIM:
             # return two images, one of the full room and one of the egocentric view, for two-view model
-            render_output_fullroom = self.render(is_egocentric=False)
-            render_output_egocentric = self.render(is_egocentric=True)
+            render_output_fullroom = self.render_subimage(is_egocentric=False)
+            render_output_egocentric = self.render_subimage(is_egocentric=True)
             if len(render_output_fullroom.shape) == 3:
                 render_output_fullroom = render_output_fullroom.transpose(2, 0, 1).copy()
             else:
@@ -119,7 +120,7 @@ class FloorplanEnvTworoom(gym.Env):
                 render_output_egocentric = render_output_egocentric.copy()
             return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) # returns standardized image
         else:
-            render_output = self.render()
+            render_output = self.render_subimage()
             # Transpose from (H,W,C) to (C,H,W) and flatten
             if len(render_output.shape) == 3:
                 render_output = render_output.transpose(2, 0, 1).copy()
@@ -642,11 +643,14 @@ class FloorplanEnvTworoom(gym.Env):
     
     def get_pixel_position(self, pos, sq_height, edge_width, is_egocentric=False):
         if is_egocentric:
-            return (int((pos[0] - self.position[0] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width), int((pos[1]-self.position[1] + 6.) * (sq_height - 2 * edge_width)/12 + edge_width))
+            return (int((pos[0] - self.position[0] + 2.) * (sq_height - 2 * edge_width)/4 + edge_width), int((pos[1]-self.position[1] + 2.) * (sq_height - 2 * edge_width)/4 + edge_width))
         else:
             return (int(pos[0] * (sq_height - 2 * edge_width)/16 + edge_width), int((pos[1] + 4.) * (sq_height - 2 * edge_width)/16 + edge_width))
     
     def render(self, mode='rgb', is_egocentric=True):
+        return np.concatenate([self.render_subimage(mode=mode, is_egocentric=True), self.render_subimage(mode=mode, is_egocentric=False)], axis=0)
+
+    def render_subimage(self, mode='rgb', is_egocentric=True):
         if self.render_backend == 'opengl':
             img = self._render_opengl(is_egocentric=is_egocentric)
             if img is not None:
@@ -677,7 +681,10 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 4.
+        if is_egocentric:
+            circle_radius = 10.
+        else:
+            circle_radius = 4.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -692,7 +699,7 @@ class FloorplanEnvTworoom(gym.Env):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 2)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
@@ -739,7 +746,7 @@ class FloorplanEnvTworoom(gym.Env):
         cone_surface = self._cone_surface  # Reuse
         cone_surface.fill((0, 0, 0, 0))  # Clear with full transparency
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of the arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -750,15 +757,18 @@ class FloorplanEnvTworoom(gym.Env):
 
         # Draw a translucent circle with radius 2
         if is_egocentric:
-            circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
         else:
             circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
-
-        circle_radius = 3.
+        
+        if is_egocentric:
+            circle_radius = 8.
+        else:
+            circle_radius = 3.
 
         if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
@@ -1235,6 +1245,539 @@ class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
         self.build_particle_waypoint_path()
 
         return np.concatenate([self.compute_observation()]), {}
+
+class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
+    """
+    128x128 variant that overlays a 16x16 colored silhouette at the target in egocentric view.
+    Silhouettes are read from a .mat file key 'X' where X[i] is a 1/0 mask.
+    The dataset is cached once per path. Preference is to access lazily via h5py
+    (low RAM). If that fails, fall back to SciPy loadmat (loads into RAM once).
+
+    Provide the MAT path via icon_mat_path or OPENTAMP_ICON_MAT_PATH.
+    """
+
+    _ICON_SRC_TYPE = None  # 'h5' or 'mem'
+    _ICON_MEM_X = None
+    _ICON_H5_PATH = None
+    _ICON_H5_SHAPE = None
+    # Caches for labels and names (small; safe to keep in memory)
+    _ICON_MEM_Y = None
+    _ICON_MEM_CLASSNAMES = None
+
+    DISTINGUISHABLE_CLASS_LIST = [
+        'anchor',
+        'ant',
+        'brontosaurus',
+        'ceiling_fan',
+        'chair',
+        'dolphin',
+        'dragonfly',
+        'elephant',
+        'flamingo',
+        'helicopter',
+        'kangaroo',
+        'lamp',
+        'llama',
+        'menorah',
+        'pigeon',
+        'rooster',
+        'saxophone',
+        'scorpion',
+        'sea horse',
+        'starfish',
+        'stegosaurus',
+        'umbrella',
+        'mandolin',
+        'minaret',
+        'gramophone',
+        'grand piano',
+        'cannon',
+        'car side'
+    ]
+
+    
+
+    def __init__(self, use_waypoint_reward: bool = False, render_backend: str = 'pygame', icon_mat_path: str = "caltech101_silhouettes_16.mat"):
+        super().__init__(use_waypoint_reward=use_waypoint_reward, render_backend=render_backend)
+
+        # Upgrade render resolution to 128x128 and recreate pygame Surfaces
+        self.sq_height = 128.
+        self.edge_width = getattr(self, 'edge_width', 2.)
+        wh = (int(self.sq_height), int(self.sq_height))
+        self._screen = pygame.Surface(wh)
+        self._particle_surface = pygame.Surface(wh, pygame.SRCALPHA)
+        self._cone_surface = pygame.Surface(wh, pygame.SRCALPHA)
+
+        # Update observation space to match new resolution
+        if IS_TWOIM:
+            obs_dim = 2 * 3 * int(self.sq_height) * int(self.sq_height) + len(self.DISTINGUISHABLE_CLASS_LIST)
+        else:
+            obs_dim = 3 * int(self.sq_height) * int(self.sq_height) + len(self.DISTINGUISHABLE_CLASS_LIST)
+        self.observation_space = spaces.Box(
+            low=np.array([-10.0] * obs_dim),
+            high=np.array([10.0] * obs_dim),
+            shape=(obs_dim,),
+            dtype='float32',
+        )
+        self.past_obs = np.ones(obs_dim,) * -1.
+
+        # MAT dataset path
+        self.icon_mat_path = icon_mat_path or os.environ.get('OPENTAMP_ICON_MAT_PATH', None)
+
+        # Initialize icon data source once per path
+        cls = self.__class__
+        if self.icon_mat_path is not None and (cls._ICON_SRC_TYPE is None or cls._ICON_H5_PATH != self.icon_mat_path):
+            # Prefer h5py (lazy, low RAM)
+            try:
+                import h5py  # type: ignore
+                with h5py.File(self.icon_mat_path, 'r') as f:
+                    X = f['X']
+                    cls._ICON_H5_SHAPE = X.shape
+                    # Also cache labels and classnames (small)
+                    try:
+                        Y = np.array(f['Y']).squeeze()
+                        cls._ICON_MEM_Y = Y
+                    except Exception:
+                        cls._ICON_MEM_Y = None
+                    try:
+                        cn = f['classnames']
+                        names = []
+                        # Handle cellstr-like 1 x C references
+                        if len(cn.shape) == 2 and cn.shape[0] == 1:
+                            C = cn.shape[1]
+                            for j in range(C):
+                                ref = cn[0, j]
+                                node = f[ref]
+                                arr = node[()]
+                                try:
+                                    # numeric char codes
+                                    s = ''.join(chr(int(x)) for x in np.array(arr).ravel())
+                                except Exception:
+                                    # bytes
+                                    s = bytes(arr).decode('utf-8', errors='ignore')
+                                names.append(s)
+                        else:
+                            # Fallback best-effort
+                            for j in range(cn.shape[0]):
+                                ref = cn[j] if len(cn.shape) == 1 else cn[j, 0]
+                                node = f[ref]
+                                arr = node[()]
+                                try:
+                                    s = ''.join(chr(int(x)) for x in np.array(arr).ravel())
+                                except Exception:
+                                    s = bytes(arr).decode('utf-8', errors='ignore')
+                                names.append(s)
+                        cls._ICON_MEM_CLASSNAMES = names
+                    except Exception:
+                        cls._ICON_MEM_CLASSNAMES = None
+                cls._ICON_SRC_TYPE = 'h5'
+                cls._ICON_H5_PATH = self.icon_mat_path
+                cls._ICON_MEM_X = None
+            except Exception:
+                # Fallback: SciPy (loads into RAM once)
+                try:
+                    from scipy.io import loadmat  # type: ignore
+                    mat = loadmat(self.icon_mat_path, squeeze_me=True, struct_as_record=False)
+                    X = mat.get('X', None)
+                    if X is None:
+                        raise KeyError("Key 'X' not found in MAT file")
+                    cls._ICON_SRC_TYPE = 'mem'
+                    cls._ICON_MEM_X = X
+                    cls._ICON_H5_PATH = None
+                    cls._ICON_H5_SHAPE = getattr(X, 'shape', None)
+                    # Cache labels and names
+                    cls._ICON_MEM_Y = mat.get('Y', None)
+                    cn = mat.get('classnames', None)
+                    if cn is not None:
+                        try:
+                            # Convert MATLAB cell array to list of strings
+                            names = [str(x) if isinstance(x, str) else ''.join(x.tolist()) for x in cn.squeeze().tolist()]
+                        except Exception:
+                            names = [str(x) for x in np.array(cn).ravel().tolist()]
+                        cls._ICON_MEM_CLASSNAMES = names
+                    else:
+                        cls._ICON_MEM_CLASSNAMES = None
+                except Exception as exc:
+                    print(f"Warning: Failed to set up icon dataset from {self.icon_mat_path}: {exc}")
+
+        # Selected icon index for current episode
+        self._icon_index = None
+
+    @staticmethod
+    def _pick_contrasting_color_to_red() -> tuple:
+        # Choose a bright color far from red (255,0,0)
+        # for _ in range(10):
+        #     r = np.random.randint(0, 256)
+        #     g = np.random.randint(100, 256)
+        #     b = np.random.randint(100, 256)
+        #     dist = np.sqrt((r - 255) ** 2 + (g - 0) ** 2 + (b - 0) ** 2)
+        #     if dist > 220:
+        #         return (int(r), int(g), int(b))
+        return (0, 255, 0) # for now just return green 
+
+    @staticmethod
+    def _reshape_mask_to_16x16(arr) -> np.ndarray:
+        flat = np.asarray(arr).astype(float).ravel()
+        if flat.size < 256:
+            pad = np.zeros(256 - flat.size, dtype=float)
+            flat = np.concatenate([flat, pad], axis=0)
+        flat = flat[:256]
+        mask = flat.reshape(16, 16).T
+        mask = (mask > 0.5).astype(np.uint8)
+        return 1 - mask
+
+    @classmethod
+    def _get_icon_vector(cls, idx: int):
+        if cls._ICON_SRC_TYPE == 'mem' and cls._ICON_MEM_X is not None:
+            try:
+                return cls._ICON_MEM_X[idx]
+            except Exception:
+                idx = idx % cls._ICON_MEM_X.shape[0]
+                return cls._ICON_MEM_X[idx]
+        if cls._ICON_SRC_TYPE == 'h5' and cls._ICON_H5_PATH is not None:
+            try:
+                import h5py  # type: ignore
+                with h5py.File(cls._ICON_H5_PATH, 'r') as f:
+                    X = f['X']
+                    n = X.shape[0]
+                    idx2 = idx % n
+                    return X[idx2]
+            except Exception:
+                return None
+        return None
+
+    @classmethod
+    def _get_icon_onehot(cls, idx: int):
+        if cls._ICON_SRC_TYPE == 'mem' and cls._ICON_MEM_Y is not None:
+            try:
+                y_val = cls._ICON_MEM_Y[idx]
+                if cls._ICON_MEM_CLASSNAMES is not None:
+                    # Convert to 0-based if needed
+                    if isinstance(y_val, (int, np.integer)) and y_val >= 1:
+                        y_val = y_val - 1
+                    num_classes = len(cls._ICON_MEM_CLASSNAMES)
+                    onehot = np.zeros(num_classes, dtype=np.float32)
+                    if 0 <= y_val < num_classes:
+                        onehot[y_val] = 1.0
+                    return onehot
+            except Exception:
+                idx = idx % len(cls._ICON_MEM_Y) if cls._ICON_MEM_Y is not None else 0
+                try:
+                    y_val = cls._ICON_MEM_Y[idx]
+                    if cls._ICON_MEM_CLASSNAMES is not None:
+                        if isinstance(y_val, (int, np.integer)) and y_val >= 1:
+                            y_val = y_val - 1
+                        num_classes = len(cls._ICON_MEM_CLASSNAMES)
+                        onehot = np.zeros(num_classes, dtype=np.float32)
+                        if 0 <= y_val < num_classes:
+                            onehot[y_val] = 1.0
+                        return onehot
+                except Exception:
+                    pass
+        if cls._ICON_SRC_TYPE == 'h5' and cls._ICON_H5_PATH is not None:
+            try:
+                import h5py  # type: ignore
+                with h5py.File(cls._ICON_H5_PATH, 'r') as f:
+                    Y = f['Y']
+                    n = Y.shape[0]
+                    idx2 = idx % n
+                    y_val = Y[idx2]
+                    # Try to get classnames from h5 file or use cached
+                    classnames = cls._ICON_MEM_CLASSNAMES
+                    if classnames is None and 'classnames' in f:
+                        classnames = [name.decode() if isinstance(name, bytes) else str(name) 
+                                    for name in f['classnames'][:]]
+                    if classnames is not None:
+                        if isinstance(y_val, (int, np.integer)) and y_val >= 1:
+                            y_val = y_val - 1
+                        num_classes = len(classnames)
+                        onehot = np.zeros(num_classes, dtype=np.float32)
+                        if 0 <= y_val < num_classes:
+                            onehot[y_val] = 1.0
+                        return onehot
+            except Exception:
+                pass
+        return None
+
+    def _choose_eligible_icon_index(self):
+        # Requires cached Y and classnames
+        Y = self.__class__._ICON_MEM_Y
+        classnames = self.__class__._ICON_MEM_CLASSNAMES
+        if Y is None or classnames is None:
+            return None
+        y = np.asarray(Y).astype(int).ravel()
+        # Convert 1-based to 0-based if needed
+        if y.min() >= 1 and y.max() <= len(classnames):
+            y = y - 1
+        allowed = set(self.DISTINGUISHABLE_CLASS_LIST)
+        # Build boolean mask of eligible indices
+        eligible = []
+        for i, ci in enumerate(y.tolist()):
+            try:
+                name = classnames[int(ci)]
+            except Exception:
+                continue
+            if name in allowed:
+                eligible.append(i)
+        if not eligible:
+            return None
+        return int(np.random.choice(eligible))
+
+    def _overlay_icon_on_image(self, image: np.ndarray, center_px: tuple, color: tuple, idx: int = None) -> None:
+        H, W, _ = image.shape
+        icon_size = 16
+        half = icon_size // 2
+        cx, cy = int(center_px[0]), int(center_px[1])
+        x0 = max(0, cx - half)
+        y0 = max(0, cy - half)
+        x1 = min(W, cx - half + icon_size)
+        y1 = min(H, cy - half + icon_size)
+        if x0 >= x1 or y0 >= y1:
+            return
+
+        # Choose icon vector
+        if idx is None:
+            # Fallback to random if not set
+            Xshape0 = None
+            if self.__class__._ICON_SRC_TYPE == 'mem' and self.__class__._ICON_MEM_X is not None:
+                Xshape0 = getattr(self.__class__._ICON_MEM_X, 'shape', (0,))[0]
+            elif self.__class__._ICON_SRC_TYPE == 'h5' and self.__class__._ICON_H5_SHAPE is not None:
+                Xshape0 = self.__class__._ICON_H5_SHAPE[0]
+            num_icons = int(Xshape0) if Xshape0 else 1000
+            idx_use = np.random.randint(0, max(1, num_icons))
+        else:
+            idx_use = int(idx)
+
+        icon_raw = self.__class__._get_icon_vector(idx_use)
+        if icon_raw is None:
+            return
+        mask16 = self._reshape_mask_to_16x16(icon_raw)
+
+        # Adjust for borders
+        mx0 = 0 if cx - half >= 0 else -(cx - half)
+        my0 = 0 if cy - half >= 0 else -(cy - half)
+        mx1 = mx0 + (x1 - x0)
+        my1 = my0 + (y1 - y0)
+        submask = mask16[my0:my1, mx0:mx1]
+
+        region = image[y0:y1, x0:x1]
+        if region.size == 0:
+            return
+        m = submask.astype(bool)
+        if m.any():
+            region[m] = np.array(color, dtype=np.uint8)
+
+    def reset(self, seed=None):
+        obs, info = super().reset(seed=seed)
+        # Pick a random element whose class name is in the distinguishable list
+        self._icon_index = self._choose_eligible_icon_index()
+        return obs, info
+
+    def render_subimage(self, mode='rgb', is_egocentric=True):
+        if self.render_backend == 'opengl':
+            img = self._render_opengl(is_egocentric=is_egocentric)
+            if img is not None:
+                return img
+            # Fallback to pygame if GL unavailable
+            # Switch to pygame for subsequent renders to avoid repeated attempts
+            self.render_backend = 'pygame'
+        pygame.event.pump()
+        
+        ## simply do the environment with an added dot for the current location of the objcet
+        self._ensure_surfaces()
+        sq_height = self.sq_height
+        width, height = int(sq_height), int(sq_height)
+        screen = self._screen
+
+        edge_width = self.edge_width
+
+        # Set up colors
+        black = (0, 0, 0)
+        white = (255, 255, 255)
+        red = (255, 0, 0)
+        green = (0, 255, 0)
+        blue = (0, 0, 255)
+        orange = (255, 165, 0)
+        yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
+
+        # Fill background
+        # Draw circles
+        # for i in range(1):
+        screen.fill(white)
+        circle_radius = 4.
+        pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
+        pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
+        pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
+        pixel_midpoint = tuple(self.get_pixel_position(self.midpoint, sq_height, edge_width, is_egocentric))
+        circle_positions = {
+            "red": pixel_obstacle,
+            "green": pixel_target,
+            "blue": pixel_position,
+            "orange": pixel_midpoint
+        }
+
+        for wall in self.walls:
+            interior = sq_height - 2 * edge_width
+            if is_egocentric:
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2 if sq_height == 64 else 4)
+            else:
+                pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2 if sq_height == 64 else 4)
+
+        # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
+        
+        # Draw the first 100 particles as very faint dots
+        particle_color_unseen = (128, 128, 128)  # Gray with low alpha for faintness
+        particle_color_seen = (255, 165, 150)  # Orange with low alpha for faintness
+        particle_surface = self._particle_surface  # Reuse
+        particle_surface.fill((0, 0, 0, 0))  # Clear with full transparency
+
+        pixel_particles = []
+        for i in range(min(100, len(self.particles))):
+            particle_pos = self.particles[i]
+            pixel_particle = tuple(self.get_pixel_position(particle_pos, sq_height, edge_width, is_egocentric))
+
+            # Draw small circles for particles with radius 2
+            if not is_egocentric or self.in_same_room(self.position, particle_pos):
+                if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
+                    pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
+            # else:
+            #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
+            pixel_particles.append(pixel_particle)
+
+        pixel_particles = np.stack(pixel_particles)
+
+        if pixel_particles.shape[0] > 0:
+            avg_pixel_pos = tuple(map(int, np.mean(pixel_particles, axis=0)))
+            # pygame.draw.circle(particle_surface, particle_color, avg_pixel_pos, 2)
+        
+        # Blit the particle surface onto the main screen
+        screen.blit(particle_surface, (0, 0))
+
+
+        # grip_endpoints = self.get_gripper_endpoints()
+        # pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)
+        # pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[2] * (232/5), circle_positions["blue"] + grip_endpoints[1] * (232/5), 2)
+        # pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[1] * (232/5), circle_positions["blue"] + grip_endpoints[3] * (232/5), 2)
+        # pygame.draw.line(screen, black, circle_positions["blue"] + grip_endpoints[2] * (232/5), circle_positions["blue"] + grip_endpoints[4] * (232/5), 2)
+        # Draw a translucent, rounded yellow cone from the blue circle
+        ang1 = -self.curr_angle  - np.pi/4
+        ang2 = -self.curr_angle  + np.pi/4
+
+        cone_surface = self._cone_surface  # Reuse
+        cone_surface.fill((0, 0, 0, 0))  # Clear with full transparency
+        arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
+        # start_angle = -np.pi / 4  # 30 degrees in radians
+        # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
+
+        # # Draw the arc
+        # pygame.draw.arc(cone_surface, yellow_translucent, 
+        #                 (arc_center[0] - arc_radius, arc_center[1] - arc_radius, arc_radius * 2, arc_radius * 2),
+        #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
+
+        # Draw a translucent circle with radius 2
+        if is_egocentric:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                            arc_center, circle_radius)
+        else:
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
+            pygame.draw.circle(cone_surface, yellow_translucent, 
+                            arc_center, circle_radius)
+
+        circle_radius = 6.
+
+        # if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+        #     pixel_target = tuple(self.get_pixel_position(self.target + self.target_offset, self.sq_height, self.edge_width, is_egocentric))
+        #     color = self._pick_contrasting_color_to_red()
+        #     self._overlay_icon_on_image(screen, pixel_target, color, idx=self._icon_index)
+
+        # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
+        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        if OPEN_WORLD and (not is_egocentric or self.in_same_room(self.position, self.midpoint)):
+            pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius)
+
+        # Blit the circle onto the main screen
+        # screen.blit(cone_surface, (0, 0))
+        # Blit the cone surface onto the main screen
+        screen.blit(cone_surface, (0, 0))
+        # Update the display
+        # pygame.display.flip()
+
+        # Capture the screen as a 3D NumPy array
+        image_data = pygame.surfarray.array3d(screen)  # Shape will be (width, height, 3)
+
+        # Transpose to (height, width, 3) to match typical image data format
+        image_data = np.transpose(image_data, (1, 0, 2))
+
+        # Render a random particle with an icon if particles exist
+        if len(self.particles) > 0 and is_egocentric:
+            # Choose a random particle that's in the same room and close enough to see
+            visible_particles = []
+            for i, particle_pos in enumerate(self.particles):
+                if (self.in_same_room(self.position, particle_pos) and 
+                    np.linalg.norm(self.position - particle_pos) < 2.0):
+                    visible_particles.append((i, particle_pos))
+            
+            if visible_particles:
+                # Pick a random visible particle
+                rand_idx = np.random.randint(0, len(visible_particles))
+                _, particle_pos = visible_particles[rand_idx]
+                
+                # Get pixel position and render icon
+                pixel_particle = tuple(self.get_pixel_position(particle_pos, self.sq_height, self.edge_width, is_egocentric))
+                color = self._pick_contrasting_color_to_red()
+                
+                # Choose a random icon index for this particle
+                particle_icon_idx = self._choose_eligible_icon_index()
+                if particle_icon_idx is not None:
+                    self._overlay_icon_on_image(image_data, pixel_particle, color, idx=particle_icon_idx)
+
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+            pixel_target = tuple(self.get_pixel_position(self.target + self.target_offset, self.sq_height, self.edge_width, is_egocentric))
+            color = self._pick_contrasting_color_to_red()
+            self._overlay_icon_on_image(image_data, pixel_target, color, idx=self._icon_index)
+
+        return image_data
+
+    def compute_observation(self):
+        obs = super().compute_observation()
+        if self._icon_index is not None:
+            obs = np.concatenate([obs, self._get_icon_vector(self._icon_index)])
+        return obs
+
+    def reset(self, seed=None):
+        obs, info = super().reset(seed=seed)
+        # Pick a random element whose class name is in the distinguishable list
+        self._icon_index = self._choose_eligible_icon_index()
+        return obs, info
+    
+    def get_state(self):
+        state = super().get_state()
+        # Insert the icon index after the 6th index
+        if len(state) > 6:
+            if self._icon_index is not None:
+                state = np.concatenate([state[:6], [self._icon_index], state[6:]])
+            else:
+                state = np.concatenate([state[:6], [-1], state[6:]])  # Use -1 to indicate no icon
+        else:
+            # If state is shorter than expected, append at the end
+            if self._icon_index is not None:
+                state = np.concatenate([state, [self._icon_index]])
+            else:
+                state = np.concatenate([state, [-1]])  # Use -1 to indicate no icon
+        return state
+
+    def reset_from_state(self, state):
+        # Extract icon index from the end of the state
+        if len(state) > 4:  # Assuming base state has 4 elements (position + target)
+            self._icon_index = state[6]
+            base_state = np.concatenate([state[:6], state[7:]])  # Remove icon index from base state
+        else:
+            self._icon_index = None
+            base_state = state
+        
+        super().reset_from_state(base_state)
 
     
 
