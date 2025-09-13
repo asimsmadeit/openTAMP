@@ -1266,42 +1266,25 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
 
     DISTINGUISHABLE_CLASS_LIST = [
         'anchor',
-        'ant',
         'brontosaurus',
-        'ceiling_fan',
-        'chair',
+        'ceiling fan',
         'dolphin',
-        'dragonfly',
-        'elephant',
-        'flamingo',
-        'helicopter',
-        'kangaroo',
         'lamp',
-        'llama',
-        'menorah',
-        'pigeon',
-        'rooster',
         'saxophone',
         'scorpion',
         'sea horse',
         'starfish',
-        'stegosaurus',
         'umbrella',
-        'mandolin',
-        'minaret',
         'gramophone',
         'grand piano',
-        'cannon',
         'car side'
     ]
-
-    
 
     def __init__(self, use_waypoint_reward: bool = False, render_backend: str = 'pygame', icon_mat_path: str = "caltech101_silhouettes_16.mat"):
         super().__init__(use_waypoint_reward=use_waypoint_reward, render_backend=render_backend)
 
         # Upgrade render resolution to 128x128 and recreate pygame Surfaces
-        self.sq_height = 128.
+        self.sq_height = 64.
         self.edge_width = getattr(self, 'edge_width', 2.)
         wh = (int(self.sq_height), int(self.sq_height))
         self._screen = pygame.Surface(wh)
@@ -1402,6 +1385,8 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
 
         # Selected icon index for current episode
         self._icon_index = None
+        self.distractor_position = np.array([-10., -10.])
+        self._distractor_index = -1
 
     @staticmethod
     def _pick_contrasting_color_to_red() -> tuple:
@@ -1520,6 +1505,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             if name in allowed:
                 eligible.append(i)
         if not eligible:
+            print("No eligible icon indices found")
             return None
         return int(np.random.choice(eligible))
 
@@ -1567,12 +1553,6 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         if m.any():
             region[m] = np.array(color, dtype=np.uint8)
 
-    def reset(self, seed=None):
-        obs, info = super().reset(seed=seed)
-        # Pick a random element whose class name is in the distinguishable list
-        self._icon_index = self._choose_eligible_icon_index()
-        return obs, info
-
     def render_subimage(self, mode='rgb', is_egocentric=True):
         if self.render_backend == 'opengl':
             img = self._render_opengl(is_egocentric=is_egocentric)
@@ -1604,7 +1584,10 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
-        circle_radius = 4.
+        if is_egocentric:
+            circle_radius = 10.
+        else:
+            circle_radius = 4.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -1619,7 +1602,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([6., 6.])) * interior/12 + edge_width), tuple((wall[1] - self.position + np.array([6., 6.])) * interior/12 + edge_width), 2 if sq_height == 64 else 4)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 2 if sq_height == 64 else 4)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2 if sq_height == 64 else 4)
 
@@ -1666,7 +1649,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         cone_surface = self._cone_surface  # Reuse
         cone_surface.fill((0, 0, 0, 0))  # Clear with full transparency
         arc_center = circle_positions["blue"]  # Center of the cone (at the blue circle)
-        arc_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of the arc for the cone effect
+        arc_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of th`e arc for the cone effect
         # start_angle = -np.pi / 4  # 30 degrees in radians
         # end_angle = np.pi / 4     # -45 to 45 degrees for a 90-degree arc
 
@@ -1677,7 +1660,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
 
         # Draw a translucent circle with radius 2
         if is_egocentric:
-            circle_radius = 2 * ((sq_height - 2 * edge_width)/12)  # Radius of 2 in game units
+            circle_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of 2 in game units
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
         else:
@@ -1685,7 +1668,10 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             pygame.draw.circle(cone_surface, yellow_translucent, 
                             arc_center, circle_radius)
 
-        circle_radius = 6.
+        if is_egocentric:
+            circle_radius = 8.
+        else:
+            circle_radius = 3.
 
         # if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
         #     pixel_target = tuple(self.get_pixel_position(self.target + self.target_offset, self.sq_height, self.edge_width, is_egocentric))
@@ -1711,73 +1697,86 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         image_data = np.transpose(image_data, (1, 0, 2))
 
         # Render a random particle with an icon if particles exist
-        if len(self.particles) > 0 and is_egocentric:
-            # Choose a random particle that's in the same room and close enough to see
-            visible_particles = []
-            for i, particle_pos in enumerate(self.particles):
-                if (self.in_same_room(self.position, particle_pos) and 
-                    np.linalg.norm(self.position - particle_pos) < 2.0):
-                    visible_particles.append((i, particle_pos))
-            
-            if visible_particles:
-                # Pick a random visible particle
-                rand_idx = np.random.randint(0, len(visible_particles))
-                _, particle_pos = visible_particles[rand_idx]
-                
-                # Get pixel position and render icon
-                pixel_particle = tuple(self.get_pixel_position(particle_pos, self.sq_height, self.edge_width, is_egocentric))
+        if self._distractor_index != -1:
+            if np.linalg.norm(self.position - self.distractor_position) < 2.0 and is_egocentric:
+                pixel_distractor = tuple(self.get_pixel_position(self.distractor_position, self.sq_height, self.edge_width, is_egocentric))
                 color = self._pick_contrasting_color_to_red()
-                
-                # Choose a random icon index for this particle
-                particle_icon_idx = self._choose_eligible_icon_index()
-                if particle_icon_idx is not None:
-                    self._overlay_icon_on_image(image_data, pixel_particle, color, idx=particle_icon_idx)
+                self._overlay_icon_on_image(image_data, pixel_distractor, color, idx=int(self._distractor_index))
 
-        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
+        if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric and self._icon_index is not None:
             pixel_target = tuple(self.get_pixel_position(self.target + self.target_offset, self.sq_height, self.edge_width, is_egocentric))
             color = self._pick_contrasting_color_to_red()
-            self._overlay_icon_on_image(image_data, pixel_target, color, idx=self._icon_index)
+            self._overlay_icon_on_image(image_data, pixel_target, color, idx=int(self._icon_index))
 
         return image_data
 
-    def compute_observation(self):
+    def compute_observation_icon(self):
         obs = super().compute_observation()
-        if self._icon_index is not None:
-            obs = np.concatenate([obs, self._get_icon_vector(self._icon_index)])
+        obs = np.concatenate([obs, self._get_icon_onehot(int(self._icon_index))])
         return obs
 
     def reset(self, seed=None):
-        obs, info = super().reset(seed=seed)
         # Pick a random element whose class name is in the distinguishable list
+        obs, info = super().reset(seed=seed)
         self._icon_index = self._choose_eligible_icon_index()
-        return obs, info
+        while not self._icon_index:
+            self._icon_index = self._choose_eligible_icon_index()
+        r = random.random()
+        if r < 0.5:
+            self._distractor_index = self._choose_eligible_icon_index()
+            while not self._distractor_index or self.__class__._ICON_MEM_Y[self._distractor_index] == self.__class__._ICON_MEM_Y[self._icon_index]:
+                self._distractor_index = self._choose_eligible_icon_index()
+            # Choose a random particle position that is at least distance 1 from target
+            while True:
+                random_particle_idx = np.random.randint(0, len(self.particles))
+                candidate_position = self.particles[random_particle_idx]
+                if np.linalg.norm(candidate_position - self.target) >= 0.25:
+                    self.distractor_position = candidate_position
+                    break
+        else:
+            self._distractor_index = -1
+            self.distractor_position = np.array([-10., -10.])
+
+        info['icon_index'] = self._icon_index
+        info['distractor_index'] = self._distractor_index
+        return self.compute_observation_icon(), info
     
     def get_state(self):
         state = super().get_state()
         # Insert the icon index after the 6th index
         if len(state) > 6:
             if self._icon_index is not None:
-                state = np.concatenate([state[:6], [self._icon_index], state[6:]])
+                state = np.concatenate([state[:6], [self._icon_index], self.distractor_position, [self._distractor_index], state[6:]], dtype=np.float32)
             else:
-                state = np.concatenate([state[:6], [-1], state[6:]])  # Use -1 to indicate no icon
+                state = np.concatenate([state[:6], [-1], state[6:]], dtype=np.float32)  # Use -1 to indicate no icon
         else:
             # If state is shorter than expected, append at the end
             if self._icon_index is not None:
-                state = np.concatenate([state, [self._icon_index]])
+                state = np.concatenate([state, [self._icon_index], self.distractor_position, [self._distractor_index]], dtype=np.float32)
             else:
-                state = np.concatenate([state, [-1]])  # Use -1 to indicate no icon
+                state = np.concatenate([state, -1], dtype=np.float32)  # Use -1 to indicate no icon
         return state
 
-    def reset_from_state(self, state):
+    def reset_to_state(self, state):
         # Extract icon index from the end of the state
         if len(state) > 4:  # Assuming base state has 4 elements (position + target)
-            self._icon_index = state[6]
-            base_state = np.concatenate([state[:6], state[7:]])  # Remove icon index from base state
+            self._icon_index = int(state[6])
+            self.distractor_position = state[7:9]
+            self._distractor_index = int(state[9])
+            base_state = np.concatenate([state[:6], state[10:]], dtype=np.float32)  # Remove icon index from base state
         else:
-            self._icon_index = None
+            self._icon_index = -1
             base_state = state
         
-        super().reset_from_state(base_state)
+        super().reset_to_state(base_state)
 
+        return self.compute_observation_icon()
+
+    def step(self, action):
+        obs, reward, done, truncated, info = super().step(action)
+        info['icon_index'] = self._icon_index
+        info['distractor_index'] = self._distractor_index
+        obs = self.compute_observation_icon()
+        return obs, reward, done, truncated, info
     
 
