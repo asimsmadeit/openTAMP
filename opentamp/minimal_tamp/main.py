@@ -2476,7 +2476,7 @@ class TrainServer():
                         # Apply gradient clipping only to LSTM parameters, after the backward pass
                         lstm_params = []
                         if self.policy_name[:2] == 'hl':
-                            torch.nn.utils.hink the gradient norms clip_grad_norm_(self.model.parameters(), 1.0)
+                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                         optimizer.step()
                         # --- Update trainer throughput metric (updates per minute) ---
                         now_ts = time.time()
