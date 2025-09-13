@@ -76,7 +76,6 @@ class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
         x = self.linear(x)
         return x 
     
-
 class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
     """
     CNN feature extractor matching the CNN used in ImageVecLSTM models from minimal_tamp.model_utils:
@@ -147,7 +146,92 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
         x2 = self.linear2(x2)
         x = th.cat([x1, x2], dim=-1)
         return x 
+
+
+class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
+    """
+    CNN feature extractor with additional vector input that processes two images and concatenates
+    a 13-dimensional vector to the final embedding.
     
+    CNN architecture:
+      - Conv2d(img_channels, 32, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(64, 128, kernel_size=3, stride=2, padding=1), ReLU
+      - Flatten
+      - Linear(n_flat -> features_dim), ReLU
+    
+    Expects observations to be a flattened vector containing:
+    - Two images (2 * 3 * 64 * 64 elements)
+    - Vector features (13 elements)
+    """
+
+    def __init__(self, observation_space, features_dim: int = 128):
+        super().__init__(observation_space, features_dim)
+        
+        channels, height, width = 3, 64, 64
+        self.vec_dim = 13
+
+        self.cnn1 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
+        )
+        self.cnn2 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
+        )
+        
+        with th.no_grad():
+            n_flat = self.cnn1(th.zeros(1, channels, height, width)).shape[1]
+            n_flat2 = self.cnn2(th.zeros(1, channels, height, width)).shape[1]
+
+        self.linear1 = nn.Sequential(
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(),
+        )
+
+        self.linear2 = nn.Sequential(
+            nn.Linear(n_flat2, features_dim),
+            nn.ReLU(),
+        )
+
+        # Final features dimension includes both CNN outputs and vector
+        self._features_dim = features_dim * 2 + self.vec_dim
+
+    def forward(self, observations: th.Tensor) -> th.Tensor:
+        batch_size = observations.shape[0]
+        
+        # Split the observation into image and vector parts
+        img_size = 2 * 3 * 64 * 64  # Two 3-channel 64x64 images
+        
+        # Extract images and vector
+        img_obs = observations[:, :img_size]
+        vec_obs = observations[:, img_size:img_size + self.vec_dim]
+        
+        # Reshape images to (batch_size, 6, 64, 64) then split into two 3-channel images
+        img_obs = img_obs.view(batch_size, 6, 64, 64)
+        observations1 = img_obs[:, :3, :, :]
+        observations2 = img_obs[:, 3:, :, :]
+        
+        # Process through CNNsL
+        x1 = self.cnn1(observations1)
+        x2 = self.cnn2(observations2)
+        x1 = self.linear1(x1)
+        x2 = self.linear2(x2)
+        
+        # Concatenate CNN features and vector
+        x = th.cat([x1, x2, vec_obs], dim=-1)
+        return x
+
 
 class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
     def _build_mlp_extractor(self) -> None:
