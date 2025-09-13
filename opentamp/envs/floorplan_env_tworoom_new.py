@@ -1265,6 +1265,8 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
     _ICON_MEM_CLASSNAMES = None
     # Precomputed eligible indices (by class name)
     _ELIGIBLE = None
+    # Mapping from dataset label index -> position in DISTINGUISHABLE_CLASS_LIST
+    _AUG_LABEL_TO_POS = None
 
     DISTINGUISHABLE_CLASS_LIST = [
         'anchor',
@@ -1442,56 +1444,23 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
 
     @classmethod
     def _get_icon_onehot(cls, idx: int):
-        if cls._ICON_SRC_TYPE == 'mem' and cls._ICON_MEM_Y is not None:
-            try:
-                y_val = cls._ICON_MEM_Y[idx]
-                if cls._ICON_MEM_CLASSNAMES is not None:
-                    # Convert to 0-based if needed
-                    if isinstance(y_val, (int, np.integer)) and y_val >= 1:
-                        y_val = y_val - 1
-                    num_classes = len(cls._ICON_MEM_CLASSNAMES)
-                    onehot = np.zeros(num_classes, dtype=np.float32)
-                    if 0 <= y_val < num_classes:
-                        onehot[y_val] = 1.0
-                    return onehot
-            except Exception:
-                idx = idx % len(cls._ICON_MEM_Y) if cls._ICON_MEM_Y is not None else 0
-                try:
-                    y_val = cls._ICON_MEM_Y[idx]
-                    if cls._ICON_MEM_CLASSNAMES is not None:
-                        if isinstance(y_val, (int, np.integer)) and y_val >= 1:
-                            y_val = y_val - 1
-                        num_classes = len(cls._ICON_MEM_CLASSNAMES)
-                        onehot = np.zeros(num_classes, dtype=np.float32)
-                        if 0 <= y_val < num_classes:
-                            onehot[y_val] = 1.0
-                        return onehot
-                except Exception:
-                    pass
-        if cls._ICON_SRC_TYPE == 'h5' and cls._ICON_H5_PATH is not None:
-            try:
-                import h5py  # type: ignore
-                with h5py.File(cls._ICON_H5_PATH, 'r') as f:
-                    Y = f['Y']
-                    n = Y.shape[0]
-                    idx2 = idx % n
-                    y_val = Y[idx2]
-                    # Try to get classnames from h5 file or use cached
-                    classnames = cls._ICON_MEM_CLASSNAMES
-                    if classnames is None and 'classnames' in f:
-                        classnames = [name.decode() if isinstance(name, bytes) else str(name) 
-                                    for name in f['classnames'][:]]
-                    if classnames is not None:
-                        if isinstance(y_val, (int, np.integer)) and y_val >= 1:
-                            y_val = y_val - 1
-                        num_classes = len(classnames)
-                        onehot = np.zeros(num_classes, dtype=np.float32)
-                        if 0 <= y_val < num_classes:
-                            onehot[y_val] = 1.0
-                        return onehot
-            except Exception:
-                pass
-        return None
+        # Ensure mapping ready
+        cls._build_aug_mapping_once()
+        # One-hot over DISTINGUISHABLE_CLASS_LIST only
+        onehot = np.zeros(len(cls.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
+        if cls._ICON_MEM_Y is None or cls._AUG_LABEL_TO_POS is None:
+            return onehot
+        try:
+            y_val = int(np.asarray(cls._ICON_MEM_Y).astype(int).ravel()[idx])
+        except Exception:
+            return onehot
+        # Normalize to 0-based if needed
+        if y_val >= 1 and len(cls._ICON_MEM_CLASSNAMES or []) > 0 and y_val <= len(cls._ICON_MEM_CLASSNAMES):
+            y_val = y_val - 1
+        pos = cls._AUG_LABEL_TO_POS.get(int(y_val), None)
+        if pos is not None and 0 <= pos < onehot.shape[0]:
+            onehot[pos] = 1.0
+        return onehot
 
     @classmethod
     def _normalize_name(cls, s: str) -> str:
@@ -1597,6 +1566,26 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             if name in allowed:
                 eligible.append(i)
         cls._ELIGIBLE = np.array(eligible, dtype=int)
+
+    @classmethod
+    def _build_aug_mapping_once(cls):
+        # Build mapping from dataset label index to position within DISTINGUISHABLE_CLASS_LIST
+        if cls._AUG_LABEL_TO_POS is not None:
+            return
+        cls._AUG_LABEL_TO_POS = {}
+        if cls._ICON_MEM_CLASSNAMES is None:
+            return
+        # Normalize dataset classnames
+        norm_names = [cls._normalize_name(n) for n in cls._ICON_MEM_CLASSNAMES]
+        # Normalize distinguishable list
+        aug_names = [cls._normalize_name(n) for n in cls.DISTINGUISHABLE_CLASS_LIST]
+        # Create mapping from dataset label -> pos (first match wins)
+        for pos, aug_name in enumerate(aug_names):
+            try:
+                label_idx = norm_names.index(aug_name)
+                cls._AUG_LABEL_TO_POS[int(label_idx)] = int(pos)
+            except ValueError:
+                continue
 
     def _choose_eligible_icon_index(self):
         # Ensure dataset caches exist in this process
@@ -1835,7 +1824,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         onehot = self._icon_onehot
         if onehot is None:
             oh = self.__class__._get_icon_onehot(int(self._icon_index)) if self._icon_index is not None else None
-            if oh is None:
+            if oh is None or oh.shape[0] != len(self.DISTINGUISHABLE_CLASS_LIST):
                 oh = np.zeros(len(self.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
             self._icon_onehot = oh
             onehot = oh
@@ -1845,12 +1834,15 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
     def reset(self, seed=None):
         # Pick a random element whose class name is in the distinguishable list
         obs, info = super().reset(seed=seed)
+        # Ensure caches/mappings in this process
+        self.__class__._load_caches_if_needed(self.icon_mat_path)
+        self.__class__._build_aug_mapping_once()
         self._icon_index = self._choose_eligible_icon_index()
         while self._icon_index is None:
             self._icon_index = self._choose_eligible_icon_index()
         # Cache one-hot once per episode
         onehot = self.__class__._get_icon_onehot(int(self._icon_index))
-        if onehot is None:
+        if onehot is None or onehot.shape[0] != len(self.DISTINGUISHABLE_CLASS_LIST):
             onehot = np.zeros(len(self.DISTINGUISHABLE_CLASS_LIST), dtype=np.float32)
         self._icon_onehot = onehot
         r = random.random()
