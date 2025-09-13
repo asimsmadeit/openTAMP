@@ -2410,7 +2410,7 @@ class TrainServer():
                         if self.policy_name[:2] == 'hl':
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
-                            cycle_length = 5000 
+                            cycle_length = 10000 
                             warmup_prop = 0.01
                             warmup_steps = int(warmup_prop * cycle_length)
                             min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
@@ -2475,12 +2475,8 @@ class TrainServer():
                         
                         # Apply gradient clipping only to LSTM parameters, after the backward pass
                         lstm_params = []
-                        for module in self.model.modules():
-                            if isinstance(module, nn.LSTM):
-                                lstm_params.extend(module.parameters())
-                        if lstm_params:
-                            torch.nn.utils.clip_grad_norm_(lstm_params, 5.0)
-                        
+                        if self.policy_name[:2] == 'hl':
+                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                         optimizer.step()
                         # --- Update trainer throughput metric (updates per minute) ---
                         now_ts = time.time()
