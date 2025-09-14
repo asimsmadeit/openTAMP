@@ -206,7 +206,7 @@ class SimpleNetMSEMinLoss(nn.Module):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
-        self.lr = 1e-4
+        self.lr = 1e-3
     def forward(self, x):
         x = torch.relu(self.fc1(x))
         x = torch.relu(self.fc2(x))
@@ -560,7 +560,7 @@ class ImageVecMaxPoolNetCrossEntropy(nn.Module):
             nn.Dropout(0.1),                           # Light dropout before output
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4  # Higher learning rate for faster learning
+        self.lr = 1e-3  # Higher learning rate for faster learning
         self.use_class_weights = False
         self.class_weights = None
         
@@ -1203,7 +1203,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1424,7 +1424,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Linear(lstm_hidden_dim, output_dim)
         )
         # self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
-        self.lr = 1e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
