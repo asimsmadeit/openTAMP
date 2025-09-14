@@ -2411,14 +2411,14 @@ class TrainServer():
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
                             cycle_length = 5000 
-                            warmup_prop = 0.01
+                            warmup_prop = 0.05
                             warmup_steps = int(warmup_prop * cycle_length)
-                            min_lr = self.learning_rate * 0.01  # Lower minimum for better convergence
+                            min_lr = self.learning_rate * 0.1  # Lower minimum for better convergence
                             
                             if iter_num_total < warmup_steps:
                                 # Linear warmup from 5% to 100% of base LR
-                                warmup_lr = self.learning_rate * 0.05
-                                current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
+                                warmup_lr = 1e-6 # start legit microscopic
+                               current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
                             elif iter_num_total < warmup_steps + cycle_length:
                                 # Single cosine annealing cycle from warmup to minimum
                                 steps_since_warmup = iter_num_total - warmup_steps
