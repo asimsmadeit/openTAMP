@@ -1203,7 +1203,7 @@ class ImagePairVecLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 5e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1334,7 +1334,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 5e-5
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1424,7 +1424,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
             nn.Linear(lstm_hidden_dim, output_dim)
         )
         # self.output_norm = nn.LayerNorm(lstm_hidden_dim * 2)
-        self.lr = 1e-3
+        self.lr = 5e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
