@@ -1334,7 +1334,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
