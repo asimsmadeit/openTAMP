@@ -2418,7 +2418,7 @@ class TrainServer():
                             if iter_num_total < warmup_steps:
                                 # Linear warmup from 5% to 100% of base LR
                                 warmup_lr = 1e-6 # start legit microscopic
-                               current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
+                                current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
                             elif iter_num_total < warmup_steps + cycle_length:
                                 # Single cosine annealing cycle from warmup to minimum
                                 steps_since_warmup = iter_num_total - warmup_steps
