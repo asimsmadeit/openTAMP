@@ -283,9 +283,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             new_pre_ok = None
             curr_post_ok = None
             if isinstance(cond_dict, dict):
-                if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and past_task_param is not None:
+                if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and past_task_param is not None and len(action_change_history) > 0:
                     try:
-                        prev_post_ok = bool(cond_dict[prev_action_name]['post'](past_task_param))
+                        prev_post_ok = bool(cond_dict[prev_action_name]['post'](action_change_history[-1]['hl_param'], action_change_history[-1]['state'], past_task_param))
                     except Exception:
                         prev_post_ok = None
                 if action_name in cond_dict and callable(cond_dict[action_name].get('pre', None)):
@@ -295,7 +295,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         new_pre_ok = None
                 if action_name in cond_dict and callable(cond_dict[action_name].get('post', None)):
                     try:
-                        curr_post_ok = bool(cond_dict[action_name]['post'](hl_param))
+                        curr_post_ok = bool(cond_dict[action_name]['post'](action_change_history[-1]['hl_param'], action_change_history[-1]['state'], past_task_param))
                     except Exception:
                         curr_post_ok = None
 

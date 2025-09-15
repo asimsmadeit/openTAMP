@@ -1093,16 +1093,19 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 1000 and not self.has_seen_target,
-                'post': lambda hl_param: np.linalg.norm(hl_param) < 0.3,
+                'pre': lambda hl_param: (
+                    len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 
+                        and not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45)
+                ),
+                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(hl_param) < 0.3,
             },
             'navigate_to_found_target': {
                 'pre': lambda hl_param: self.is_in_view(self.target) and self.in_same_room(self.position, self.target),
-                'post': lambda hl_param: np.linalg.norm(self.position - self.target) < 0.3,
+                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.target) < 0.3,
             },
             'navigate_to_unfound_target': {
                 'pre': lambda hl_param: np.mean(self.seen_particle_mask) >= 0.45 and self.in_same_room(self.position, self.midpoint),
-                'post': lambda hl_param: np.linalg.norm(self.position - self.midpoint) < 0.3,
+                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.midpoint) < 0.3,
             },
             'navigate_to_other_room': {
                 'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500 or self.has_seen_target)
@@ -1110,7 +1113,8 @@ class FloorplanEnvTworoom(gym.Env):
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) >= 0.5 or not self.in_same_room(self.position, self.midpoint)) and 
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
                             )),
-                'post': lambda hl_param: np.linalg.norm(self.position - np.array([4.0, 4.0])) < 0.3 or np.linalg.norm(self.position - np.array([12.0, 4.0])) < 0.3,
+                'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
+                            and (np.linalg.norm(self.position - np.array([4.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([4.0, 4.0])) else np.linalg.norm(self.position - np.array([12.0, 4.0])) < 0.5),
             },
         }
 
