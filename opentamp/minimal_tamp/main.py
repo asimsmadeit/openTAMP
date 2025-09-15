@@ -38,7 +38,7 @@ print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 class DatasetWriter:
     def __init__(self, shared_datasets, sample_queues, running_flag, min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN, total_run_time=300, start_time=None, start_training_time=None):
         self.shared_datasets = shared_datasets
-        self.sample_queues = sample_queues or {}
+        self.sample_queues = sample_queues
         self.running_flag = running_flag
         self.min_updates_threshold = float(min_updates_threshold)
         self.total_run_time = total_run_time
@@ -3203,10 +3203,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         ))
 
     # Dataset writers: one per policy draining its queue into its dataset when trainer is fast enough
-    dataset_writer_flags = {policy: manager.Value('b', True) for policy in shared_datasets}
+    dataset_writer_flag = manager.Value('b', True)
     dataset_writer = DatasetWriter(shared_datasets,
             sample_queues,
-            dataset_writer_flags,
+            running_flag=dataset_writer_flag,
             min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN,
             total_run_time=total_run_time,
             start_time=common_start_time,
@@ -3340,8 +3340,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         if p.exitcode is not None and p.exitcode != 0:
             print(f"RolloutServer[{idx}] exited with code {p.exitcode}")
     # Join dataset writers last
-    for _p, _proc in dataset_writer_processes.items():
-        _join_with_timeout(_proc, f"DatasetWriter[{_p}]")
+    _join_with_timeout(dataset_writer_process, "DatasetWriter")
     # Free shared memory buffers allocated for datasets now that all processes are done
     try:
         for ds in shared_datasets.values():
