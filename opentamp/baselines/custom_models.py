@@ -172,21 +172,27 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
         self.vec_dim = 13
 
         self.cnn1 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
             nn.Flatten(),
         )
         
@@ -204,8 +210,13 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(),
         )
 
+        self.fusion_linear = nn.Sequential(
+            nn.Linear(features_dim * 2 + self.vec_dim, features_dim),
+            nn.ReLU(),
+        )
+
         # Final features dimension includes both CNN outputs and vector
-        self._features_dim = features_dim * 2 + self.vec_dim
+        self._features_dim = features_dim
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         batch_size = observations.shape[0]
@@ -230,6 +241,7 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
         
         # Concatenate CNN features and vector
         x = th.cat([x1, x2, vec_obs], dim=-1)
+        x = self.fusion_linear(x)
         return x
 
 
