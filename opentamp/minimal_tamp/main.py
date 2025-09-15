@@ -63,7 +63,7 @@ class DatasetWriter:
             did_work = False
             for policy_name, q in self.sample_queues.items():
                 # Only drain if the corresponding trainer is keeping up
-                if not self._is_training_fast_enough(policy_name) and (time.time() - self.start_training_time) > self.start_training_time:
+                if not self._is_training_fast_enough(policy_name) and (time.time() - self.start_time) > self.start_training_time:
                     print('Not training fast enough!')
                     continue
                 batches_processed = 0
