@@ -3217,15 +3217,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         )
     dataset_writer_process = mp.Process(target=dataset_writer.run)
 
+    # Start dataset writers as soon as plans start getting written
+    dataset_writer_process.start()
+
     # --- Use multiprocessing.Process instead of threading.Thread ---
     data_processes = []
     for plan_server in plan_servers:
         data_process = mp.Process(target=plan_server.run)
         data_processes.append(data_process)
         data_process.start()
-
-    # Start dataset writers as soon as plans start getting written
-    dataset_writer_process.start()
 
     # Create but don't start training processes yet
     training_processes = []
