@@ -1108,13 +1108,13 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.midpoint) < 0.3,
             },
             'navigate_to_other_room': {
-                'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500 or self.has_seen_target)
-                            and (not self.has_seen_target or (
+                'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500 or (not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45)))
+                            and (not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45) or (
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) >= 0.5 or not self.in_same_room(self.position, self.midpoint)) and 
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
                             )),
                 'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
-                            and (np.linalg.norm(self.position - np.array([4.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([4.0, 4.0])) else np.linalg.norm(self.position - np.array([12.0, 4.0])) < 0.5),
+                            and (np.linalg.norm(self.position - np.array([7.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([7.0, 4.0])) else np.linalg.norm(self.position - np.array([9.0, 4.0])) < 0.5),
             },
         }
 
@@ -1169,8 +1169,16 @@ class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
     def reset(self, seed=None):
         self.t = 0
         rand1 = np.random.rand(2,)
-        rand1[0] = rand1[0] * 16.0
-        rand1[1] = rand1[1] * 8.0
+        # Choose a room (0 or 1) and spawn in its interior
+        room_choice = np.random.choice([0, 1])
+        if room_choice == 0:
+            # Room 1 interior bounds: [1, 7] x [1, 7]
+            rand1[0] = 1.0 + rand1[0] * 6.0
+            rand1[1] = 1.0 + rand1[1] * 6.0
+        else:
+            # Room 2 interior bounds: [9, 15] x [1, 7]
+            rand1[0] = 9.0 + rand1[0] * 6.0
+            rand1[1] = 1.0 + rand1[1] * 6.0
 
         # Define the two rooms
         room1_bounds = ([1., 1.], [7., 7.])
