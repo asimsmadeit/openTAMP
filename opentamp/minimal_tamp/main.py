@@ -31,9 +31,55 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
-MIN_TRAIN_UPDATES_PER_MIN = 40
+MIN_TRAIN_UPDATES_PER_MIN = 100
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
+
+class DatasetWriter:
+    def __init__(self, shared_datasets, sample_queues, running_flag, min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN, total_run_time=300, start_time=None):
+        self.shared_datasets = shared_datasets
+        self.sample_queues = sample_queues or {}
+        self.running_flag = running_flag
+        self.min_updates_threshold = float(min_updates_threshold)
+        self.total_run_time = total_run_time
+        self.start_time = start_time if start_time is not None else time.time()
+        # Tune how aggressively to drain per policy each cycle
+        self.max_batches_per_policy_per_cycle = 8
+        self.poll_timeout_s = 0.01
+
+    def _is_training_fast_enough(self, policy_name):
+        try:
+            ds = self.shared_datasets.get(policy_name, None)
+            if ds is None:
+                return False
+            rate = float(ds.train_update_rate.value)
+            return rate >= self.min_updates_threshold
+        except Exception:
+            return False
+
+    def run(self):
+        while self.running_flag.value and (time.time() - self.start_time) < self.total_run_time:
+            did_work = False
+            for policy_name, q in self.sample_queues.items():
+                # Only drain if the corresponding trainer is keeping up
+                if not self._is_training_fast_enough(policy_name):
+                    continue
+                batches_processed = 0
+                while batches_processed < self.max_batches_per_policy_per_cycle:
+                    try:
+                        pol_samples = q.get_nowait()
+                    except Exception:
+                        break
+                    try:
+                        ds = self.shared_datasets.get(policy_name, None)
+                        if ds is not None and pol_samples:
+                            ds.add_samples(pol_samples)
+                            did_work = True
+                    except Exception:
+                        pass
+                    batches_processed += 1
+            if not did_work:
+                time.sleep(self.poll_timeout_s)
 
 def load_all_policy_normalizations(model_save_path):
     norm_means = {}
@@ -1844,7 +1890,7 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, start_time=None):
+    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, start_time=None, sample_queues=None):
         """
         Initializes the PlanServer.
         
@@ -1871,6 +1917,8 @@ class PlanServer():
         self.env = config['sim_cls']()
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
+        # Queues for deferring dataset writes to a single writer process
+        self.sample_queues = sample_queues
         
         # Store timing parameters
         self.time_before_train = time_before_train
@@ -1933,10 +1981,13 @@ class PlanServer():
                 if DEBUG:
                     print('Plan Done!')
 
-                # populate each training job
+                # enqueue each training job for the dataset writer (single writer will drain)
                 for pol_name, pol_samples in samples.items():
-                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP: # check that a sample doesn't start after the max policy horizon
-                        self.shared_datasets[pol_name].add_samples(pol_samples)
+                    try:
+                        if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP and self.sample_queues is not None and pol_name in self.sample_queues:
+                            self.sample_queues[pol_name].put(pol_samples)
+                    except Exception:
+                        pass
 
                 if DEBUG:
                     print('Samples added!')
@@ -3062,10 +3113,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create shared trajectory dataset using manager
     trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
 
-    # Replace queue.Queue with multiprocessing.Queue
-    sample_queues = {}
-    for policy in shared_datasets:
-        sample_queues[policy] = mp.Queue()
+    # Per-policy multiprocessing queues feeding a single dataset writer process
+    sample_queues = {policy: mp.Queue(maxsize=100) for policy in shared_datasets}
 
     # Replace threading.Lock with multiprocessing.Lock
     plan_lock = mp.Lock()
@@ -3097,7 +3146,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             time_before_rollout=time_before_rollout,
             time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
-            start_time=common_start_time
+            start_time=common_start_time,
+            sample_queues=sample_queues
         ))
 
     # Move models to GPU if available and enabled in config
@@ -3154,6 +3204,21 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             start_time=common_start_time
         ))
 
+    # Dataset writers: one per policy draining its queue into its dataset when trainer is fast enough
+    dataset_writer_flags = {policy: manager.Value('b', True) for policy in shared_datasets}
+    dataset_writers = {
+        policy: DatasetWriter(
+            {policy: shared_datasets[policy]},
+            {policy: sample_queues[policy]},
+            dataset_writer_flags[policy],
+            min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN,
+            total_run_time=total_run_time,
+            start_time=common_start_time,
+        )
+        for policy in shared_datasets
+    }
+    dataset_writer_processes = {policy: mp.Process(target=dw.run) for policy, dw in dataset_writers.items()}
+
     # --- Use multiprocessing.Process instead of threading.Thread ---
     data_processes = []
     for plan_server in plan_servers:
@@ -3206,6 +3271,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
                     time.sleep(min(60, remaining))  # Update every minute or at the end
         if time.time() - start_time < total_run_time:
             print("Starting rollout phase...")
+            # Start dataset writers after training is underway
+            for _p, _proc in dataset_writer_processes.items():
+                _proc.start()
             for rollout_process in rollout_processes:
                 rollout_process.start()
             while time.time() - start_time < total_run_time:
@@ -3231,6 +3299,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             flag.value = False
         for flag in rollout_server_flags:
             flag.value = False
+        for _flag in dataset_writer_flags.values():
+            _flag.value = False
         for plan_server in plan_servers:
             plan_server.stop()
         for model_training_server in model_training_servers:
@@ -3274,6 +3344,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         _join_with_timeout(p, f"RolloutServer[{idx}]")
         if p.exitcode is not None and p.exitcode != 0:
             print(f"RolloutServer[{idx}] exited with code {p.exitcode}")
+    # Join dataset writers last
+    for _p, _proc in dataset_writer_processes.items():
+        _join_with_timeout(_proc, f"DatasetWriter[{_p}]")
     # Free shared memory buffers allocated for datasets now that all processes are done
     try:
         for ds in shared_datasets.values():
