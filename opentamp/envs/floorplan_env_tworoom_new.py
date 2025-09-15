@@ -524,13 +524,19 @@ class FloorplanEnvTworoom(gym.Env):
         ## reset position + target
         # init_square = random.randrange(self.width * self.heighta
         # Initialize within the rectangle (0,0) and (8,8)
-        rand1 = np.random.rand(2,) 
-        rand1[0] = rand1[0] * 16.0  # x between 0 and 8
-        rand1[1] = rand1[1] * 8.0  # y between 0 and 8
+        # Randomly choose room for rand1 (50% chance each)
 
         # Define the two rooms as rectangles
         room1_bounds = ([1., 1.], [7., 7.])
         room2_bounds = ([9., 1.], [15., 7.])
+
+        rand1_room = np.random.choice([0, 1])  # 0 for room1, 1 for room2
+        
+        # Sample rand1 from chosen room
+        if rand1_room == 0:
+            rand1 = np.random.uniform(room1_bounds[0], room1_bounds[1])
+        else:
+            rand1 = np.random.uniform(room2_bounds[0], room2_bounds[1])
         
         # Randomly choose rooms for each mean (50% chance each)
         mean1_room = np.random.choice([0, 1])  # 0 for room1, 1 for room2
@@ -1114,7 +1120,7 @@ class FloorplanEnvTworoom(gym.Env):
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
                             )),
                 'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
-                            and (np.linalg.norm(self.position - np.array([7.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([7.0, 4.0])) else np.linalg.norm(self.position - np.array([9.0, 4.0])) < 0.5),
+                            and (np.linalg.norm(self.position - np.array([4.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([4.0, 4.0])) else np.linalg.norm(self.position - np.array([12.0, 4.0])) < 0.5),
             },
         }
 

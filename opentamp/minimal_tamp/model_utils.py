@@ -1537,6 +1537,403 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         return nn.functional.cross_entropy(logits, target, weight=weight)
 
 
+
+class ImagePairVecFusionLSTMNetMSE(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+
+        # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # Small fusion MLP to combine both CNN features and vector
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # LSTM over fused features
+        self.lstm = nn.LSTM(cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
+
+        # Output head with skip connection of last fused features
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim + cnn_latent_dim, lstm_hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
+        self.lr = 1e-3
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    hidden_size = param.size(0) // 4
+                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def forward(self, x, is_sequential=True):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        img_feats1 = self.cnn_conv1(imgs1)
+        img_feats2 = self.cnn_conv2(imgs2)
+        img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
+        img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+        lstm_input = self.lstm_input_dropout(fused_features)
+
+        if packed:
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            x_out = h_n[-1]
+        else:
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            x_out = h_n[-1]
+
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        last_valid_indices = lengths - 1
+        last_fused = fused_features[batch_indices, last_valid_indices, :]
+        x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+        output = self.output_head(x_out_with_skip)
+        if added_batch_dim:
+            output = output.squeeze(0)
+        return output
+
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(output, dim=-1)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(output, target)
+
+
+class ImagePairVecFusionMLPNetMSE(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+
+        # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # Small fusion MLP to combine both CNN features and vector
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # Final MLP on fused features
+        self.mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim, hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(hidden_dim, output_dim)
+        )
+        self.lr = 1e-3
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def forward(self, x):
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x[..., :img_dim]
+        img2_flat = x[..., img_dim:2*img_dim]
+        vec = x[..., -self.vec_dim:]
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        img_feats1 = self.cnn_conv1(imgs1)
+        img_feats2 = self.cnn_conv2(imgs2)
+        img_latents1 = self.cnn_linear1(img_feats1)
+        img_latents2 = self.cnn_linear2(img_feats2)
+
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fused = self.fusion_mlp(fusion_input)
+        output = self.mlp(fused)
+        return output
+
+    def predict_as_discrete(self, x):
+        output = self.forward(x)
+        _, predicted_class = torch.max(output, dim=1)
+        return predicted_class
+
+    def loss_function(self, x, target):
+        output = self.forward(x)
+        return nn.functional.mse_loss(output, target)
+
+
+class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+
+        # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # Small fusion MLP to combine both CNN features and vector
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # LSTM over fused features
+        self.lstm = nn.LSTM(cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
+
+        # Output head with skip connection of last fused features
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim + cnn_latent_dim, lstm_hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
+        self.lr = 1e-3
+        self.apply(self.init_weights)
+        self.use_class_weights = False
+        self.class_weights = None
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    hidden_size = param.size(0) // 4
+                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def forward(self, x, is_sequential=True):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        img_feats1 = self.cnn_conv1(imgs1)
+        img_feats2 = self.cnn_conv2(imgs2)
+        img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
+        img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+        lstm_input = self.lstm_input_dropout(fused_features)
+
+        if packed:
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            x_out = h_n[-1]
+        else:
+            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            x_out = h_n[-1]
+
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        last_valid_indices = lengths - 1
+        last_fused = fused_features[batch_indices, last_valid_indices, :]
+        x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+        logits = self.output_head(x_out_with_skip)
+        if added_batch_dim:
+            logits = logits.squeeze(0)
+        return logits
+
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=-1)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        target = target.reshape(-1)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
+
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
         super().__init__()
