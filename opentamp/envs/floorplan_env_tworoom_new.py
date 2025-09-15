@@ -1181,16 +1181,7 @@ class FloorplanEnvTworoom(gym.Env):
 class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
     def reset(self, seed=None):
         self.t = 0
-        rand1 = np.random.rand(2,Tasks like:
-
-“Move north until you reach the edge,”
-
-“If object is in the left room, go there,”
-
-“Is the agent above or below the target?”
-benefit from explicit (x,y) info. CNNs would otherwise need to infer position by stacking convolutional layers, which is indirect and lossy.
-
-)
+        rand1 = np.random.rand(2,)
         # Choose a room (0 or 1) and spawn in its interior
         room_choice = np.random.choice([0, 1])
         if room_choice == 0:
