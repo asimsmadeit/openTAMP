@@ -64,7 +64,6 @@ class DatasetWriter:
             for policy_name, q in self.sample_queues.items():
                 # Only drain if the corresponding trainer is keeping up
                 if not self._is_training_fast_enough(policy_name) and (time.time() - self.start_time) > self.start_training_time:
-                    print('Not training fast enough!')
                     continue
                 batches_processed = 0
                 while batches_processed < self.max_batches_per_policy_per_cycle:
@@ -76,10 +75,8 @@ class DatasetWriter:
                     if ds is not None and pol_samples:
                         ds.add_samples(pol_samples)
                         did_work = True
-                        print('Added sample!')
                     batches_processed += 1
             if not did_work:
-                print('Didn\'t add sample!')
                 time.sleep(self.poll_timeout_s)
 
 def load_all_policy_normalizations(model_save_path):
