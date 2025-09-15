@@ -3204,9 +3204,9 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
 
     # Dataset writers: one per policy draining its queue into its dataset when trainer is fast enough
     dataset_writer_flags = {policy: manager.Value('b', True) for policy in shared_datasets}
-    dataset_writer = DatasetWriter(shared_datasets[policy],
-            sample_queues[policy],
-            dataset_writer_flags[policy],
+    dataset_writer = DatasetWriter(shared_datasets,
+            sample_queues,
+            dataset_writer_flags,
             min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN,
             total_run_time=total_run_time,
             start_time=common_start_time,
