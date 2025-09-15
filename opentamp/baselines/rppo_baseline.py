@@ -238,7 +238,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
-                'features_extractor_class': PairImageVecCNNFeatureExtractor,
+                'features_extractor_class': PairImageCNNFeatureExtractor,
                 'features_extractor_kwargs': {'features_dim': 128},
             })
         model_params = {
