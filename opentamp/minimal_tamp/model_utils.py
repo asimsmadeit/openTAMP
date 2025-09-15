@@ -1599,7 +1599,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1703,6 +1703,9 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
             nn.Flatten(),
+            nn.Conv2d(96, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1714,6 +1717,9 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+            nn.Conv2d(96, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1741,7 +1747,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -1801,7 +1807,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
             nn.Flatten(),
+            nn.Conv2d(96, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(),
         )
+
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
@@ -1812,6 +1822,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.Flatten(),
+            nn.Conv2d(96, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
             nn.Flatten(),
         )
         with torch.no_grad():
@@ -1843,7 +1856,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
