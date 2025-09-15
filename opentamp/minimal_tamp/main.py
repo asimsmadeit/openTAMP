@@ -70,6 +70,9 @@ class DatasetWriter:
                 while batches_processed < self.max_batches_per_policy_per_cycle:
                     pol_samples = q.get_nowait()
                     ds = self.shared_datasets.get(policy_name, None)
+                    if ds is None:
+                        print(f'Dataset for {policy_name} not found!')
+                        continue
                     if ds is not None and pol_samples:
                         ds.add_samples(pol_samples)
                         did_work = True
@@ -3294,8 +3297,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             flag.value = False
         for flag in rollout_server_flags:
             flag.value = False
-        for _flag in dataset_writer_flags.values():
-            _flag.value = False
+        dataset_writer_flag.value = False
         for plan_server in plan_servers:
             plan_server.stop()
         for model_training_server in model_training_servers:
