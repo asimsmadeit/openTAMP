@@ -68,11 +68,11 @@ class DatasetWriter:
                     continue
                 batches_processed = 0
                 while batches_processed < self.max_batches_per_policy_per_cycle:
-                    pol_samples = q.get_nowait()
+                    try:
+                        pol_samples = q.get_nowait()
+                    except Exception:
+                        pol_samples = None
                     ds = self.shared_datasets.get(policy_name, None)
-                    if ds is None:
-                        print(f'Dataset for {policy_name} not found!')
-                        continue
                     if ds is not None and pol_samples:
                         ds.add_samples(pol_samples)
                         did_work = True
