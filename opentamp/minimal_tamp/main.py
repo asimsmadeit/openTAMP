@@ -63,18 +63,16 @@ class DatasetWriter:
             did_work = False
             for policy_name, q in self.sample_queues.items():
                 # Only drain if the corresponding trainer is keeping up
-                if not self._is_training_fast_enough(policy_name) or (time.time() - self.start_training_time) < self.start_training_time:
+                if not self._is_training_fast_enough(policy_name) and (time.time() - self.start_training_time) > self.start_training_time:
                     continue
                 batches_processed = 0
                 while batches_processed < self.max_batches_per_policy_per_cycle:
-                    try:
-                        pol_samples = q.get_nowait()
-                    except Exception:
-                        break
+                    pol_samples = q.get_nowait()
                     ds = self.shared_datasets.get(policy_name, None)
                     if ds is not None and pol_samples:
                         ds.add_samples(pol_samples)
                         did_work = True
+                        print('Added sample!')
                     batches_processed += 1
             if not did_work:
                 time.sleep(self.poll_timeout_s)
