@@ -3112,7 +3112,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
 
     # Per-policy multiprocessing queues feeding a single dataset writer process
-    sample_queues = {policy: mp.Queue(maxsize=100) for policy in shared_datasets}
+    sample_queues = {policy: mp.Queue(maxsize=10) for policy in shared_datasets}
 
     # Replace threading.Lock with multiprocessing.Lock
     plan_lock = mp.Lock()
@@ -3204,19 +3204,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
 
     # Dataset writers: one per policy draining its queue into its dataset when trainer is fast enough
     dataset_writer_flags = {policy: manager.Value('b', True) for policy in shared_datasets}
-    dataset_writers = {
-        policy: DatasetWriter(
-            {policy: shared_datasets[policy]},
-            {policy: sample_queues[policy]},
+    dataset_writer = DatasetWriter(shared_datasets[policy],
+            sample_queues[policy],
             dataset_writer_flags[policy],
             min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN,
             total_run_time=total_run_time,
             start_time=common_start_time,
             start_training_time=time_before_train,
         )
-        for policy in shared_datasets
-    }
-    dataset_writer_processes = {policy: mp.Process(target=dw.run) for policy, dw in dataset_writers.items()}
+    dataset_writer_process = mp.Process(target=dataset_writer.run)
 
     # --- Use multiprocessing.Process instead of threading.Thread ---
     data_processes = []
@@ -3226,8 +3222,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         data_process.start()
 
     # Start dataset writers as soon as plans start getting written
-    for _p, _proc in dataset_writer_processes.items():
-        _proc.start()
+    dataset_writer_process.start()
 
     # Create but don't start training processes yet
     training_processes = []
