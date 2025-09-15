@@ -245,6 +245,108 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
         return x
 
 
+class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
+    """
+    CNN feature extractor that processes two images with the deeper CNN + fusion
+    architecture used in ImagePairVecFusion* models in minimal_tamp.model_utils,
+    then fuses both CNN embeddings with a 13-dim vector using a small MLP.
+
+    CNN for each image:
+      - Conv2d(3, 32, kernel_size=3, stride=1, padding=1), ReLU
+      - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(64, 64, kernel_size=3, stride=1, padding=1), ReLU
+      - Conv2d(64, 96, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(96, 96, kernel_size=3, stride=1, padding=1), ReLU
+      - AdaptiveAvgPool2d((8, 8))
+      - Flatten
+
+    Fusion MLP:
+      - Linear(2 * features_dim + vec_dim -> features_dim), ReLU
+
+    Expects observations as a flattened vector containing two 64x64 RGB images
+    followed by a 13-dim vector: [2 * 3 * 64 * 64] + [13].
+    """
+
+    def __init__(self, observation_space, features_dim: int = 128):
+        super().__init__(observation_space, features_dim)
+
+        channels, height, width = 3, 64, 64
+
+        # Deeper CNNs (mirroring ImagePairVecFusion* in model_utils)
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.Flatten(),
+        )
+
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.Flatten(),
+        )
+
+        with th.no_grad():
+            n_flat = self.cnn_conv1(th.zeros(1, channels, height, width)).shape[1]
+
+        # Project CNN outputs to latent dimension = features_dim
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        # Fusion MLP to combine both CNN features and the vector
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * features_dim, features_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        self._features_dim = features_dim
+
+    def forward(self, observations: th.Tensor) -> th.Tensor:
+        batch_size = observations.shape[0]
+
+        # Split flattened observation into images and vector
+        img_size = 2 * 3 * 64 * 64
+        img_obs = observations[:, :img_size]
+
+        # Reshape images to (B, 6, 64, 64) then split into two 3-channel images
+        img_obs = img_obs.view(batch_size, 6, 64, 64)
+        observations1 = img_obs[:, :3, :, :]
+        observations2 = img_obs[:, 3:, :, :]
+
+        # CNN encoders + linear projections
+        x1 = self.cnn_conv1(observations1)
+        x2 = self.cnn_conv2(observations2)
+        x1 = self.cnn_linear1(x1)
+        x2 = self.cnn_linear2(x2)
+
+        # Fusion with vector
+        fused = th.cat([x1, x2], dim=-1)
+        fused = self.fusion_mlp(fused)
+        return fused
+
 class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
     def _build_mlp_extractor(self) -> None:
         """
