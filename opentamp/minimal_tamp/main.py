@@ -3223,6 +3223,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         data_processes.append(data_process)
         data_process.start()
 
+    # Start dataset writers as soon as plans start getting written
+    for _p, _proc in dataset_writer_processes.items():
+        _proc.start()
+
     # Create but don't start training processes yet
     training_processes = []
     for model_training_server in model_training_servers:
@@ -3268,9 +3272,6 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
                     time.sleep(min(60, remaining))  # Update every minute or at the end
         if time.time() - start_time < total_run_time:
             print("Starting rollout phase...")
-            # Start dataset writers after training is underway
-            for _p, _proc in dataset_writer_processes.items():
-                _proc.start()
             for rollout_process in rollout_processes:
                 rollout_process.start()
             while time.time() - start_time < total_run_time:
