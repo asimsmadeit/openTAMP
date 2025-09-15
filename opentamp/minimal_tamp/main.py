@@ -36,12 +36,13 @@ MIN_TRAIN_UPDATES_PER_MIN = 100
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
 class DatasetWriter:
-    def __init__(self, shared_datasets, sample_queues, running_flag, min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN, total_run_time=300, start_time=None):
+    def __init__(self, shared_datasets, sample_queues, running_flag, min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN, total_run_time=300, start_time=None, start_training_time=None):
         self.shared_datasets = shared_datasets
         self.sample_queues = sample_queues or {}
         self.running_flag = running_flag
         self.min_updates_threshold = float(min_updates_threshold)
         self.total_run_time = total_run_time
+        self.start_training_time = start_training_time
         self.start_time = start_time if start_time is not None else time.time()
         # Tune how aggressively to drain per policy each cycle
         self.max_batches_per_policy_per_cycle = 8
@@ -62,7 +63,7 @@ class DatasetWriter:
             did_work = False
             for policy_name, q in self.sample_queues.items():
                 # Only drain if the corresponding trainer is keeping up
-                if not self._is_training_fast_enough(policy_name):
+                if not self._is_training_fast_enough(policy_name) or (time.time() - self.start_training_time) < self.start_training_time:
                     continue
                 batches_processed = 0
                 while batches_processed < self.max_batches_per_policy_per_cycle:
@@ -70,13 +71,10 @@ class DatasetWriter:
                         pol_samples = q.get_nowait()
                     except Exception:
                         break
-                    try:
-                        ds = self.shared_datasets.get(policy_name, None)
-                        if ds is not None and pol_samples:
-                            ds.add_samples(pol_samples)
-                            did_work = True
-                    except Exception:
-                        pass
+                    ds = self.shared_datasets.get(policy_name, None)
+                    if ds is not None and pol_samples:
+                        ds.add_samples(pol_samples)
+                        did_work = True
                     batches_processed += 1
             if not did_work:
                 time.sleep(self.poll_timeout_s)
@@ -3214,6 +3212,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             min_updates_threshold=MIN_TRAIN_UPDATES_PER_MIN,
             total_run_time=total_run_time,
             start_time=common_start_time,
+            start_training_time=time_before_train,
         )
         for policy in shared_datasets
     }
