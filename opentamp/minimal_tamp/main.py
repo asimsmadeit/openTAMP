@@ -31,7 +31,10 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
+
+# min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 50
+MAX_WRITE_UPDATES_PER_MIN = 75
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
@@ -975,7 +978,16 @@ class ThreadSafeDataset(Dataset):
             rate = None
         if rate is None:
             return True
-        return rate >= float(MIN_TRAIN_UPDATES_PER_MIN)
+        
+        # adaptively accept or reject samples based on how much data is currently being trained
+        if rate < MIN_TRAIN_UPDATES_PER_MIN:
+            return False
+        elif rate > MAX_WRITE_UPDATES_PER_MIN:
+            return True
+        else:
+            p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
+            r = random.random()
+            return r < p_should_accept
 
     def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
         # Determine per-item shapes and dtypes
