@@ -118,7 +118,14 @@ class FloorplanEnvTworoom(gym.Env):
                 render_output_egocentric = render_output_egocentric.transpose(2, 0, 1).copy()
             else:
                 render_output_egocentric = render_output_egocentric.copy()
-            return np.concatenate([render_output_fullroom.flatten(), render_output_egocentric.flatten()]) # returns standardized image
+            
+            # Create coordinate maps for 64x64 grid with values from 0 to 256
+            x_coords = np.linspace(0, 256, 64)
+            y_coords = np.linspace(0, 256, 64)
+            x_grid, y_grid = np.meshgrid(x_coords, y_coords)
+            coord_map = np.stack([x_grid, y_grid], axis=-1)  # Shape: (64, 64, 2)
+            
+            return np.concatenate([render_output_fullroom.flatten(), coord_map.flatten(), render_output_egocentric.flatten(), coord_map.flatten()]) # returns standardized image
         else:
             render_output = self.render_subimage()
             # Transpose from (H,W,C) to (C,H,W) and flatten
@@ -1174,7 +1181,16 @@ class FloorplanEnvTworoom(gym.Env):
 class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
     def reset(self, seed=None):
         self.t = 0
-        rand1 = np.random.rand(2,)
+        rand1 = np.random.rand(2,Tasks like:
+
+“Move north until you reach the edge,”
+
+“If object is in the left room, go there,”
+
+“Is the agent above or below the target?”
+benefit from explicit (x,y) info. CNNs would otherwise need to infer position by stacking convolutional layers, which is indirect and lossy.
+
+)
         # Choose a room (0 or 1) and spawn in its interior
         room_choice = np.random.choice([0, 1])
         if room_choice == 0:
