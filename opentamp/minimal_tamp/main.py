@@ -33,7 +33,7 @@ CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
 
 # min vs max value for training
-MIN_TRAIN_UPDATES_PER_MIN = 50
+MIN_TRAIN_UPDATES_PER_MIN = 25
 MAX_WRITE_UPDATES_PER_MIN = 75
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
@@ -1334,12 +1334,6 @@ class ThreadSafeDataset(Dataset):
         return state, action
     
     def add_samples(self, samples):
-        # Backpressure: if trainer update rate drops below threshold, skip ingestion
-        try:
-            if not self._should_accept_samples():
-                return
-        except Exception:
-            pass
         is_validation = random.random() < self.validation_split # decide whether or not whole sample set is validation or training, prevent leakage
         state_tensors = []
         action_tensors = []
@@ -1410,113 +1404,117 @@ class ThreadSafeDataset(Dataset):
 
         if self.is_sequence.value:
             if is_validation:
-                with self.data_lock:
-                    cap = self._v_state_arr.shape[0]
-                    pos = self._w_val.value % cap
-                    s_seq = state_tensors[-1]
-                    # write state (pad/truncate)
-                    if s_seq.ndim == 1:
-                        s_seq = s_seq.reshape(1, -1)
-                    T = int(min(self._max_seq_len, s_seq.shape[0]))
-                    self._v_state_arr[pos, :, :].fill(np.nan)
-                    self._v_state_arr[pos, :T, :] = s_seq[:T]
-                    # write actions
-                    if self.policy_name == 'hl':
-                        self._v_action_arr[pos, :].fill(-1)
-                        # place actions at their exact timesteps if ts provided
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                            ts_list = t_tensors
-                        else:
-                            ts_list = list(range(T))
-                        a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
-                        for k, ts in enumerate(ts_list[:len(a_seq)]):
-                            if 0 <= int(ts) < self._max_seq_len:
-                                self._v_action_arr[pos, int(ts)] = a_seq[k]
-                    else:
-                        a_seq = np.asarray(action_tensors, dtype=np.float32)
-                        if a_seq.ndim == 1:
-                            a_seq = a_seq.reshape(-1, 1)
-                        self._v_action_arr[pos, :, :].fill(np.nan)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                            ts_list = t_tensors
-                        else:
-                            ts_list = list(range(T))
-                        for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
-                            if 0 <= int(ts) < self._max_seq_len:
-                                self._v_action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
-                    # write ts
-                    self.validation_ts[pos] = t_tensors
-                    self._w_val.value = (self._w_val.value + 1) % (cap * 2)
-                    self._filled_val.value = min(self._filled_val.value + 1, cap)
-                    self.samples_written_val.value = int(self.samples_written_val.value) + 1
-            else:
-                with self.data_lock:
-                    cap = self._state_arr.shape[0]
-                    pos = self._w_train.value % cap
-                    s_seq = state_tensors[-1]
-                    if s_seq.ndim == 1:
-                        s_seq = s_seq.reshape(1, -1)
-                    T = int(min(self._max_seq_len, s_seq.shape[0]))
-                    self._state_arr[pos, :, :].fill(np.nan)
-                    self._state_arr[pos, :T, :] = s_seq[:T]
-                    if self.policy_name == 'hl':
-                        self._action_arr[pos, :].fill(-1)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                            ts_list = t_tensors
-                        else:
-                            ts_list = list(range(T))
-                        a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
-                        for k, ts in enumerate(ts_list[:len(a_seq)]):
-                            if 0 <= int(ts) < self._max_seq_len:
-                                self._action_arr[pos, int(ts)] = a_seq[k]
-                    else:
-                        a_seq = np.asarray(action_tensors, dtype=np.float32)
-                        if a_seq.ndim == 1:
-                            a_seq = a_seq.reshape(-1, 1)
-                        self._action_arr[pos, :, :].fill(np.nan)
-                        if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                            ts_list = t_tensors
-                        else:
-                            ts_list = list(range(T))
-                        for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
-                            if 0 <= int(ts) < self._max_seq_len:
-                                self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
-                    self.ts[pos] = t_tensors
-                    self._w_train.value = (self._w_train.value + 1) % (cap * 2)
-                    self._filled_train.value = min(self._filled_train.value + 1, cap)
-                    # Count one training sample row written
-                    self.samples_written_train.value = int(self.samples_written_train.value) + 1
-        else:
-            if is_validation:
-                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                if self._should_accept_samples():
                     with self.data_lock:
                         cap = self._v_state_arr.shape[0]
                         pos = self._w_val.value % cap
-                        self._v_state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                        s_seq = state_tensors[-1]
+                        # write state (pad/truncate)
+                        if s_seq.ndim == 1:
+                            s_seq = s_seq.reshape(1, -1)
+                        T = int(min(self._max_seq_len, s_seq.shape[0]))
+                        self._v_state_arr[pos, :, :].fill(np.nan)
+                        self._v_state_arr[pos, :T, :] = s_seq[:T]
+                        # write actions
                         if self.policy_name == 'hl':
-                            self._v_action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                            self._v_action_arr[pos, :].fill(-1)
+                            # place actions at their exact timesteps if ts provided
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
+                            for k, ts in enumerate(ts_list[:len(a_seq)]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._v_action_arr[pos, int(ts)] = a_seq[k]
                         else:
-                            self._v_action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
-                        self.validation_ts[pos] = tt
+                            a_seq = np.asarray(action_tensors, dtype=np.float32)
+                            if a_seq.ndim == 1:
+                                a_seq = a_seq.reshape(-1, 1)
+                            self._v_action_arr[pos, :, :].fill(np.nan)
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._v_action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
+                        # write ts
+                        self.validation_ts[pos] = t_tensors
                         self._w_val.value = (self._w_val.value + 1) % (cap * 2)
                         self._filled_val.value = min(self._filled_val.value + 1, cap)
-                        # Count per-row validation write
                         self.samples_written_val.value = int(self.samples_written_val.value) + 1
             else:
-                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                if self._should_accept_samples():
                     with self.data_lock:
                         cap = self._state_arr.shape[0]
                         pos = self._w_train.value % cap
-                        self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                        s_seq = state_tensors[-1]
+                        if s_seq.ndim == 1:
+                            s_seq = s_seq.reshape(1, -1)
+                        T = int(min(self._max_seq_len, s_seq.shape[0]))
+                        self._state_arr[pos, :, :].fill(np.nan)
+                        self._state_arr[pos, :T, :] = s_seq[:T]
                         if self.policy_name == 'hl':
-                            self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                            self._action_arr[pos, :].fill(-1)
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
+                            for k, ts in enumerate(ts_list[:len(a_seq)]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._action_arr[pos, int(ts)] = a_seq[k]
                         else:
-                            self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
-                        self.ts[pos] = tt
+                            a_seq = np.asarray(action_tensors, dtype=np.float32)
+                            if a_seq.ndim == 1:
+                                a_seq = a_seq.reshape(-1, 1)
+                            self._action_arr[pos, :, :].fill(np.nan)
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
+                        self.ts[pos] = t_tensors
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
-                        # Count per-row training write
+                        # Count one training sample row written
                         self.samples_written_train.value = int(self.samples_written_train.value) + 1
+        else:
+            if is_validation:
+                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                    if self._should_accept_samples():
+                        with self.data_lock:
+                            cap = self._v_state_arr.shape[0]
+                            pos = self._w_val.value % cap
+                            self._v_state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                            if self.policy_name == 'hl':
+                                self._v_action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                            else:
+                                self._v_action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                            self.validation_ts[pos] = tt
+                            self._w_val.value = (self._w_val.value + 1) % (cap * 2)
+                            self._filled_val.value = min(self._filled_val.value + 1, cap)
+                            # Count per-row validation write
+                            self.samples_written_val.value = int(self.samples_written_val.value) + 1
+            else:
+                for s, a, tt in zip(state_tensors, action_tensors, t_tensors):
+                    if self._should_accept_samples():
+                        with self.data_lock:
+                            cap = self._state_arr.shape[0]
+                            pos = self._w_train.value % cap
+                            self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                            if self.policy_name == 'hl':
+                                self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                            else:
+                                self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                            self.ts[pos] = tt
+                            self._w_train.value = (self._w_train.value + 1) % (cap * 2)
+                            self._filled_train.value = min(self._filled_train.value + 1, cap)
+                            # Count per-row training write
+                            self.samples_written_train.value = int(self.samples_written_train.value) + 1
 
         # Trigger garbage collection in the manager process after large mutations
         try:
