@@ -1893,7 +1893,7 @@ class PlanServer():
         """
         start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % CYCLE_MIN_LENGTH < CYCLE_MIN_LENGTH / 2):
+            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time - self.time_before_feedback) % CYCLE_MIN_LENGTH < CYCLE_MIN_LENGTH / 2):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
@@ -2385,7 +2385,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % CYCLE_MIN_LENGTH >= CYCLE_MIN_LENGTH / 2):
+            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time - self.time_before_feedback) % CYCLE_MIN_LENGTH >= CYCLE_MIN_LENGTH / 2):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
