@@ -2970,7 +2970,10 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
             _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, env, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
-            stats_dicts.append(stats_dict)
+
+            filtered_stats = {k: v for k, v in stats_dict.items() 
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'}
+            stats_dicts.append(filtered_stats)
 
         # Save stats_dicts to a JSON file
         with open(os.path.join(checkpoint_path, 'stats_dicts.json'), 'w') as f:
