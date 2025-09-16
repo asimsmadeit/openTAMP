@@ -28,6 +28,9 @@ ACTION_SCALE = 10
 IS_TWOIM = True
 OPEN_WORLD = True
 
+ONLY_IN_ROOM = False
+ONLY_OUT_OF_ROOM = False
+
 OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvTworoom(gym.Env):
@@ -578,7 +581,13 @@ class FloorplanEnvTworoom(gym.Env):
                 samps.append(sample)
             samps = np.array(samps)
 
-        rand2 = samps[np.random.randint(0, samps.shape[0])]
+        # Sample target from either in-room or out-of-room particles -- flags for selective metrics
+        if ONLY_IN_ROOM:
+            rand2 = samps[np.random.randint(0, samps.shape[0]/2)]
+        elif ONLY_OUT_OF_ROOM:
+            rand2 = samps[np.random.randint(samps.shape[0]/2, samps.shape[0])]
+        else:
+            rand2 = samps[np.random.randint(0, samps.shape[0])]
 
         # Sample midpoint from same distribution as particle means, ensuring distance >= 2 from all particles
         max_attempts = 100
