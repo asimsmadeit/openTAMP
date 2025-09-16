@@ -958,36 +958,29 @@ class ThreadSafeDataset(Dataset):
         self._attach_arrays_if_needed()
 
     def _should_accept_samples(self):
-        # Allow until trainer starts; then warmup; then gate by trainer speed
-        try:
-            if not self.trainer_started.value:
-                return True
-        except Exception:
-            return True
-        # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
-        try:
-            filled = int(self._filled_train.value)
-        except Exception:
-            filled = 0
-        warmup_threshold = max(2 * int(self.batch_size), 64)
-        if filled < warmup_threshold:
-            return True
-        try:
-            rate = float(self.train_update_rate.value)
-        except Exception:
-            rate = None
-        if rate is None:
-            return True
+        return True
+        # # Allow until trainer starts; then warmup; then gate by trainer speed
+        # if not self.trainer_started.value:
+        #     return True
+        # # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
+        # try:
+        #     filled = int(self._filled_train.value)
+        # except Exception:
+        #     filled = 0
+        # warmup_threshold = max(2 * int(self.batch_size), 64)
+        # if filled < warmup_threshold:
+        #     return True
+        # rate = float(self.train_update_rate.value)
         
-        # adaptively accept or reject samples based on how much data is currently being trained
-        if rate < MIN_TRAIN_UPDATES_PER_MIN:
-            return False
-        elif rate > MAX_WRITE_UPDATES_PER_MIN:
-            return True
-        else:
-            p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
-            r = random.random()
-            return r < p_should_accept
+        # # adaptively accept or reject samples based on how much data is currently being trained
+        # if rate < MIN_TRAIN_UPDATES_PER_MIN:
+        #     return False
+        # elif rate > MAX_WRITE_UPDATES_PER_MIN:
+        #     return True
+        # else:
+        #     p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
+        #     r = random.random()
+        #     return r < p_should_accept
 
     def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
         # Determine per-item shapes and dtypes
@@ -1900,7 +1893,7 @@ class PlanServer():
         """
         start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_train or time.time() - start_time > self.time_before_feedback:
+            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % CYCLE_MIN_LENGTH < CYCLE_MIN_LENGTH / 2):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
@@ -2382,10 +2375,7 @@ class TrainServer():
         print(f"Model {self.policy_name} using device: {self.device}")
         self.model.to(self.device)
         # Signal dataset that the trainer has started so datasets can enable backpressure
-        try:
-            self.shared_dataset.trainer_started.value = True
-        except Exception:
-            pass
+        self.shared_dataset.trainer_started.value = True
         
         # Create optimizer outside the loop to maintain persistent state
         if self.policy_name[:2] == 'hl':
@@ -2395,7 +2385,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_feedback or time.time() - start_time > self.time_before_feedback:
+            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time) % CYCLE_MIN_LENGTH >= CYCLE_MIN_LENGTH / 2):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
