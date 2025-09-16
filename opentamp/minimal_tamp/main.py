@@ -1930,7 +1930,7 @@ class PlanServer():
 
                 # populate each training job
                 for pol_name, pol_samples in samples.items():
-                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP and self.shared_datasets[pol_name].should_accept_samples(): # check that a sample doesn't start after the max policy horizon
+                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP and self.shared_datasets[pol_name]._should_accept_samples(): # check that a sample doesn't start after the max policy horizon
                         self.shared_datasets[pol_name].add_samples(pol_samples)
 
                 if DEBUG:
