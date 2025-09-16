@@ -958,29 +958,21 @@ class ThreadSafeDataset(Dataset):
         self._attach_arrays_if_needed()
 
     def _should_accept_samples(self):
-        return True
-        # # Allow until trainer starts; then warmup; then gate by trainer speed
-        # if not self.trainer_started.value:
-        #     return True
-        # # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
-        # try:
-        #     filled = int(self._filled_train.value)
-        # except Exception:
-        #     filled = 0
-        # warmup_threshold = max(2 * int(self.batch_size), 64)
-        # if filled < warmup_threshold:
-        #     return True
-        # rate = float(self.train_update_rate.value)
+        # Allow until trainer starts;then warmup; then gate by trainer speed
+        if not self.trainer_started.value:
+            return True
+        # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
+        rate = float(self.train_update_rate.value)
         
-        # # adaptively accept or reject samples based on how much data is currently being trained
-        # if rate < MIN_TRAIN_UPDATES_PER_MIN:
-        #     return False
-        # elif rate > MAX_WRITE_UPDATES_PER_MIN:
-        #     return True
-        # else:
-        #     p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
-        #     r = random.random()
-        #     return r < p_should_accept
+        # adaptively accept or reject samples based on how much data is currently being trained
+        if rate < MIN_TRAIN_UPDATES_PER_MIN:
+            return False
+        elif rate > MAX_WRITE_UPDATES_PER_MIN:
+            return True
+        else:
+            p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
+            r = random.random()
+            return r < p_should_accept
 
     def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
         # Determine per-item shapes and dtypes
@@ -1893,7 +1885,7 @@ class PlanServer():
         """
         start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time - self.time_before_feedback) % CYCLE_MIN_LENGTH < CYCLE_MIN_LENGTH / 2):
+            if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
@@ -1938,7 +1930,7 @@ class PlanServer():
 
                 # populate each training job
                 for pol_name, pol_samples in samples.items():
-                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP: # check that a sample doesn't start after the max policy horizon
+                    if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP and self.shared_datasets[pol_name].should_accept_samples(): # check that a sample doesn't start after the max policy horizon
                         self.shared_datasets[pol_name].add_samples(pol_samples)
 
                 if DEBUG:
@@ -2385,7 +2377,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
-            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback and (time.time() - start_time - self.time_before_feedback) % CYCLE_MIN_LENGTH >= CYCLE_MIN_LENGTH / 2):
+            if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback):
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
