@@ -973,21 +973,22 @@ class ThreadSafeDataset(Dataset):
         self._attach_arrays_if_needed()
 
     def _should_accept_samples(self):
+        return True
         # Allow until trainer starts;then warmup; then gate by trainer speed
-        if not self.trainer_started.value:
-            return True
-        # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
-        rate = float(self.train_update_rate.value)
+        # if not self.trainer_started.value:
+        #     return True
+        # # Allow warmup until we have a modest buffer; otherwise gate by trainer speed
+        # rate = float(self.train_update_rate.value)
         
-        # adaptively accept or reject samples based on how much data is currently being trained
-        if rate < MIN_TRAIN_UPDATES_PER_MIN:
-            return False
-        elif rate > MAX_WRITE_UPDATES_PER_MIN:
-            return True
-        else:
-            p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
-            r = random.random()
-            return r < p_should_accept
+        # # adaptively accept or reject samples based on how much data is currently being trained
+        # if rate < MIN_TRAIN_UPDATES_PER_MIN:
+        #     return False
+        # elif rate > MAX_WRITE_UPDATES_PER_MIN:
+        #     return True
+        # else:
+        #     p_should_accept = (rate - MIN_TRAIN_UPDATES_PER_MIN) / (MAX_WRITE_UPDATES_PER_MIN - MIN_TRAIN_UPDATES_PER_MIN)
+        #     r = random.random()
+        #     return r < p_should_accept
 
     def _ensure_buffers(self, is_validation, example_state, example_action, is_sequence):
         # Determine per-item shapes and dtypes
