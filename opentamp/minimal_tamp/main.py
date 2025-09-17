@@ -462,6 +462,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # Update observation
         observation = next_observation
 
+    if earliest_success_time is None:
+        # defaults to end of episode if not success
+        earliest_success_time = time.time() - episode_start_time
+
     stats_dict = env.compute_stats_dict()
     # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
 
