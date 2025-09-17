@@ -31,7 +31,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
-PROB_FAILURE_FEEDBACK = 0.5
+PROB_FAILURE_FEEDBACK = 1.0
 
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
@@ -179,6 +179,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     action_change_history = []
 
     # Rollout using the learned model
+    episode_start_time = time.time()
+    earliest_success_time = None
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
@@ -454,6 +456,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         past_task_param = hl_param
         past_action = action
 
+        if env.is_success() and earliest_success_time is None:
+            earliest_success_time = time.time() - episode_start_time
+
         # Update observation
         observation = next_observation
 
@@ -519,6 +524,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
     stats_dict['num_steps'] = len(frames)
+    try:
+        stats_dict['earliest_success_time'] = float(earliest_success_time)
+        print(f"Earliest success time: {earliest_success_time}")
+    except Exception:
+        pass
     
     if return_frames:
         return observations, actions, states, is_success, stats_dict, frames
