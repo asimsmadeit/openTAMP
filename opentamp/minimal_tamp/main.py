@@ -462,9 +462,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # Update observation
         observation = next_observation
 
-    if earliest_success_time is None:
-        # defaults to end of episode if not success
-        earliest_success_time = time.time() - episode_start_time
+    # if earliest_success_time is None:
+    #     # defaults to end of episode if not success
+    #     earliest_success_time = time.time() - episode_start_time
 
     stats_dict = env.compute_stats_dict()
     # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
@@ -1582,27 +1582,52 @@ class ThreadSafeDataset(Dataset):
     def get_validation_subset(self):
         self.load_normalization()
         self._attach_arrays_if_needed()
-        with self.data_lock:
-            if self._v_state_arr is None or self._v_action_arr is None:
-                return None, None
-            cap = self._v_state_arr.shape[0]
-            filled = int(self._filled_val.value)
-            if filled == 0:
-                return None, None
-            idxs = np.random.randint(0, filled, size=min(self.batch_size, filled))
-            # map to ring
-            start = (int(self._w_val.value) - filled) % (cap * 2)
-            selected_states = []
-            selected_actions = []
-            selected_ts = []
-            for off in idxs:
-                i = (start + int(off)) % cap
-                s = self._v_state_arr[i].copy()
-                a = self._v_action_arr[i].copy()
-                t = self.validation_ts[i]
-                selected_states.append(self.normalize_state(torch.tensor(s)))
-                selected_actions.append(self.normalize_action(torch.tensor(a)))
-                selected_ts.append(t)
+        if self._v_state_arr is None or self._v_action_arr is None:
+            return None, None
+        cap = self._v_state_arr.shape[0]
+        filled = int(self._filled_val.value)
+        if filled == 0:
+            return None, None
+        # map to ring
+        start = (int(self._w_val.value) - filled) % (cap * 2)
+        selected_states = []
+        selected_actions = []
+        selected_ts = []
+        batch_size = min(self.batch_size, filled)
+        for _ in range(batch_size):
+            # Generate random index within filled range, resampling until it's not the current write position
+            i = np.random.randint(0, filled)
+            # Calculate write position in the ring buffer
+            write_pos = self._w_val.value % cap
+            
+            # Avoid selecting from the next 10% of the dataset ahead of write position
+            exclusion_size = max(1, filled // 10)  # At least 1 sample to exclude
+            
+            # Calculate exclusion range accounting for ring buffer wraparound
+            exclusion_start = write_pos
+            exclusion_end = (write_pos + exclusion_size) % cap
+            
+            # Check if actual_idx falls in exclusion zone
+            if exclusion_start <= exclusion_end:
+                # No wraparound case
+                in_exclusion = exclusion_start <= i < exclusion_end
+            else:
+                # Wraparound case
+                in_exclusion = i >= exclusion_start or i < exclusion_end
+            
+            while in_exclusion:
+                i = np.random.randint(0, filled)
+                if exclusion_start <= exclusion_end:
+                    in_exclusion = exclusion_start <= i < exclusion_end
+                else:
+                    in_exclusion = i >= exclusion_start or i < exclusion_end
+            
+            s = self._v_state_arr[i].copy()
+            a = self._v_action_arr[i].copy()
+            t = self.validation_ts[i]
+            selected_states.append(self.normalize_state(torch.tensor(s)))
+            selected_actions.append(self.normalize_action(torch.tensor(a)))
+            selected_ts.append(t)
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
@@ -1708,26 +1733,42 @@ class ThreadSafeDataset(Dataset):
     def get_random_subset(self):
         self.load_normalization()
         self._attach_arrays_if_needed()
-        with self.data_lock:
-            if self._state_arr is None or self._action_arr is None:
-                return None, None
-            cap = self._state_arr.shape[0]
-            filled = int(self._filled_train.value)
-            if filled == 0:
-                return None, None
-            idxs = np.random.randint(0, filled, size=min(self.batch_size, filled))
-            start = (int(self._w_train.value) - filled) % (cap * 2)
-            selected_states = []
-            selected_actions = []
-            selected_ts = []
-            for off in idxs:
-                i = (start + int(off)) % cap
-                s = self._state_arr[i].copy()
-                a = self._action_arr[i].copy()
-                t = self.ts[i]
-                selected_states.append(self.normalize_state(torch.tensor(s, device=self.device)))
-                selected_actions.append(self.normalize_action(torch.tensor(a, device=self.device)))
-                selected_ts.append(t)
+        if self._state_arr is None or self._action_arr is None:
+            return None, None
+        cap = self._state_arr.shape[0]
+        filled = int(self._filled_train.value)
+        if filled == 0:
+            return None, None
+        selected_states = []
+        selected_actions = []
+        selected_ts = []
+        batch_size = min(self.batch_size, filled)
+        for _ in range(batch_size):
+            i = np.random.randint(0, filled)
+            # Calculate write position in the ring buffer
+            write_pos = self._w_val.value % cap
+            
+            # Avoid selecting from the next 10% of the dataset ahead of write position
+            exclusion_size = max(1, filled // 10)  # At least 1 sample to exclude
+            
+            # Calculate exclusion range accounting for ring buffer wraparound
+            exclusion_start = write_pos
+            exclusion_end = (write_pos + exclusion_size) % cap
+            
+            # Check if actual_idx falls in exclusion zone
+            if exclusion_start <= exclusion_end:
+                # No wraparound case
+                in_exclusion = exclusion_start <= i < exclusion_end
+            else:
+                # Wraparound case
+                in_exclusion = i >= exclusion_start or i < exclusion_end
+            
+            while in_exclusion:
+                i = np.random.randint(0, filled)
+                if exclusion_start <= exclusion_end:
+                    in_exclusion = exclusion_start <= i < exclusion_end
+                else:
+                    in_exclusion = i >= exclusion_start or i < exclusion_end
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
