@@ -1746,7 +1746,7 @@ class ThreadSafeDataset(Dataset):
         for _ in range(batch_size):
             i = np.random.randint(0, filled)
             # Calculate write position in the ring buffer
-            write_pos = self._w_val.value % cap
+            write_pos = self._w_train.value % cap
             
             # Avoid selecting from the next 10% of the dataset ahead of write position
             exclusion_size = max(1, filled // 10)  # At least 1 sample to exclude
@@ -1755,7 +1755,7 @@ class ThreadSafeDataset(Dataset):
             exclusion_start = write_pos
             exclusion_end = (write_pos + exclusion_size) % cap
             
-            # Check if actual_idx falls in exclusion zone
+            # Check if i falls in exclusion zone
             if exclusion_start <= exclusion_end:
                 # No wraparound case
                 in_exclusion = exclusion_start <= i < exclusion_end
@@ -1769,6 +1769,13 @@ class ThreadSafeDataset(Dataset):
                     in_exclusion = exclusion_start <= i < exclusion_end
                 else:
                     in_exclusion = i >= exclusion_start or i < exclusion_end
+
+            s = self._state_arr[i].copy()
+            a = self._action_arr[i].copy()
+            t = self.ts[i]
+            selected_states.append(self.normalize_state(torch.tensor(s)))
+            selected_actions.append(self.normalize_action(torch.tensor(a)))
+            selected_ts.append(t)
 
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
