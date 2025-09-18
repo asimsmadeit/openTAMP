@@ -31,7 +31,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
-PROB_FAILURE_FEEDBACK = 1.0
+PROB_FAILURE_FEEDBACK = 0.2
 
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
@@ -2534,20 +2534,21 @@ class TrainServer():
                         if self.policy_name[:2] == 'hl':
                             torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                         optimizer.step()
+
                         # --- Update trainer throughput metric (updates per minute) ---
-                        now_ts = time.time()
-                        self._update_times.append(now_ts)
-                        # Drop entries older than 60s
-                        cutoff = now_ts - 60.0
-                        while self._update_times and self._update_times[0] < cutoff:
-                            self._update_times.popleft()
-                        if now_ts - self._last_rate_update_time > 0.5:
-                            try:
-                                # Number of updates in the last 60 seconds
-                                self.shared_dataset.train_update_rate.value = float(len(self._update_times))
-                            except Exception:
-                                pass
-                            self._last_rate_update_time = now_ts
+                        # now_ts = time.time()
+                        # self._update_times.append(now_ts)
+                        # # Drop entries older than 60s
+                        # cutoff = now_ts - 60.0
+                        # while self._update_times and self._update_times[0] < cutoff:
+                        #     self._update_times.popleft()
+                        # if now_ts - self._last_rate_update_time > 0.5:
+                        #     try:
+                        #         # Number of updates in the last 60 seconds
+                        #         self.shared_dataset.train_update_rate.value = float(len(self._update_times))
+                        #     except Exception:
+                        #         pass
+                        #     self._last_rate_update_time = now_ts
                         
                         self.losses.append(loss.item())
                         
