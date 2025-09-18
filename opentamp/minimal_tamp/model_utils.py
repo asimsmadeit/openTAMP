@@ -517,6 +517,327 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             weight = self.class_weights.to(logits.device)
         return nn.functional.cross_entropy(logits, target, weight=weight)
 
+class ImagePairVecFusionTransformerNetMSE(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, num_heads=4, num_layers=2, max_seq_len=150, dropout=0.1):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+        self.d_model = cnn_latent_dim
+        self.max_seq_len = max_seq_len
+
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8,8)),
+            nn.Flatten(),
+        )
+
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8,8)),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, self.d_model))
+        self.input_norm = nn.LayerNorm(self.d_model)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=self.d_model,
+            nhead=num_heads,
+            dim_feedforward=self.d_model * 4,
+            dropout=dropout,
+            batch_first=True,
+            norm_first=True,
+        )
+        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+
+        self.output_head = nn.Sequential(
+            nn.Linear(self.d_model + cnn_latent_dim, self.d_model),
+            nn.ReLU(inplace=True),
+            nn.Linear(self.d_model, self.d_model),
+            nn.ReLU(inplace=True),
+            nn.Linear(self.d_model, output_dim)
+        )
+        self.lr = 3e-4
+        self.apply(self.init_weights)
+
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def forward(self, x, is_sequential=True):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+
+        batch, seq, _ = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        img_feats1 = self.cnn_conv1(imgs1)
+        img_feats2 = self.cnn_conv2(imgs2)
+        img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
+        img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+
+        key_padding_mask = torch.zeros(batch, seq, dtype=torch.bool, device=x_unpacked.device)
+        for i in range(batch):
+            valid = int(lengths[i].item())
+            if valid < seq:
+                key_padding_mask[i, valid:] = True
+
+        pe = self.positional_encoding[:, :seq, :].to(fused_features.device)
+        tf_in = self.input_norm(fused_features + pe)
+        enc_out = self.transformer(tf_in, src_key_padding_mask=key_padding_mask)
+
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        last_valid_indices = lengths - 1
+        enc_last = enc_out[batch_indices, last_valid_indices, :]
+        last_fused = fused_features[batch_indices, last_valid_indices, :]
+        x_out_with_skip = torch.cat([enc_last, last_fused], dim=-1)
+        output = self.output_head(x_out_with_skip)
+        if added_batch_dim:
+            output = output.squeeze(0)
+        return output
+
+    def predict_as_discrete(self, x, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(output, dim=-1)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        output = self.forward(x, is_sequential)
+        return nn.functional.mse_loss(output, target)
+
+class ImagePairVecFusionTransformerNetCrossEntropy(nn.Module):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, num_heads=4, num_layers=2, max_seq_len=150, dropout=0.1):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+        self.d_model = cnn_latent_dim
+        self.max_seq_len = max_seq_len
+
+        self.cnn_conv1 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8,8)),
+            nn.Flatten(),
+        )
+
+        self.cnn_conv2 = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8,8)),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        self.cnn_linear1 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_linear2 = nn.Sequential(
+            nn.Linear(n_flat, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+        )
+
+        self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, self.d_model))
+        self.input_norm = nn.LayerNorm(self.d_model)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=self.d_model,
+            nhead=num_heads,
+            dim_feedforward=self.d_model * 4,
+            dropout=dropout,
+            batch_first=True,
+            norm_first=True,
+        )
+        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+
+        self.output_head = nn.Sequential(
+            nn.Linear(self.d_model + cnn_latent_dim, self.d_model),
+            nn.ReLU(inplace=True),
+            nn.Linear(self.d_model, self.d_model),
+            nn.ReLU(inplace=True),
+            nn.Linear(self.d_model, output_dim)
+        )
+        self.lr = 3e-4
+        self.apply(self.init_weights)
+        self.use_class_weights = False
+        self.class_weights = None
+
+    def _create_positional_encoding(self, max_seq_len, d_model):
+        position = torch.arange(max_seq_len).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
+        pos_encoding = torch.zeros(max_seq_len, d_model)
+        pos_encoding[:, 0::2] = torch.sin(position * div_term)
+        pos_encoding[:, 1::2] = torch.cos(position * div_term)
+        return pos_encoding.unsqueeze(0)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def forward(self, x, is_sequential=True):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]])
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+
+        batch, seq, _ = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        img_feats1 = self.cnn_conv1(imgs1)
+        img_feats2 = self.cnn_conv2(imgs2)
+        img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
+        img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+
+        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+
+        key_padding_mask = torch.zeros(batch, seq, dtype=torch.bool, device=x_unpacked.device)
+        for i in range(batch):
+            valid = int(lengths[i].item())
+            if valid < seq:
+                key_padding_mask[i, valid:] = True
+
+        pe = self.positional_encoding[:, :seq, :].to(fused_features.device)
+        tf_in = self.input_norm(fused_features + pe)
+        enc_out = self.transformer(tf_in, src_key_padding_mask=key_padding_mask)
+
+        batch_indices = torch.arange(batch, device=x_unpacked.device)
+        last_valid_indices = lengths - 1
+        enc_last = enc_out[batch_indices, last_valid_indices, :]
+        last_fused = fused_features[batch_indices, last_valid_indices, :]
+        x_out_with_skip = torch.cat([enc_last, last_fused], dim=-1)
+        logits = self.output_head(x_out_with_skip)
+        if added_batch_dim:
+            logits = logits.squeeze(0)
+        return logits
+
+    def predict_as_discrete(self, x, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        _, predicted_class = torch.max(logits, dim=-1)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True):
+        logits = self.forward(x, is_sequential)
+        target = target.long()
+        target = target.reshape(-1)
+        weight = None
+        if self.use_class_weights and self.class_weights is not None:
+            weight = self.class_weights.to(logits.device)
+        return nn.functional.cross_entropy(logits, target, weight=weight)
+
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=64, num_layers=1, max_seq_len=20):
         super().__init__()
