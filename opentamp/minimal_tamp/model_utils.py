@@ -590,7 +590,7 @@ class ImagePairVecFusionTransformerNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(self.d_model, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-4
         self.apply(self.init_weights)
 
     def _create_positional_encoding(self, max_seq_len, d_model):
@@ -747,7 +747,7 @@ class ImagePairVecFusionTransformerNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(self.d_model, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
