@@ -31,7 +31,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 PROB_USE_TRAJECTORY = 0.95
-PROB_FAILURE_FEEDBACK = 0.25
+PROB_FAILURE_FEEDBACK = 1.0
 
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
@@ -1114,7 +1114,7 @@ class ThreadSafeDataset(Dataset):
         feat_dim = img_dim + vec_dim if (img_dim + vec_dim) > 0 else (self._feat_start if self._feat_start > 0 else 1)
 
         # Sequence detection and length
-        if hasattr(model, 'lstm'):
+        if hasattr(model, 'lstm') or hasattr(model, 'transformer'):
             self.is_sequence.value = True
             self._max_seq_len = MAX_POLICY_TIMESTEP
 
