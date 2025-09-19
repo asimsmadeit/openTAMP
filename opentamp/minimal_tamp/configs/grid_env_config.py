@@ -38,7 +38,7 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     seen_mask = state[-(10000 + 5000):-10000]
     # Keep only particles whose corresponding mask value == 0 (i.e., unseen)
     seen_target = False
-    if env.is_in_view(env.target):
+    if env.has_seen_target:
         seen_target = True
         x0_particles = np.array([env.target.copy()] * 5000) # become certain of target location, at the true location
     if not seen_target:
@@ -85,15 +85,15 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImagePairVecLSTMNetCrossEntropy((3, 64, 64), 6, 4),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_found_target': ImagePairVecLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_unfound_target': ImagePairVecLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecLSTMNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_vantage_and_observe': ImagePairVecMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_found_target': ImagePairVecMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_unfound_target': ImagePairVecMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_other_room': ImagePairVecMLPNetMSE((3, 64, 64), 8, 2),
+        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 6, 4),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
+        'hl_param_navigate_to_found_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
+        'hl_param_navigate_to_unfound_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'navigate_to_other_room': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
