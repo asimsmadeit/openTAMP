@@ -38,9 +38,11 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     seen_mask = state[-(10000 + 5000):-10000]
     # Keep only particles whose corresponding mask value == 0 (i.e., unseen)
     seen_target = False
-    if env.has_seen_target:
-        seen_target = True
-        x0_particles = np.array([env.target.copy()] * 5000) # become certain of target location, at the true location
+    for i in range(5000):
+        if np.linalg.norm(x0_particles_all[i] - env.target) < 0.1 and seen_mask[i] == 1:
+            seen_target = True
+            x0_particles = np.array([env.target.copy()] * 5000) # become certain of target location, at the true location
+            break
     if not seen_target:
         if seen_mask.shape[0] == 5000:
             unseen_mask = (seen_mask == 0)
@@ -104,10 +106,10 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 64,
     'num_rollout_servers': 8,
-    'time_before_train': 30 * 60,      # seconds
-    'time_before_rollout': 35 * 60,    # seconds
-    'time_before_feedback': 40 * 60,  # seconds
-    'total_run_time': 180 * 60,         # seconds
+    'time_before_train': 15 * 60,      # seconds
+    'time_before_rollout': 20 * 60,    # seconds
+    'time_before_feedback': 25 * 60,  # seconds
+    'total_run_time': 60 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
