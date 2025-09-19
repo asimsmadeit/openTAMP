@@ -10,7 +10,7 @@ import copy
 import matplotlib.pyplot as plt
 from collections import OrderedDict, deque
 import torch.nn as nn
-from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE, ADD_NOOP
+from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 import glob
@@ -36,6 +36,8 @@ PROB_FAILURE_FEEDBACK = 0.2
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
 MAX_WRITE_UPDATES_PER_MIN = 75
+
+ADD_NOOP = False
 
 print('BACKWARD_SAMPLE', BACKWARD_SAMPLE)
 
