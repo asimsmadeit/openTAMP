@@ -1104,14 +1104,14 @@ class FloorplanEnvTworoom(gym.Env):
         return np.concatenate([self.position, self.target, self.midpoint, np.array([1.0 if self.seen_explore_locations[i] else 0.0 for i in range(len(self.explore_locations))]), seen_mask_as_float, self.particles.flatten()])
     
     def is_success(self):
-        return bool(np.linalg.norm(self.position - self.target) < 0.5 or ((np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 and self.seen_particle_mask.mean() >= 0.45)) and np.linalg.norm(self.position - self.midpoint) < 0.5)
+        return bool(np.linalg.norm(self.position - self.target) < 0.5 or ((np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 and self.seen_particle_mask.mean() >= 0.475)) and np.linalg.norm(self.position - self.midpoint) < 0.5)
 
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
                 'pre': lambda hl_param: (
                     len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 
-                        and not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45)
+                        and not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.475)
                 ),
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(hl_param) < 0.5,
             },
@@ -1124,8 +1124,8 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.midpoint) < 0.5,
             },
             'navigate_to_other_room': {
-                'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 500 or (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45))
-                            and (not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.45) or (
+                'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 250 or (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.475))
+                            and (not (self.is_in_view(self.target) or self.seen_particle_mask.mean() >= 0.475) or (
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) >= 0.5 or not self.in_same_room(self.position, self.midpoint)) and 
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
                             )),

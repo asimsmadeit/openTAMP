@@ -346,19 +346,19 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         if curr_room == 1:
             # Check if 10% of belief samples are in room 1 (x < 8 and y < 8)
             samples_in_room1 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] < 8) & (beliefs[:, 0] >= -9.0) & (beliefs[:, 1] >= -9.0))
-            return (samples_in_room1 / len(beliefs)) >= 0.1
+            return (samples_in_room1 / len(beliefs)) >= 0.05
         elif curr_room == 2:
             # Check if 10% of belief samples are in room 2 (x >= 8 and y < 8)
             samples_in_room2 = np.sum((beliefs[:, 0] >= 8) & (beliefs[:, 1] < 8))
-            return (samples_in_room2 / len(beliefs)) >= 0.1
+            return (samples_in_room2 / len(beliefs)) >= 0.05
         elif curr_room == 3:
             # Check if 10% of belief samples are in room 3 (x >= 8 and y >= 8)
             samples_in_room3 = np.sum((beliefs[:, 0] >= 8) & (beliefs[:, 1] >= 8))
-            return (samples_in_room3 / len(beliefs)) >= 0.1
+            return (samples_in_room3 / len(beliefs)) >= 0.05
         else:  # curr_room == 4
             # Check if 10% of belief samples are in room 4 (x < 8 and y >= 8)
             samples_in_room4 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] >= 8))
-            return (samples_in_room4 / len(beliefs)) >= 0.1
+            return (samples_in_room4 / len(beliefs)) >= 0.05
     
     def env_step(self, env, plan, a_num):
         # get state, roll out, then create new plan object and reset_to_state(x0)
@@ -581,19 +581,19 @@ class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
         if curr_room == 1:
             # Check if belief samples are in room 1 (x < 8, y < 8)
             samples_in_room1 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] < 8))
-            return (samples_in_room1 / len(beliefs)) >= 0.1
+            return (samples_in_room1 / len(beliefs)) >= 0.05
         elif curr_room == 2:
             # Check if belief samples are in room 2 (x >= 8, y < 8)
             samples_in_room2 = np.sum((beliefs[:, 0] >= 8) & (beliefs[:, 1] < 8))
-            return (samples_in_room2 / len(beliefs)) >= 0.1
+            return (samples_in_room2 / len(beliefs)) >= 0.05
         elif curr_room == 3:
             # Check if belief samples are in room 3 (x >= 8, y >= 8)
             samples_in_room3 = np.sum((beliefs[:, 0] >= 8) & (beliefs[:, 1] >= 8))
-            return (samples_in_room3 / len(beliefs)) >= 0.1
+            return (samples_in_room3 / len(beliefs)) >= 0.05
         else:  # curr_room == 4
             # Check if belief samples are in room 4 (x < 8, y >= 8)
             samples_in_room4 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] >= 8))
-            return (samples_in_room4 / len(beliefs)) >= 0.1
+            return (samples_in_room4 / len(beliefs)) >= 0.05
         
     def gen_additional_failure_preds(self, plan, act_num, env, current_room_num):
         # Determine room parameters based on current room
