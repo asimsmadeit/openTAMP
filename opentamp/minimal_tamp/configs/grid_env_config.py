@@ -87,15 +87,15 @@ config = {
     'custom_plan_logic_cls': SimpleNavCustomPlanLogic,
     'custom_rollout_logic_cls': SimpleNavCustomRolloutLogicOneRoom,
     'model_dict': {
-        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 6, 4),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_found_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_unfound_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
-        'navigate_to_other_room': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 4, 4),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_found_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_unfound_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
+        'navigate_to_other_room': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
     } if IS_TWOROOM else {
         'hl': ImageVecLSTMNetCrossEntropy((3, 64, 64), 3, 2),
         'hl_param_navigate_to_vantage_and_observe': ImageVecLSTMNetMSE((3, 64, 64), 3, 2),
@@ -106,10 +106,10 @@ config = {
     # Experiment control parameters
     'num_plan_servers': 64,
     'num_rollout_servers': 8,
-    'time_before_train': 15 * 60,      # seconds
-    'time_before_rollout': 20 * 60,    # seconds
-    'time_before_feedback': 25 * 60,  # seconds
-    'total_run_time': 60 * 60,         # seconds
+    'time_before_train': 30 * 60,      # seconds
+    'time_before_rollout': 35 * 60,    # seconds
+    'time_before_feedback': 45 * 60,  # seconds
+    'total_run_time': 180 * 60,         # seconds
     'recur_hl': True,
     'use_cuda_if_avail': True,        # Whether to use CUDA if available
     'num_gpu': 2,
