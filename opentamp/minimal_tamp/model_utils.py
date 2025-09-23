@@ -2066,7 +2066,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
         # Final MLP on fused features
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
+            nn.Linear(cnn_latent_dim, hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, hidden_dim),
             nn.ReLU(inplace=True),
