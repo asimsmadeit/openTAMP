@@ -1929,7 +1929,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2081,7 +2081,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2193,7 +2193,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-4
+        self.lr = 3e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
@@ -2250,8 +2250,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
-        fused_features = torch.cat([fused_features, vec], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
+        fused_features = torch.cat([fused_features, vec], dim=-1)
         lstm_input = self.lstm_input_dropout(fused_features)
 
         if packed:
