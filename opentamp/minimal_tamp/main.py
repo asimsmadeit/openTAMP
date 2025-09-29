@@ -746,6 +746,7 @@ class ThreadSafeDataset(Dataset):
     def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100, model=None):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
+        self._alloc_lock = manager.Lock()
         # ts stays as a manager list for masks/indices; states/actions are moved to shared memory buffers
         self.ts = manager.list([None] * max_size)
         self.max_size = max_size
@@ -1031,73 +1032,77 @@ class ThreadSafeDataset(Dataset):
 
         if not is_validation:
             # Training buffers: try to attach via registry; else allocate and register
-            if self._state_arr is None:
-                meta = self._shm_meta.get(train_state_key, None)
-                if meta is not None:
-                    self._state_shm_name = meta.get('name')
-                    self._state_shape = tuple(meta.get('shape'))
-                    self._state_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
-                    shm, arr = self._alloc_shm('state_train', (cap,) + state_item_shape, state_dtype)
-                    self._state_shm = shm
-                    self._state_arr = arr
-                    self._state_shm_name = shm.name
-                    self._state_shape = arr.shape
-                    self._state_dtype = np.dtype(state_dtype).str
-                    self._shm_meta[train_state_key] = {'name': self._state_shm_name, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
-            if self._action_arr is None:
-                meta = self._shm_meta.get(train_action_key, None)
-                if meta is not None:
-                    self._action_shm_name = meta.get('name')
-                    self._action_shape = tuple(meta.get('shape'))
-                    self._action_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
-                    shm, arr = self._alloc_shm('action_train', (cap,) + action_item_shape, action_dtype)
-                    self._action_shm = shm
-                    self._action_arr = arr
-                    self._action_shm_name = shm.name
-                    self._action_shape = arr.shape
-                    self._action_dtype = np.dtype(action_dtype).str
-                    self._shm_meta[train_action_key] = {'name': self._action_shm_name, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
+            # Serialize allocation/attach to avoid SharedMemory races across processes
+            with self._alloc_lock:
+                if self._state_arr is None:
+                    meta = self._shm_meta.get(train_state_key, None)
+                    if meta is not None:
+                        self._state_shm_name = meta.get('name')
+                        self._state_shape = tuple(meta.get('shape'))
+                        self._state_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
+                        shm, arr = self._alloc_shm('state_train', (cap,) + state_item_shape, state_dtype)
+                        self._state_shm = shm
+                        self._state_arr = arr
+                        self._state_shm_name = shm.name
+                        self._state_shape = arr.shape
+                        self._state_dtype = np.dtype(state_dtype).str
+                        self._shm_meta[train_state_key] = {'name': self._state_shm_name, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
+                if self._action_arr is None:
+                    meta = self._shm_meta.get(train_action_key, None)
+                    if meta is not None:
+                        self._action_shm_name = meta.get('name')
+                        self._action_shape = tuple(meta.get('shape'))
+                        self._action_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
+                        shm, arr = self._alloc_shm('action_train', (cap,) + action_item_shape, action_dtype)
+                        self._action_shm = shm
+                        self._action_arr = arr
+                        self._action_shm_name = shm.name
+                        self._action_shape = arr.shape
+                        self._action_dtype = np.dtype(action_dtype).str
+                        self._shm_meta[train_action_key] = {'name': self._action_shm_name, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
         else:
             # Validation buffers (size max_size//4)
             vcap_base = max(1, self.max_size // 4)
-            if self._v_state_arr is None:
-                meta = self._shm_meta.get(val_state_key, None)
-                if meta is not None:
-                    self._v_state_shm_name = meta.get('name')
-                    self._v_state_shape = tuple(meta.get('shape'))
-                    self._v_state_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
-                    shm, arr = self._alloc_shm('state_val', (cap,) + state_item_shape, state_dtype)
-                    self._v_state_shm = shm
-                    self._v_state_arr = arr
-                    self._v_state_shm_name = shm.name
-                    self._v_state_shape = arr.shape
-                    self._v_state_dtype = np.dtype(state_dtype).str
-                    self._shm_meta[val_state_key] = {'name': self._v_state_shm_name, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
-            if self._v_action_arr is None:
-                meta = self._shm_meta.get(val_action_key, None)
-                if meta is not None:
-                    self._v_action_shm_name = meta.get('name')
-                    self._v_action_shape = tuple(meta.get('shape'))
-                    self._v_action_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
-                    shm, arr = self._alloc_shm('action_val', (cap,) + action_item_shape, action_dtype)
-                    self._v_action_shm = shm
-                    self._v_action_arr = arr
-                    self._v_action_shm_name = shm.name
-                    self._v_action_shape = arr.shape
-                    self._v_action_dtype = np.dtype(action_dtype).str
-                    self._shm_meta[val_action_key] = {'name': self._v_action_shm_name, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
+            # Serialize allocation/attach to avoid SharedMemory races across processes
+            with self._alloc_lock:
+                if self._v_state_arr is None:
+                    meta = self._shm_meta.get(val_state_key, None)
+                    if meta is not None:
+                        self._v_state_shm_name = meta.get('name')
+                        self._v_state_shape = tuple(meta.get('shape'))
+                        self._v_state_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
+                        shm, arr = self._alloc_shm('state_val', (cap,) + state_item_shape, state_dtype)
+                        self._v_state_shm = shm
+                        self._v_state_arr = arr
+                        self._v_state_shm_name = shm.name
+                        self._v_state_shape = arr.shape
+                        self._v_state_dtype = np.dtype(state_dtype).str
+                        self._shm_meta[val_state_key] = {'name': self._v_state_shm_name, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
+                if self._v_action_arr is None:
+                    meta = self._shm_meta.get(val_action_key, None)
+                    if meta is not None:
+                        self._v_action_shm_name = meta.get('name')
+                        self._v_action_shape = tuple(meta.get('shape'))
+                        self._v_action_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
+                        shm, arr = self._alloc_shm('action_val', (cap,) + action_item_shape, action_dtype)
+                        self._v_action_shm = shm
+                        self._v_action_arr = arr
+                        self._v_action_shm_name = shm.name
+                        self._v_action_shape = arr.shape
+                        self._v_action_dtype = np.dtype(action_dtype).str
+                        self._shm_meta[val_action_key] = {'name': self._v_action_shm_name, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
 
     def _init_buffers_from_model(self, model):
         # Derive feature dims from model (image + vector)

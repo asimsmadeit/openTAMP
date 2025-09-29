@@ -2249,7 +2249,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
 
-        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
+        fused_features = torch.cat([fused_features, vec], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         lstm_input = self.lstm_input_dropout(fused_features)
 
