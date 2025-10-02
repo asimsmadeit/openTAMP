@@ -1952,7 +1952,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -1990,14 +1990,14 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            if hidden_cell_tuples is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             x_out = h_n[-1]
         else:
-            if hidden_cell_tuples is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuples)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
@@ -2009,7 +2009,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         output = self.output_head(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
-        if return_tuples:
+        if return_tuple:
             return output, (h_n, c_n)
         return output
 
@@ -2226,7 +2226,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2264,14 +2264,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            if hidden_cell_tuples is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
             x_out = h_n[-1]
         else:
-            if hidden_cell_tuples is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuples)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
@@ -2283,17 +2283,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         logits = self.output_head(x_out_with_skip)
         if added_batch_dim:
             logits = logits.squeeze(0)
-        if return_tuples:
+        if return_tuple:
             return logits, (h_n, c_n)
         return logits
 
-    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
-        if return_tuples:
-            logits, (h_n, c_n) = self.forward(x, is_sequential, hidden_cell_tuples, return_tuples)
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
+        if return_tuple:
+            logits, (h_n, c_n) = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
         else:
-            logits = self.forward(x, is_sequential, hidden_cell_tuples, return_tuples)
+            logits = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
         _, predicted_class = torch.max(logits, dim=-1)
-        if return_tuples:
+        if return_tuple:
             return predicted_class, (h_n, c_n)
         else:
             return predicted_class

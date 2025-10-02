@@ -233,7 +233,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 # Raw HL input (unnormalized)
                 curr_hl_input_raw = concat_vec.copy()
 
-            hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_obs_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuples=True).squeeze().detach().cpu().numpy()
+            hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_obs_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True).squeeze().detach().cpu().numpy()
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -255,9 +255,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
                     # if task changed, use the full input to repopulate hl_param_hidden_cell_tuple, otherwise use the last input + the hidden cell tuple from the previous step
                     if task_changed:
-                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device), return_tuples=True).squeeze().detach().cpu().numpy()
+                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuples=True).squeeze().detach().cpu().numpy()
                     else:
-                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuples=True).squeeze().detach().cpu().numpy()
+                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True).squeeze().detach().cpu().numpy()
                     # De-normalize hl_param if action norms are available
                     if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                         try:
