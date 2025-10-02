@@ -129,6 +129,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     past_acts_list_idx_onehot = np.zeros(len(acts))
+    hl_hidden_cell_tuple = None
+    hl_param_hidden_cell_tuple = None
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
@@ -231,7 +233,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 # Raw HL input (unnormalized)
                 curr_hl_input_raw = concat_vec.copy()
 
-            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
+            hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_obs_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuples=True).squeeze().detach().cpu().numpy()
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -247,7 +249,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
                         hl_param_input = stacked_states
-                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                    
+                    action_name = acts[hl_action]
+                    task_changed = (prev_action_name is not None and action_name != prev_action_name)
+
+                    # if task changed, use the full input to repopulate hl_param_hidden_cell_tuple, otherwise use the last input + the hidden cell tuple from the previous step
+                    if task_changed:
+                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device), return_tuples=True).squeeze().detach().cpu().numpy()
+                    else:
+                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuples=True).squeeze().detach().cpu().numpy()
                     # De-normalize hl_param if action norms are available
                     if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                         try:

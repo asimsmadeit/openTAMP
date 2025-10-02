@@ -1952,7 +1952,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True):
+    def forward(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -1990,10 +1990,16 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            if hidden_cell_tuples is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
             x_out = h_n[-1]
         else:
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            if hidden_cell_tuples is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuples)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
 
         batch_indices = torch.arange(batch, device=x_unpacked.device)
@@ -2003,6 +2009,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         output = self.output_head(x_out_with_skip)
         if added_batch_dim:
             output = output.squeeze(0)
+        if return_tuples:
+            return output, (h_n, c_n)
         return output
 
     def predict_as_discrete(self, x, is_sequential=True):
@@ -2218,7 +2226,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True):
+    def forward(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2256,10 +2264,16 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
+            if hidden_cell_tuples is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuples)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
             x_out = h_n[-1]
         else:
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+            if hidden_cell_tuples is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuples)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
             x_out = h_n[-1]
 
         batch_indices = torch.arange(batch, device=x_unpacked.device)
@@ -2269,6 +2283,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         logits = self.output_head(x_out_with_skip)
         if added_batch_dim:
             logits = logits.squeeze(0)
+        if return_tuples:
+            return logits, (h_n, c_n)
         return logits
 
     def predict_as_discrete(self, x, is_sequential=True):
