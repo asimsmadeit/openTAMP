@@ -2287,10 +2287,16 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             return logits, (h_n, c_n)
         return logits
 
-    def predict_as_discrete(self, x, is_sequential=True):
-        logits = self.forward(x, is_sequential)
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuples=None, return_tuples=False):
+        if return_tuples:
+            logits, (h_n, c_n) = self.forward(x, is_sequential, hidden_cell_tuples, return_tuples)
+        else:
+            logits = self.forward(x, is_sequential, hidden_cell_tuples, return_tuples)
         _, predicted_class = torch.max(logits, dim=-1)
-        return predicted_class
+        if return_tuples:
+            return predicted_class, (h_n, c_n)
+        else:
+            return predicted_class
 
     def loss_function(self, x, target, is_sequential=True):
         logits = self.forward(x, is_sequential)
