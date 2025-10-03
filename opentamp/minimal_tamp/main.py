@@ -24,8 +24,9 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 150
-GLOBAL_MEMORY_FRACTION_TRAINING = 0.2
-GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.1
+GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.3
+GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.05
+GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.05
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 DEBUG = False
@@ -105,13 +106,19 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=device_id)
+                if pol_name[:2] == 'hl':
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=device_id)
+                else:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=device_id)
             except Exception:
                 pass
         else:
             device = torch.device("cuda")
             try:
-                torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT, device=0)
+                if pol_name[:2] == 'hl':
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=0)
+                else:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=0)
             except Exception:
                 pass
     else:
