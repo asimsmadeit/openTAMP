@@ -1901,15 +1901,16 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
-            nn.LayerNorm(cnn_latent_dim * 2),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
             nn.ReLU(inplace=True)
         )
@@ -2062,15 +2063,16 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
-            nn.LayerNorm(cnn_latent_dim * 2),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
             nn.ReLU(inplace=True)
         )
@@ -2167,15 +2169,16 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
 
         # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
-            nn.LayerNorm(cnn_latent_dim * 2),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
             nn.ReLU(inplace=True)
         )
