@@ -139,8 +139,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepended_obs_hist_arr = obs_hist_arr
         
         for i in range(len(task_hist_arr)):
-            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i))                
-            sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
+            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i))       
+            if acts[task_hist_arr[i]] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
+                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[i+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
+            else:
+                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
