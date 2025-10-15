@@ -89,8 +89,8 @@ config = {
     'model_dict': {
         'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 4, 4),
         'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_found_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_unfound_target': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 4, 2),
+        'hl_param_navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 4, 2),
         'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
         'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
         'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),

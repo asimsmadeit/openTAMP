@@ -68,6 +68,16 @@ def load_all_action_normalizations(model_save_path):
             act_stds[policy_name] = np.load(std_file)
     return act_means, act_stds
 
+def is_recurrent_model(model):
+    """Return True if the model contains recurrent/sequence modules we handle."""
+    try:
+        for module in model.modules():
+            if isinstance(module, (nn.LSTM, nn.Transformer, nn.TransformerEncoder, nn.TransformerDecoder)):
+                return True
+    except Exception:
+        pass
+    return False
+
 def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
@@ -211,37 +221,33 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
-            # Stack all initial states into a single tensor for hierarchical decision making
-            if recur_hl:
-                if BACKWARD_SAMPLE:
-                    stacked_states = np.vstack(init_states[:BUFFER_SIZE])
-                else:
-                    stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
-                padding_needed = 200 - len(stacked_states)
-                zero_obs = np.zeros_like(stacked_states[0])
-                if len(zero_obs.shape) == 0:
-                    zero_obs = np.zeros((2,))
-                padded_states = np.array([zero_obs] * padding_needed)
-                # if padding_needed > 0:
-                #     stacked_states = np.concate([padded_states, stacked_states])
-
-                if hl_policy_name in norm_means and hl_policy_name in norm_stds:
-                    hl_obs = (stacked_states - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
-                else:
-                    hl_obs = stacked_states
-                hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
-                # Raw HL input (unnormalized)
-                curr_hl_input_raw = stacked_states.copy()
+            # Build sequence tensor from buffered states
+            if BACKWARD_SAMPLE:
+                stacked_states = np.vstack(init_states[:BUFFER_SIZE])
             else:
-                if hl_policy_name in norm_means and hl_policy_name in norm_stds:
-                    hl_obs = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
-                else:
-                    hl_obs = concat_vec
-                hl_obs_tensor = torch.FloatTensor(hl_obs).unsqueeze(0).to(device)
-                # Raw HL input (unnormalized)
-                curr_hl_input_raw = concat_vec.copy()
+                stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
 
-            hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_obs_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
+            # Normalized sequence and last-step tensors for HL
+            if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+                hl_seq = (stacked_states - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+                hl_last = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+            else:
+                hl_seq = stacked_states
+                hl_last = concat_vec
+
+            hl_seq_tensor = torch.FloatTensor(hl_seq).unsqueeze(0).to(device)  # [1, T, D]
+            hl_last_tensor = torch.FloatTensor(hl_last).unsqueeze(0).to(device)  # [1, D]
+
+            # Raw HL input (unnormalized) for logging
+            curr_hl_input_raw = stacked_states.copy()
+
+            # Choose recurrent vs non-recurrent invocation
+            if is_recurrent_model(loaded_models['hl']):
+                # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
+                hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
+            else:
+                # Non-recurrent: pass only the final element of the sequence
+                hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
             hl_action = hl_action.squeeze().detach().cpu().numpy()
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
@@ -254,21 +260,26 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     # Raw HL_PARAM input (unnormalized)
                     curr_hl_param_input_raw = stacked_states.copy()
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                        hl_param_input = stacked_states.copy()
-                        hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                        hl_param_seq = (stacked_states.copy() - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                        hl_param_last = (stacked_states.copy()[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
-                        hl_param_input = stacked_states
+                        hl_param_seq = stacked_states.copy()
+                        hl_param_last = stacked_states.copy()[-1]
                     
                     action_name = acts[hl_action]
                     task_changed = (prev_action_name is not None and action_name != prev_action_name)
 
-                    # if task changed, use the full input to repopulate hl_param_hidden_cell_tuple, otherwise use the last input + the hidden cell tuple from the previous step
-                    if task_changed:
-                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
+                    # Recurrent vs non-recurrent hl_param policy
+                    if is_recurrent_model(loaded_models[hl_param_policy_name]):
+                        if task_changed:
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
+                        else:
+                            # Use last step with a time dimension and hidden state
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
                         hl_param = hl_param.squeeze().detach().cpu().numpy()
                     else:
-                        hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
-                        hl_param = hl_param.squeeze().detach().cpu().numpy()
+                        # Non-recurrent: just use the last element
+                        hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                     # De-normalize hl_param if action norms are available
                     if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                         try:
@@ -285,11 +296,17 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 # Raw HL_PARAM input (unnormalized)
                 curr_hl_param_input_raw = stacked_states
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                    hl_param_input = stacked_states
-                    hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                    hl_param_seq = (stacked_states - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                    hl_param_last = (stacked_states[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                 else:
-                    hl_param_input = stacked_states
-                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                    hl_param_seq = stacked_states
+                    hl_param_last = stacked_states[-1]
+                if is_recurrent_model(loaded_models['hl_param']):
+                    # Recurrent: use last step with a time dimension and maintain hidden
+                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                    hl_param = hl_param.squeeze().detach().cpu().numpy()
+                else:
+                    hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                 # De-normalize low-level action if norms available
                 if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                     try:
@@ -3145,15 +3162,15 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create shared datasets using manager.dict (for inter-process sharing)
     validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
-    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix, model=config['model_dict']['hl'])
+    shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix, model=config['model_dict']['hl'])
     if separate_hl_param:
         for act in acts:
-            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix, model=config['model_dict']['hl_param_' + act])
+            shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix, model=config['model_dict']['hl_param_' + act])
     else:
-        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix, model=config['model_dict']['hl_param'])
+        shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix, model=config['model_dict']['hl_param'])
     
     for act in acts:
-        shared_datasets[act] = ThreadSafeDataset(manager, max_size=5000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix, model=config['model_dict'][act])
+        shared_datasets[act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name=act, img_prefix=img_prefix, model=config['model_dict'][act])
 
     # Create shared trajectory dataset using manager
     trajectory_dataset = ThreadSafeTrajectoryDataset(manager)
