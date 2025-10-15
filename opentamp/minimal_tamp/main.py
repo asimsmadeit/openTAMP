@@ -24,9 +24,10 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 150
-GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.3
+GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.6
 GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.05
-GLOBAL_MEMORY_FRACTION_ROLLOUT = 0.05
+GLOBAL_MEMORY_FRACTION_ROLLOUT_HL = 0.3
+GLOBAL_MEMORY_FRACTION_ROLLOUT_LL = 0.05
 CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 DEBUG = False
@@ -117,7 +118,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
             try:
-                if pol_name[:2] == 'hl':
+                if is_recurrent_model(loaded_models['hl']):
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=device_id)
                 else:
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=device_id)
@@ -126,7 +127,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         else:
             device = torch.device("cuda")
             try:
-                if pol_name[:2] == 'hl':
+                if is_recurrent_model(loaded_models['hl']):
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=0)
                 else:
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=0)
@@ -2468,9 +2469,15 @@ class TrainServer():
         try:
             if torch.cuda.is_available():
                 if self.device_id is not None:
-                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING, device=self.device_id)
+                    if is_recurrent_model(self.model):
+                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_HL, device=self.device_id)
+                    else:
+                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_LL, device=self.device_id)
                 else:
-                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING, device=0)
+                    if is_recurrent_model(self.model):
+                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_HL, device=0)
+                    else:
+                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_LL, device=0)
         except Exception:
             pass
         cuda_is_available = torch.cuda.is_available()
