@@ -31,7 +31,8 @@ CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
-PROB_USE_TRAJECTORY = 0.8
+TIME_TO_WARMUP = 60 * 60
+FINAL_PROB_USE_TRAJECTORY = 0.9
 PROB_FAILURE_FEEDBACK = 0.8
 
 # min vs max value for training
@@ -1975,9 +1976,22 @@ class PlanServer():
                 # Check if there's a trajectory to use
                 trajectory = None
                 r = random.random()
-                if self.trajectory_dataset is not None and r < PROB_USE_TRAJECTORY:
+                # Calculate probability based on time since feedback started
+                prob_use_trajectory = 0.0
+                if self.trajectory_dataset is not None:
+                    feedback_start_time = start_time + self.time_before_feedback
+                    current_time = time.time()
+                    if current_time >= feedback_start_time:
+                        time_since_feedback = current_time - feedback_start_time
+                        if time_since_feedback <= TIME_TO_WARMUP:
+                            # Scale from 0 to FINAL_PROB_USE_TRAJECTORY over TIME_TO_WARMUP seconds
+                            prob_use_trajectory = (time_since_feedback / TIME_TO_WARMUP) * FINAL_PROB_USE_TRAJECTORY
+                        else:
+                            # After warmup, use full probability
+                            prob_use_trajectory = FINAL_PROB_USE_TRAJECTORY
+                
+                if self.trajectory_dataset is not None and r < prob_use_trajectory:
                     trajectory = self.trajectory_dataset.get_trajectory()
-
                 if trajectory is not None:
                     print("loading from trajectory")
                     # For now, retrieve but don't use beyond init resetting
