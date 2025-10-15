@@ -276,7 +276,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
                         else:
                             # Use last step with a time dimension and hidden state
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
                         hl_param = hl_param.squeeze().detach().cpu().numpy()
                     else:
                         # Non-recurrent: just use the last element
