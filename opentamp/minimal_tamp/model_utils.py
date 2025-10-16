@@ -2360,7 +2360,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
