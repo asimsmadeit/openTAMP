@@ -2494,7 +2494,7 @@ class TrainServer():
         self.shared_dataset.trainer_started.value = True
         
         # Create optimizer outside the loop to maintain persistent state
-        if self.policy_name[:2] == 'hl':
+        if is_recurrent_model(self.model):
             # LSTM policies use initial learning rate, will be updated in loop
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate)
         else:
@@ -2523,7 +2523,7 @@ class TrainServer():
                         # Train the model on this batch
 
                         # Use warmup and cosine scheduling for learning rate if policy name starts with 'hl' (i.e. is recurrent)
-                        if self.policy_name[:2] == 'hl':
+                        if is_recurrent_model(self.model):
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
                             cycle_length = 5000 
@@ -2591,8 +2591,8 @@ class TrainServer():
                         
                         # Apply gradient clipping only to LSTM parameters, after the backward pass
                         lstm_params = []
-                        if self.policy_name[:2] == 'hl':
-                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
+                        if is_recurrent_model(self.model):
+                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                         optimizer.step()
 
                         # --- Update trainer throughput metric (updates per minute) ---
@@ -2619,7 +2619,7 @@ class TrainServer():
                                 self.validation_losses.append(val_loss)
                             
                             # Debug print for hl policies to monitor LR schedule
-                            if self.policy_name[:2] == 'hl' and iter_num_total % 100 == 0:
+                            if is_recurrent_model(self.model) and iter_num_total % 100 == 0:
                                 # Calculate gradient norm for monitoring
                                 total_norm = 0
                                 for p in self.model.parameters():
@@ -2642,7 +2642,7 @@ class TrainServer():
                                 if len(self.validation_losses) > 0:
                                     log_data["validation_loss"] = list(self.validation_losses)[-1]
                                 # Also log the learning rate if using cosine scheduling
-                                if self.policy_name[:2] == 'hl':
+                                if is_recurrent_model(self.model):
                                     log_data["learning_rate"] = current_lr
                                 wandb.log(log_data)
                             except Exception as e:
