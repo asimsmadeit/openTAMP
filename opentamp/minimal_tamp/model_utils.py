@@ -1901,12 +1901,10 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
@@ -1927,7 +1925,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 1e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2063,12 +2061,10 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
@@ -2085,7 +2081,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 1e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2169,12 +2165,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # Small fusion MLP to combine both CNN features and vector
@@ -2195,7 +2189,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 1e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
