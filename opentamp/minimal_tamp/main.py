@@ -2496,9 +2496,9 @@ class TrainServer():
         # Create optimizer outside the loop to maintain persistent state
         if is_recurrent_model(self.model):
             # LSTM policies use initial learning rate, will be updated in loop
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.8, 0.95), eps=1e-5)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.98), eps=1e-5)
         else:
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.8, 0.95), eps=1e-5, weight_decay=1e-5)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.98), eps=1e-5, weight_decay=1e-5)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback):

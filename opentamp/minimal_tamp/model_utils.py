@@ -5,6 +5,25 @@ from torch.nn.utils.rnn import pad_packed_sequence, pack_padded_sequence
 import math
 import numpy as np
 
+# Helper: infer effective sequence lengths for time-normalized losses
+def _infer_sequence_lengths(x: torch.Tensor) -> torch.Tensor:
+    try:
+        # PackedSequence case
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            _, lengths = pad_packed_sequence(x, batch_first=True)
+            return lengths
+        # Batched sequences [B, T, D]
+        if hasattr(x, 'shape') and len(x.shape) == 3:
+            b, t = x.shape[0], x.shape[1]
+            device = x.device if isinstance(x, torch.Tensor) else None
+            return torch.full((b,), int(t), dtype=torch.long, device=device)
+        # Single example or non-sequential input
+        device = x.device if isinstance(x, torch.Tensor) else None
+        return torch.ones((1,), dtype=torch.long, device=device)
+    except Exception:
+        # Fallback: treat as length 1
+        return torch.ones((1,), dtype=torch.long)
+
 class CrossEntropyLSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
         super(CrossEntropyLSTMNet, self).__init__()
@@ -58,7 +77,12 @@ class CrossEntropyLSTMNet(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class MSELSTMNet(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
@@ -91,7 +115,13 @@ class MSELSTMNet(nn.Module):
         return predicted_class
     def loss_function(self, x, target, is_sequential=True):
         outputs = self.forward(x, is_sequential)
-        return nn.functional.mse_loss(outputs, target)
+        losses = F.mse_loss(outputs, target, reduction='none')
+        losses = losses.view(losses.shape[0], -1).mean(dim=1)
+        lengths = _infer_sequence_lengths(x).to(outputs.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=outputs.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class MSELSTMNetMinLoss(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128, num_layers=1, max_seq_len=20):
@@ -150,7 +180,11 @@ class MSELSTMNetMinLoss(nn.Module):
         predictions_expanded = outputs.unsqueeze(1).expand(-1, num_targets, -1)
         losses = torch.sum((predictions_expanded - target_tensor) ** 2, dim=2)
         min_losses, _ = torch.min(losses, dim=1)
-        return torch.mean(min_losses)
+        lengths = _infer_sequence_lengths(x).to(outputs.device).float()
+        if lengths.numel() != min_losses.shape[0]:
+            lengths = torch.ones_like(min_losses, dtype=torch.float32, device=outputs.device)
+        normalized = min_losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class SimpleNetMSE(nn.Module):
     def __init__(self, input_dim, output_dim, hidden_dim=128):
@@ -515,7 +549,12 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class ImagePairVecFusionTransformerNetMSE(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, num_heads=4, num_layers=2, max_seq_len=150, dropout=0.1):
@@ -836,7 +875,12 @@ class ImagePairVecFusionTransformerNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class ImageVecMaxPoolNetCrossEntropy(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=64, num_layers=1, max_seq_len=20):
@@ -1238,7 +1282,13 @@ class ImageVecLSTMNetMSE(nn.Module):
 
     def loss_function(self, x, target, is_sequential=True):
         outputs = self.forward(x, is_sequential)
-        return nn.functional.mse_loss(outputs, target)
+        losses = F.mse_loss(outputs, target, reduction='none')
+        losses = losses.view(losses.shape[0], -1).mean(dim=1)
+        lengths = _infer_sequence_lengths(x).to(outputs.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=outputs.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 class ImageVecMaxPoolNetMinLoss(nn.Module):
     def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=64, hidden_dim=64, num_layers=1, max_seq_len=20):
@@ -1855,7 +1905,12 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        return nn.functional.cross_entropy(logits, target, weight=weight)
+        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 
 
@@ -2018,7 +2073,13 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
     def loss_function(self, x, target, is_sequential=True):
         output = self.forward(x, is_sequential)
-        return nn.functional.mse_loss(output, target)
+        losses = F.mse_loss(output, target, reduction='none')
+        losses = losses.view(losses.shape[0], -1).mean(dim=1)
+        lengths = _infer_sequence_lengths(x).to(output.device).float()
+        if lengths.numel() != losses.shape[0]:
+            lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
+        normalized = losses / torch.clamp(lengths, min=1.0)
+        return normalized.mean()
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
