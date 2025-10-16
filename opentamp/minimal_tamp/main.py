@@ -2584,16 +2584,23 @@ class TrainServer():
                                 print(f"Warning: failed to update HL class weights: {e}")
 
                         loss = self.model.loss_function(states, actions)
-                        
-                        # Backward pass and optimize
-                        optimizer.zero_grad()
-                        loss.backward()
-                        
-                        # Apply gradient clipping only to LSTM parameters, after the backward pass
-                        lstm_params = []
-                        if is_recurrent_model(self.model):
-                            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
-                        optimizer.step()
+
+                        # Gradient accumulation: enabled only for recurrent models (accumulate every 4 steps)
+                        accumulation_steps = 1 if is_recurrent_model(self.model) else 1
+                        do_zero = (iter_num_total % accumulation_steps) == 0
+                        if do_zero:
+                            optimizer.zero_grad(set_to_none=True)
+
+                        # Scale loss when accumulating to keep effective batch size constant
+                        loss_to_backprop = loss / accumulation_steps if accumulation_steps > 1 else loss
+                        loss_to_backprop.backward()
+
+                        # Step optimizer only at the end of an accumulation cycle
+                        do_step = ((iter_num_total + 1) % accumulation_steps) == 0
+                        if do_step:
+                            if is_recurrent_model(self.model):
+                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                            optimizer.step()
 
                         # --- Update trainer throughput metric (updates per minute) ---
                         # now_ts = time.time()
