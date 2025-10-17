@@ -139,11 +139,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepended_obs_hist_arr = obs_hist_arr
         
         for i in range(len(task_hist_arr)):
-            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i))       
+            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))       
             if acts[task_hist_arr[i]] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[i+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
+                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[i+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
             else:
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i))
+                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
 
             # Process observation and add to action-specific sample dictionary, predicting the actual actions
             processed_obs = self.postproc_obs(
@@ -152,7 +152,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 acts[task_hist_arr[i]]
             )
 
-            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
+            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
