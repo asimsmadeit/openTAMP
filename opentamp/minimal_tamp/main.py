@@ -2472,10 +2472,8 @@ class TrainServer():
         if val_states is None or val_actions is None:
             return None
         
-        self.model.eval()  # Set to evaluation mode
         with torch.no_grad():
             val_loss = self.model.loss_function(val_states, val_actions)
-        self.model.train()  # Set back to training mode
         
         return val_loss.item()
 
