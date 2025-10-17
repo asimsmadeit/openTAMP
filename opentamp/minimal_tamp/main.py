@@ -1830,6 +1830,8 @@ class ThreadSafeDataset(Dataset):
         
         # If states are sequences, handle them appropriately
         if self.is_sequence.value:
+            noisy_states = selected_states.copy()
+
             # Pad sequences to same length
             padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
             
