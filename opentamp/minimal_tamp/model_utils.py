@@ -2005,7 +2005,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2047,31 +2047,93 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
-            x_out = h_n[-1]
+            if sequence_predict:
+                lstm_out_unpacked, _ = pad_packed_sequence(lstm_out, batch_first=True)
         else:
             if hidden_cell_tuple is not None:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input)
-            x_out = h_n[-1]
 
-        batch_indices = torch.arange(batch, device=x_unpacked.device)
-        last_valid_indices = lengths - 1
-        last_fused = fused_features[batch_indices, last_valid_indices, :]
-        x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
-        output = self.output_head(x_out_with_skip)
-        if added_batch_dim:
-            output = output.squeeze(0)
-        if return_tuple:
-            return output, (h_n, c_n)
-        return output
+        if sequence_predict:
+            # Produce per-timestep outputs [B, T, output_dim]
+            seq_hidden = lstm_out_unpacked if packed else lstm_out  # [B, T, H]
+            head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
+            B, T, D = head_in_seq.shape
+            head_in_flat = head_in_seq.reshape(B * T, D)
+            out_flat = self.output_head(head_in_flat)
+            out_seq = out_flat.reshape(B, T, -1)
+            if added_batch_dim:
+                out_seq = out_seq.squeeze(0)
+            if return_tuple:
+                return out_seq, (h_n, c_n)
+            return out_seq
+        else:
+            # Original single-step output using last hidden and last fused features
+            x_out = (lstm_out_unpacked if packed else lstm_out)
+            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
+            batch_indices = torch.arange(batch, device=x_unpacked.device)
+            last_valid_indices = lengths - 1
+            last_fused = fused_features[batch_indices, last_valid_indices, :]
+            x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+            output = self.output_head(x_out_with_skip)
+            if added_batch_dim:
+                output = output.squeeze(0)
+            if return_tuple:
+                return output, (h_n, c_n)
+            return output
 
     def predict_as_discrete(self, x, is_sequential=True):
         output = self.forward(x, is_sequential)
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
 
-    def loss_function(self, x, target, is_sequential=True):
+    def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
+        # Backward compatibility: some callers may pass timesteps as the 3rd positional arg
+        if not isinstance(is_sequential, bool) and timesteps is None:
+            timesteps = is_sequential
+            is_sequential = True
+
+        if sequence_predict:
+            preds = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, D]
+            device = preds.device
+            lengths = _infer_sequence_lengths(x).to(device).long()
+
+            if timesteps is not None:
+                # Average per sequence over provided timesteps
+                per_seq_losses = []
+                B, T, D = preds.shape
+                for b in range(B):
+                    if isinstance(timesteps, torch.Tensor):
+                        ts_b = timesteps[b]
+                        if ts_b.ndim == 0:
+                            ts_list = [int(ts_b.item())]
+                        else:
+                            ts_list = ts_b.flatten().tolist()
+                    else:
+                        ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
+                    max_valid = int(lengths[b].item())
+                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
+                    if len(ts_list) == 0:
+                        continue
+                    p_b = preds[b, ts_list, :]
+                    t_b = target[b, ts_list, ...]
+                    l_b = F.mse_loss(p_b, t_b, reduction='none')
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean()
+                    per_seq_losses.append(l_b)
+                if len(per_seq_losses) == 0:
+                    return torch.tensor(0.0, device=device)
+                return torch.stack(per_seq_losses).mean()
+            else:
+                # Average over valid timesteps per sequence
+                B, T, D = preds.shape
+                l = F.mse_loss(preds, target, reduction='none')  # [B, T, D]
+                l = l.view(B, T, -1).mean(dim=2)  # [B, T]
+                mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)  # [B, T]
+                l = (l * mask.float()).sum(dim=1) / torch.clamp(lengths.float(), min=1.0)
+                return l.mean()
+
+        # Original single-step objective
         output = self.forward(x, is_sequential)
         losses = F.mse_loss(output, target, reduction='none')
         losses = losses.view(losses.shape[0], -1).mean(dim=1)
@@ -2281,7 +2343,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2323,24 +2385,41 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
-            x_out = h_n[-1]
+            if sequence_predict:
+                lstm_out_unpacked, _ = pad_packed_sequence(lstm_out, batch_first=True)
         else:
             if hidden_cell_tuple is not None:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input)
-            x_out = h_n[-1]
 
-        batch_indices = torch.arange(batch, device=x_unpacked.device)
-        last_valid_indices = lengths - 1
-        last_fused = fused_features[batch_indices, last_valid_indices, :]
-        x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
-        logits = self.output_head(x_out_with_skip)
-        if added_batch_dim:
-            logits = logits.squeeze(0)
-        if return_tuple:
-            return logits, (h_n, c_n)
-        return logits
+        if sequence_predict:
+            # Produce per-timestep logits [B, T, C]
+            seq_hidden = lstm_out_unpacked if packed else lstm_out  # [B, T, H]
+            head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
+            B, T, D = head_in_seq.shape
+            head_in_flat = head_in_seq.reshape(B * T, D)
+            out_flat = self.output_head(head_in_flat)
+            logits_seq = out_flat.reshape(B, T, -1)
+            if added_batch_dim:
+                logits_seq = logits_seq.squeeze(0)
+            if return_tuple:
+                return logits_seq, (h_n, c_n)
+            return logits_seq
+        else:
+            # Original single-step logits using last hidden and last fused features
+            x_out = (lstm_out_unpacked if packed else lstm_out)
+            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
+            batch_indices = torch.arange(batch, device=x_unpacked.device)
+            last_valid_indices = lengths - 1
+            last_fused = fused_features[batch_indices, last_valid_indices, :]
+            x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+            logits = self.output_head(x_out_with_skip)
+            if added_batch_dim:
+                logits = logits.squeeze(0)
+            if return_tuple:
+                return logits, (h_n, c_n)
+            return logits
 
     def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
@@ -2353,7 +2432,54 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         else:
             return predicted_class
 
-    def loss_function(self, x, target, is_sequential=True):
+    def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
+        # Backward compatibility: some callers may pass timesteps as the 3rd positional arg
+        if not isinstance(is_sequential, bool) and timesteps is None:
+            timesteps = is_sequential
+            is_sequential = True
+
+        if sequence_predict:
+            logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
+            device = logits.device
+            target = target.long()
+            lengths = _infer_sequence_lengths(x).to(device).long()
+            weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
+
+            if timesteps is not None:
+                per_seq_losses = []
+                B, T, C = logits.shape
+                for b in range(B):
+                    if isinstance(timesteps, torch.Tensor):
+                        ts_b = timesteps[b]
+                        if ts_b.ndim == 0:
+                            ts_list = [int(ts_b.item())]
+                        else:
+                            ts_list = ts_b.flatten().tolist()
+                    else:
+                        ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
+                    max_valid = int(lengths[b].item())
+                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
+                    if len(ts_list) == 0:
+                        continue
+                    log_b = logits[b, ts_list, :]
+                    tgt_b = target[b, ts_list]
+                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean')
+                    per_seq_losses.append(l_b)
+                if len(per_seq_losses) == 0:
+                    return torch.tensor(0.0, device=device)
+                return torch.stack(per_seq_losses).mean()
+            else:
+                # Average over valid timesteps per sequence
+                B, T, C = logits.shape
+                # Flatten for CE with reduction='none'
+                log_flat = logits.reshape(B * T, C)
+                tgt = target.reshape(B * T)
+                ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
+                mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
+                ce = (ce * mask).sum(dim=1) / torch.clamp(lengths.float(), min=1.0)
+                return ce.mean()
+
+        # Original single-step objective
         logits = self.forward(x, is_sequential)
         target = target.long()
         target = target.reshape(-1)

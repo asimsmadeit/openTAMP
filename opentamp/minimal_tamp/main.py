@@ -1822,33 +1822,14 @@ class ThreadSafeDataset(Dataset):
         if self.is_sequence.value:
             random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
             selected_states = [s[:selected_ts[i][random_indices[i]]+1] for i, s in enumerate(selected_states)]
-            selected_actions = [a[selected_ts[i][random_indices[i]]] for i, a in enumerate(selected_actions)]
+            selected_actions = [a[:selected_ts[i][random_indices[i]]+1] for i, a in enumerate(selected_actions)]
+            selected_ts =  [ts[:random_indices[i]+1] for i, ts in enumerate(selected_ts)]
 
-        if self.policy_name == 'hl':
-           selected_actions = [a.long() for a in selected_actions]
+        # if self.policy_name == 'hl':
+        #    selected_actions = [a.long() for a in selected_actions]
         
         # If states are sequences, handle them appropriately
-        if self.is_sequence.value:                
-            # Get sequence lengths and add noise
-            sequence_lengths = []
-            noisy_states = []
-            
-            for s in selected_states:
-                if len(s.shape) > 1:
-                    # More sophisticated data augmentation for sequences
-                    augmented_s = s.clone()
-                    
-                    sequence_lengths.append(s.shape[0])
-                else:
-                    # More sophisticated data augmentation for single states
-                    augmented_s = s.clone()
-                    
-                    # Convert to sequence of length 1
-                    augmented_s = augmented_s.unsqueeze(0)
-                    sequence_lengths.append(1)
-                
-                noisy_states.append(augmented_s)
-            
+        if self.is_sequence.value:
             # Pad sequences to same length
             padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
             
@@ -1861,9 +1842,9 @@ class ThreadSafeDataset(Dataset):
             )
             
             if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device)
+                return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device), selected_ts
             else:
-                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device), selected_ts
         else:
             # Add noise to non-sequential states
             noisy_states = []
@@ -2512,7 +2493,10 @@ class TrainServer():
                     # If queue is empty, get random subset from shared dataset
                     states, actions = None, None
                     if len(self.shared_dataset) > 100:  # Only if we have enough samples
-                        states, actions = self.shared_dataset.get_random_subset()
+                        if is_recurrent_model(self.model):
+                            states, actions, ts = self.shared_dataset.get_random_subset()
+                        else:
+                            states, actions = self.shared_dataset.get_random_subset()
                         states = states.to(self.device)
                         actions = actions.to(self.device)
                         if self.policy_name == 'hl':
@@ -2582,10 +2566,12 @@ class TrainServer():
                                         self.model.class_weights = torch.tensor(weights, dtype=torch.float32)
                             except Exception as e:
                                 print(f"Warning: failed to update HL class weights: {e}")
+                        
+                        if is_recurrent_model(self.model):
+                            loss = self.model.loss_function(states, actions, ts)
+                        else:
+                            loss = self.model.loss_function(states, actions)
 
-                        loss = self.model.loss_function(states, actions)
-
-                        # Gradient accumulation: enabled only for recurrent models (accumulate every 4 steps)
                         accumulation_steps = 1 if is_recurrent_model(self.model) else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0
                         if do_zero:
