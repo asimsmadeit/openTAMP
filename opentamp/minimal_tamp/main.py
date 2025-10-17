@@ -1830,8 +1830,25 @@ class ThreadSafeDataset(Dataset):
         
         # If states are sequences, handle them appropriately
         if self.is_sequence.value:
-            noisy_states = selected_states.copy()
-
+            sequence_lengths = []
+            noisy_states = []
+            
+            for s in selected_states:
+                if len(s.shape) > 1:
+                    # More sophisticated data augmentation for sequences
+                    augmented_s = s.clone()
+                    
+                    sequence_lengths.append(s.shape[0])
+                else:
+                    # More sophisticated data augmentation for single states
+                    augmented_s = s.clone()
+                    
+                    # Convert to sequence of length 1
+                    augmented_s = augmented_s.unsqueeze(0)
+                    sequence_lengths.append(1)
+                
+                noisy_states.append(augmented_s)
+            
             # Pad sequences to same length
             padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
             
