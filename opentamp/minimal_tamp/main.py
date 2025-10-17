@@ -2568,7 +2568,7 @@ class TrainServer():
                                 print(f"Warning: failed to update HL class weights: {e}")
                         
                         if is_recurrent_model(self.model):
-                            loss = self.model.loss_function(states, actions, ts)
+                            loss = self.model.loss_function(states, actions, ts, sequence_predict=True)
                         else:
                             loss = self.model.loss_function(states, actions)
 
