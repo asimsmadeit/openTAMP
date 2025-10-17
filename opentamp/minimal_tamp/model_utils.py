@@ -2078,7 +2078,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         lengths = _infer_sequence_lengths(x).to(output.device).float()
         if lengths.numel() != losses.shape[0]:
             lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
-        normalized = losses / torch.clamp(lengths, min=1.0)
+        normalized = losses / torch.clamp(torch.sqrt(lengths.float()), min=1.0)
         return normalized.mean()
 
 
@@ -2364,7 +2364,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         lengths = _infer_sequence_lengths(x).to(logits.device).float()
         if lengths.numel() != losses.shape[0]:
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
-        normalized = losses / torch.clamp(lengths, min=1.0)
+        normalized = losses / torch.clamp(torch.sqrt(lengths.float()), min=1.0)
         return normalized.mean()
 
 class SpatialSoftmax(nn.Module):
