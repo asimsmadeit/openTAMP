@@ -1859,6 +1859,36 @@ class ThreadSafeDataset(Dataset):
                 batch_first=True, 
                 enforce_sorted=False
             )
+
+            # Pad actions to same length as well
+            if self.policy_name == 'hl':
+                # For HL (discrete actions), pad with -1
+                padded_actions = []
+                max_action_len = max(len(a) for a in selected_actions)
+                for a in selected_actions:
+                    if len(a) < max_action_len:
+                        padding = torch.full((max_action_len - len(a),), -1, dtype=a.dtype)
+                        padded_a = torch.cat([a, padding])
+                    else:
+                        padded_a = a
+                    padded_actions.append(padded_a)
+                selected_actions = padded_actions
+            else:
+                # For continuous actions, pad with zeros
+                padded_actions = []
+                max_action_len = max(len(a) for a in selected_actions)
+                for a in selected_actions:
+                    if len(a) < max_action_len:
+                        if len(a.shape) > 1:
+                            padding_shape = (max_action_len - len(a), a.shape[1])
+                        else:
+                            padding_shape = (max_action_len - len(a),)
+                        padding = torch.zeros(padding_shape, dtype=a.dtype)
+                        padded_a = torch.cat([a, padding])
+                    else:
+                        padded_a = a
+                    padded_actions.append(padded_a)
+                selected_actions = padded_actions
             
             if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
                 return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device), selected_ts
