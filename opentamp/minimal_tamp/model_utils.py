@@ -2047,8 +2047,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
-            if sequence_predict:
-                lstm_out_unpacked, _ = pad_packed_sequence(lstm_out, batch_first=True)
         else:
             if hidden_cell_tuple is not None:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
@@ -2057,7 +2055,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         if sequence_predict:
             # Produce per-timestep outputs [B, T, output_dim]
-            seq_hidden = lstm_out_unpacked if packed else lstm_out  # [B, T, H]
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            seq_hidden = lstm_out_post  # [B, T, H]
             head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
@@ -2070,7 +2072,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             return out_seq
         else:
             # Original single-step output using last hidden and last fused features
-            x_out = (lstm_out_unpacked if packed else lstm_out)
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            x_out = lstm_out_post
             x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1
@@ -2385,8 +2391,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
-            if sequence_predict:
-                lstm_out_unpacked, _ = pad_packed_sequence(lstm_out, batch_first=True)
         else:
             if hidden_cell_tuple is not None:
                 lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
@@ -2395,7 +2399,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         if sequence_predict:
             # Produce per-timestep logits [B, T, C]
-            seq_hidden = lstm_out_unpacked if packed else lstm_out  # [B, T, H]
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            seq_hidden = lstm_out_post  # [B, T, H]
             head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
@@ -2408,7 +2416,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             return logits_seq
         else:
             # Original single-step logits using last hidden and last fused features
-            x_out = (lstm_out_unpacked if packed else lstm_out)
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            x_out = lstm_out_post
             x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1

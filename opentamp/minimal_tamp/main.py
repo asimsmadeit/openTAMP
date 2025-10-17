@@ -2473,7 +2473,9 @@ class TrainServer():
             return None
         
         with torch.no_grad():
+            self.model.eval()
             val_loss = self.model.loss_function(val_states, val_actions)
+            self.model.train()
         
         return val_loss.item()
 
