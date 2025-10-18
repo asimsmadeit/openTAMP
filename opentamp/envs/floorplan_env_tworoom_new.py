@@ -34,7 +34,7 @@ ONLY_OUT_OF_ROOM = False
 OBS_DIM = 2 * 3 * 64 * 64 if IS_TWOIM else 3 * 64 * 64
 
 class FloorplanEnvTworoom(gym.Env):
-    def __init__(self, use_waypoint_reward: bool = False, render_backend: str = 'pygame'):
+    def __init__(self, use_waypoint_reward: bool = False, render_backend: str = 'pygame', hide_position_in_fullview: bool = True):
         ## assemble the board, and initialize position of to the center of a random square
         # Outer walls (low and high bounds)
         self.walls = [
@@ -88,6 +88,8 @@ class FloorplanEnvTworoom(gym.Env):
         self._cone_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
         # Rendering backend selection: 'pygame' (default) or 'opengl'
         self.render_backend = render_backend if render_backend in ('pygame', 'opengl') else 'pygame'
+        # Flag: when True, hide precise robot marker in non-egocentric view and highlight the room instead
+        self.hide_position_in_fullview = bool(hide_position_in_fullview)
         # ModernGL resources (lazy-init)
         self._gl_ctx = None
         self._gl_fbo = None
@@ -719,6 +721,30 @@ class FloorplanEnvTworoom(gym.Env):
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
 
+        # If requested, highlight the current room in non-egocentric view instead of drawing exact robot position
+        if (not is_egocentric) and getattr(self, 'hide_position_in_fullview', False):
+            try:
+                # Determine room bounds in world coordinates
+                in_left_room = float(self.position[0]) <= 8.0
+                x_lo = 0.0 if in_left_room else 8.0
+                x_hi = 8.0 if in_left_room else 16.0
+                # Map room corners to pixel coordinates (non-egocentric mapping)
+                p_tl = self.get_pixel_position(np.array([x_lo, 0.0]), sq_height, edge_width, is_egocentric=False)
+                p_br = self.get_pixel_position(np.array([x_hi, 8.0]), sq_height, edge_width, is_egocentric=False)
+                x0 = int(min(p_tl[0], p_br[0]))
+                y0 = int(min(p_tl[1], p_br[1]))
+                x1 = int(max(p_tl[0], p_br[0]))
+                y1 = int(max(p_tl[1], p_br[1]))
+                w = max(0, x1 - x0)
+                h = max(0, y1 - y0)
+                if w > 0 and h > 0:
+                    highlight = pygame.Surface((w, h), pygame.SRCALPHA)
+                    # Neon purple with low opacity
+                    highlight.fill((255, 0, 255, 64))
+                    screen.blit(highlight, (x0, y0))
+            except Exception:
+                pass
+
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         
         # Draw the first 100 particles as very faint dots
@@ -771,15 +797,16 @@ class FloorplanEnvTworoom(gym.Env):
         #                 (arc_center[0] - arc_radius, arc_center[1] - arc_radius, arc_radius * 2, arc_radius * 2),
         #                 ang1, ang2, 2 * (232//5))  # Thickness of 50 pixels for the cone width
 
-        # Draw a translucent circle with radius 2
-        if is_egocentric:
-            circle_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of 2 in game units
-            pygame.draw.circle(cone_surface, yellow_translucent, 
-                            arc_center, circle_radius)
-        else:
-            circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
-            pygame.draw.circle(cone_surface, yellow_translucent, 
-                            arc_center, circle_radius)
+        # Draw a translucent circle with radius 2 (skip in non-egocentric if hiding fullview position)
+        if is_egocentric or (not getattr(self, 'hide_position_in_fullview', False)):
+            if is_egocentric:
+                circle_radius = 2 * ((sq_height - 2 * edge_width)/4)  # Radius of 2 in game units
+                pygame.draw.circle(cone_surface, yellow_translucent, 
+                                arc_center, circle_radius)
+            else:
+                circle_radius = 2 * ((sq_height - 2 * edge_width)/16)  # Radius of 2 in game units
+                pygame.draw.circle(cone_surface, yellow_translucent, 
+                                arc_center, circle_radius)
         
         if is_egocentric:
             circle_radius = 8.
@@ -789,7 +816,9 @@ class FloorplanEnvTworoom(gym.Env):
         if np.linalg.norm(self.position - self.target) < 2.0 and is_egocentric:
             pygame.draw.circle(screen, green, circle_positions["green"], circle_radius)
         # pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius * 1.5)
-        pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
+        # Draw the robot only if egocentric view or if not hiding in full view
+        if is_egocentric or (not getattr(self, 'hide_position_in_fullview', False)):
+            pygame.draw.circle(screen, blue, circle_positions["blue"], circle_radius)
         if OPEN_WORLD and (not is_egocentric or self.in_same_room(self.position, self.midpoint)):
             pygame.draw.circle(screen, orange, circle_positions["orange"], circle_radius)
 
@@ -959,15 +988,16 @@ class FloorplanEnvTworoom(gym.Env):
                     vbo_pts.release()
 
             # 3) Translucent view circle centered at agent (yellow, alpha=0.5)
-            px, py = world_to_pixel(self.position)
-            x, y = self._to_ndc_from_pixel(px, py, width, height)
-            vbo_view = ctx.buffer(np.asarray([x, y], dtype='f4').tobytes())
-            vao_view = ctx.simple_vertex_array(self._gl_prog_points, vbo_view, 'in_pos')
-            self._gl_prog_points['u_point_size'].value = float(view_circle_radius_px * 2.0)
-            self._gl_prog_points['u_color'].value = (1.0, 1.0, 0.0, 0.5)
-            vao_view.render(mode=moderngl.POINTS)
-            vao_view.release()
-            vbo_view.release()
+            if is_egocentric or (not getattr(self, 'hide_position_in_fullview', False)):
+                px, py = world_to_pixel(self.position)
+                x, y = self._to_ndc_from_pixel(px, py, width, height)
+                vbo_view = ctx.buffer(np.asarray([x, y], dtype='f4').tobytes())
+                vao_view = ctx.simple_vertex_array(self._gl_prog_points, vbo_view, 'in_pos')
+                self._gl_prog_points['u_point_size'].value = float(view_circle_radius_px * 2.0)
+                self._gl_prog_points['u_color'].value = (1.0, 1.0, 0.0, 0.5)
+                vao_view.render(mode=moderngl.POINTS)
+                vao_view.release()
+                vbo_view.release()
 
             # 4) Agent (blue)
             vbo_agent = ctx.buffer(np.asarray([x, y], dtype='f4').tobytes())
