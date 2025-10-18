@@ -2125,7 +2125,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     p_b = preds[b, ts_list, :]
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none')
-                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * torch.sqrt(len(ts_list))
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * (len(ts_list) ** 0.5)
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2136,7 +2136,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 l = F.mse_loss(preds, target, reduction='none')  # [B, T, D]
                 l = l.view(B, T, -1).mean(dim=2)  # [B, T]
                 mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)  # [B, T]
-                l = (l * mask.float()).sum(dim=1) / torch.clamp(torch.sqrt(torch.sum(mask, dim=1).float()), min=1.0)
+                l = (l * mask.float()).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
                 return l.mean()
 
         # Original single-step objective
@@ -2475,7 +2475,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         continue
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
-                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean') * torch.sqrt(len(ts_list))
+                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean') * (len(ts_list) ** 0.5)
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2488,7 +2488,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
-                ce = (ce * mask).sum(dim=1) / torch.clamp(torch.sqrt(torch.sum(mask, dim=1).float()), min=1.0)
+                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
                 return ce.mean()
 
         # Original single-step objective
