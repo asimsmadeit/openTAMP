@@ -1970,7 +1970,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim)
         )
 
         # LSTM over fused features
@@ -2209,7 +2209,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim)
         )
 
         # Final MLP on fused features
@@ -2317,7 +2317,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True)
+            nn.ReLU(inplace=True),
             nn.LayerNorm(cnn_latent_dim)
         )
 
