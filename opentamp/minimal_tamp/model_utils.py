@@ -1956,18 +1956,21 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
-            nn.ReLU(inplace=True)
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
 
         # LSTM over fused features
@@ -1982,7 +1985,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2125,7 +2128,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     p_b = preds[b, ts_list, :]
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none')
-                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * (len(ts_list) ** 0.5)
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean()
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2136,7 +2139,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 l = F.mse_loss(preds, target, reduction='none')  # [B, T, D]
                 l = l.view(B, T, -1).mean(dim=2)  # [B, T]
                 mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)  # [B, T]
-                l = (l * mask.float()).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
+                l = (l * mask.float()).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float()), min=1.0)
                 return l.mean()
 
         # Original single-step objective
@@ -2192,18 +2195,21 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
-            nn.ReLU(inplace=True)
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.LayerNorm(cnn_latent_dim),
         )
 
         # Final MLP on fused features
@@ -2214,7 +2220,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2298,18 +2304,21 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim),
         )
 
         # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True)
+            nn.LayerNorm(cnn_latent_dim)
         )
 
         # LSTM over fused features
@@ -2324,7 +2333,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 1e-3
+        self.lr = 3e-4
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
@@ -2475,7 +2484,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         continue
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
-                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean') * (len(ts_list) ** 0.5)
+                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean')
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2488,7 +2497,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
-                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
+                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float()), min=1.0)
                 return ce.mean()
 
         # Original single-step objective
