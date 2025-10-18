@@ -1927,7 +1927,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -1938,7 +1942,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -2117,7 +2125,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     p_b = preds[b, ts_list, :]
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none')
-                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * torch.sqrt(len(ts_list).float())
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * torch.sqrt(len(ts_list))
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2155,7 +2163,11 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -2166,7 +2178,11 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -2253,7 +2269,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -2264,7 +2284,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
@@ -2451,7 +2475,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         continue
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
-                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean') * torch.sqrt(len(ts_list).float())
+                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='mean') * torch.sqrt(len(ts_list))
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
