@@ -1820,7 +1820,7 @@ class ThreadSafeDataset(Dataset):
             selected_ts.append(t)
 
         if self.is_sequence.value:
-            random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
+            random_indices = [len(ts) - 1 for ts in selected_ts]
             selected_states = [s[:selected_ts[i][random_indices[i]]+1] for i, s in enumerate(selected_states)]
             selected_actions = [a[:selected_ts[i][random_indices[i]]+1] for i, a in enumerate(selected_actions)]
             selected_ts =  [ts[:random_indices[i]+1] for i, ts in enumerate(selected_ts)]
