@@ -25,7 +25,7 @@ mp.set_start_method('spawn', force=True)
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 150
 GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.8
-GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.3
+GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.1
 GLOBAL_MEMORY_FRACTION_ROLLOUT_HL = 0.1
 GLOBAL_MEMORY_FRACTION_ROLLOUT_LL = 0.05
 CLASS_REBALANCE = False
@@ -1902,7 +1902,7 @@ class ThreadSafeDataset(Dataset):
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
-    def __init__(self, manager, max_trajectories=100):
+    def __init__(self, manager, max_trajectories=500):
         self.data_lock = manager.Lock()
         self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
@@ -3213,18 +3213,18 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     validation_split = config.get('validation_split', 0.2)
     shared_datasets = {}
     if is_recurrent_model(config['model_dict']['hl']):
-        shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix, model=config['model_dict']['hl'])
+        shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix, model=config['model_dict']['hl'])
     else:
         shared_datasets['hl'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl', img_prefix=img_prefix, model=config['model_dict']['hl'])
     if separate_hl_param:
         for act in acts:
             if is_recurrent_model(config['model_dict']['hl_param_' + act]):
-                shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix, model=config['model_dict']['hl_param_' + act])
+                shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix, model=config['model_dict']['hl_param_' + act])
             else:
                 shared_datasets['hl_param_' + act] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param_' + act, img_prefix=img_prefix, model=config['model_dict']['hl_param_' + act])
     else:
         if is_recurrent_model(config['model_dict']['hl_param']):
-            shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=1000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix, model=config['model_dict']['hl_param'])
+            shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=500, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix, model=config['model_dict']['hl_param'])
         else:
             shared_datasets['hl_param'] = ThreadSafeDataset(manager, max_size=10000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=trial_path + "/weights", policy_name='hl_param', img_prefix=img_prefix, model=config['model_dict']['hl_param'])
     
