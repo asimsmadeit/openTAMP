@@ -2487,6 +2487,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     
                     # Create transition weight mask for this sequence
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
+                    transition_weights[0] = 10.0
                     for i in range(1, len(tgt_b)):
                         if tgt_b[i] != tgt_b[i-1]:
                             transition_weights[i] = 10.0
@@ -2507,6 +2508,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 
                 # Create transition weight mask
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
+                transition_weights[0] = 10.0
                 for b in range(B):
                     max_valid = int(lengths[b].item())
                     for t in range(1, min(T, max_valid)):
