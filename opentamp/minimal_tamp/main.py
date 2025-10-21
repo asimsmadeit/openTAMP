@@ -3359,12 +3359,12 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         if time.time() - start_time < total_run_time:
             print("Starting training phase...")
             # Freeze normalization updates across all datasets at train start
-            try:
-                for _ds in shared_datasets.values():
-                    if hasattr(_ds, 'freeze_normalization') and _ds.freeze_normalization is not None:
-                        _ds.freeze_normalization.value = True
-            except Exception:
-                pass
+            # try:
+            #     for _ds in shared_datasets.values():
+            #         if hasattr(_ds, 'freeze_normalization') and _ds.freeze_normalization is not None:
+            #             _ds.freeze_normalization.value = True
+            # except Exception:
+            #     pass
             for training_process in training_processes:
                 training_process.start()
             while time.time() - start_time < min(time_before_rollout, total_run_time):
