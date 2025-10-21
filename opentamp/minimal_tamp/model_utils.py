@@ -1962,9 +1962,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
         )
-        # Per-stream latent normalizers (post-linear, pre-fusion)
-        self.latent_norm1 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
-        self.latent_norm2 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
@@ -1978,7 +1975,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         )
 
         # LSTM over concatenated [lat1, lat2, fused, vec]
-        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
         self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
@@ -2045,14 +2041,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
         # Post-layernorm per stream latents
-        img_latents1 = self.latent_norm1(img_latents1)
-        img_latents2 = self.latent_norm2(img_latents2)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         # Build LSTM input as concat(latent1, latent2, fused, vec), then normalize
         lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
-        lstm_in = self.lstm_input_norm(lstm_in)
         lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
@@ -2222,7 +2215,6 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim)
         )
 
         # Final MLP on fused features
@@ -2323,9 +2315,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True)
         )
-        # Per-stream latent normalizers with affine=True
-        self.latent_norm1 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
-        self.latent_norm2 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
 
         # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
@@ -2335,11 +2324,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.LayerNorm(cnn_latent_dim)
         )
 
         # LSTM over concatenated [lat1, lat2, fused, vec]
-        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
         self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
@@ -2407,14 +2394,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_feats2 = self.cnn_conv2(imgs2)
         img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
-        # Post-layernorm per stream latents (affine=True)
-        img_latents1 = self.latent_norm1(img_latents1)
-        img_latents2 = self.latent_norm2(img_latents2)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
-        lstm_in = self.lstm_input_norm(lstm_in)
         lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
