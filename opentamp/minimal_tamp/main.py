@@ -848,6 +848,12 @@ class ThreadSafeDataset(Dataset):
         self._n = 0
         self._mean_tail = None
         self._M2_tail = None
+        # Running stats for image prefix (per-channel across 64x64 contiguous blocks)
+        self._img_block_pixels = 64 * 64
+        self._img_channels = None
+        self._img_sum = None
+        self._img_sumsq = None
+        self._img_count = 0  # total pixels accumulated per channel (rows * 64*64)
         self._act_total_dim = None
         self._act_n = 0
         self._act_mean = None
@@ -1205,6 +1211,27 @@ class ThreadSafeDataset(Dataset):
         start = self._feat_start
         tail_dim = max(0, rows.shape[-1] - start)
         if tail_dim <= 0:
+            # Still update image prefix stats if configured
+            pass
+        # Image prefix stats (per-channel common mean/std over 64x64 contiguous blocks)
+        if start > 0 and (start % self._img_block_pixels == 0):
+            num_channels = start // self._img_block_pixels
+            if self._img_channels is None:
+                self._img_channels = int(num_channels)
+                self._img_sum = np.zeros((self._img_channels,), dtype=np.float64)
+                self._img_sumsq = np.zeros((self._img_channels,), dtype=np.float64)
+                self._img_count = 0
+            # Accumulate per-channel sums and sumsq over all rows
+            # rows[:, :start] shape -> (R, start) -> reshape to (R, C, 4096)
+            head = rows[:, :start].reshape(rows.shape[0], self._img_channels, self._img_block_pixels)
+            # Sum across pixels, then across rows
+            sum_per_row = head.sum(axis=2)  # (R, C)
+            sumsq_per_row = (head * head).sum(axis=2)  # (R, C)
+            self._img_sum += sum_per_row.sum(axis=0)
+            self._img_sumsq += sumsq_per_row.sum(axis=0)
+            self._img_count += int(rows.shape[0] * self._img_block_pixels)
+        # Tail stats (non-image part) via Welford
+        if tail_dim <= 0:
             return
         if self._mean_tail is None:
             self._mean_tail = np.zeros((tail_dim,), dtype=np.float32)
@@ -1241,12 +1268,27 @@ class ThreadSafeDataset(Dataset):
         if getattr(self, 'freeze_normalization', None) is not None and self.freeze_normalization.value:
             return
         # Compute from running stats only (no full scans)
-        if self._n > 1 and self._mean_tail is not None and self._M2_tail is not None and self._state_total_dim is not None:
-            var_tail = self._M2_tail / float(self._n - 1)
-            fm = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0 # default image normalization
-            fs = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0 # default image normalization
-            fm[self._feat_start:] = self._mean_tail.astype(np.float32)
-            fs[self._feat_start:] = np.sqrt(var_tail + 1e-8).astype(np.float32)
+        if self._state_total_dim is not None:
+            # Start with defaults for entire vector
+            fm = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0
+            fs = np.ones((self._state_total_dim,), dtype=np.float32) * 128.0
+            # Image prefix per-channel common mean/std over 64x64 blocks, if available
+            if self._feat_start > 0 and (self._feat_start % self._img_block_pixels == 0) and self._img_sum is not None and self._img_count > 0:
+                C = self._feat_start // self._img_block_pixels
+                mean_c = (self._img_sum / float(self._img_count)).astype(np.float32)  # (C,)
+                var_c = (self._img_sumsq / float(self._img_count)) - (mean_c.astype(np.float64) ** 2)
+                var_c = np.maximum(var_c.astype(np.float64), 1e-8)
+                std_c = np.sqrt(var_c).astype(np.float32)  # (C,)
+                for c in range(C):
+                    start_idx = c * self._img_block_pixels
+                    end_idx = (c + 1) * self._img_block_pixels
+                    fm[start_idx:end_idx] = mean_c[c]
+                    fs[start_idx:end_idx] = std_c[c]
+            # Tail stats from running Welford
+            if self._n > 1 and self._mean_tail is not None and self._M2_tail is not None:
+                var_tail = self._M2_tail / float(self._n - 1)
+                fm[self._feat_start:] = self._mean_tail.astype(np.float32)
+                fs[self._feat_start:] = np.sqrt(var_tail + 1e-8).astype(np.float32)
             self.feature_mean = fm
             self.feature_std = fs
         if NORMALIZE_ACTIONS and self._act_n > 1 and self._act_mean is not None and self._act_M2 is not None and self._act_total_dim is not None:
