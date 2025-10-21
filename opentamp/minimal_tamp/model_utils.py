@@ -2006,7 +2006,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    if 'bias_hh' in name:
+                    if 'bias_ih' in name:
                         hidden_size = param.size(0) // 4
                         param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
@@ -2369,7 +2369,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    if 'bias_hh' in name:
+                    if 'bias_ih' in name:
                         hidden_size = param.size(0) // 4
                         param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
