@@ -1956,12 +1956,12 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
 
@@ -1972,11 +1972,10 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
 
-        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
         # LSTM over concatenated [lat1, lat2, fused, vec]
         self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
@@ -2049,7 +2048,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         fused_features = self.fusion_mlp(fusion_input)
         # Build LSTM input as concat(latent1, latent2, fused, vec), then normalize
         lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
-        lstm_in = self.lstm_input_norm(lstm_in)
         lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
@@ -2204,12 +2202,12 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
 
@@ -2220,7 +2218,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
 
@@ -2316,12 +2314,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True)
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True)
         )
 
@@ -2332,14 +2330,13 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
             nn.ReLU(inplace=True),
         )
 
         # LSTM over concatenated [lat1, lat2, fused, vec]
         self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
-        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
 
         # Output head consumes [seq_hidden, lat1, lat2, fused]
         self.output_head = nn.Sequential(
@@ -2409,7 +2406,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
-        lstm_in = self.lstm_input_norm(lstm_in)
         lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
