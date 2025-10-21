@@ -1961,6 +1961,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.Linear(n_flat, cnn_latent_dim),
             nn.ReLU(inplace=True),
         )
+        # Per-stream latent normalizers (post-linear, pre-fusion)
+        self.latent_norm1 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
+        self.latent_norm2 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
@@ -1973,13 +1976,14 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.LayerNorm(cnn_latent_dim)
         )
 
-        # LSTM over fused features
-        self.lstm = nn.LSTM(cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        # LSTM over concatenated [lat1, lat2, fused, vec]
+        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
+        self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Output head with skip connection of last fused features
+        # Output head consumes [seq_hidden, lat1, lat2, fused]
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + (cnn_latent_dim * 3), lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -2038,11 +2042,16 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         img_feats2 = self.cnn_conv2(imgs2)
         img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+        # Post-layernorm per stream latents
+        img_latents1 = self.latent_norm1(img_latents1)
+        img_latents2 = self.latent_norm2(img_latents2)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
-        fused_features = torch.cat([fused_features, vec], dim=-1)
-        lstm_input = self.lstm_input_dropout(fused_features)
+        # Build LSTM input as concat(latent1, latent2, fused, vec), then normalize
+        lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
+        lstm_in = self.lstm_input_norm(lstm_in)
+        lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -2063,7 +2072,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             else:
                 lstm_out_post = lstm_out
             seq_hidden = lstm_out_post  # [B, T, H]
-            head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
+            head_in_seq = torch.cat([seq_hidden, img_latents1, img_latents2, fused_features], dim=-1)  # [B, T, H + 3F]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2083,8 +2092,10 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1
+            last_lat1 = img_latents1[batch_indices, last_valid_indices, :]
+            last_lat2 = img_latents2[batch_indices, last_valid_indices, :]
             last_fused = fused_features[batch_indices, last_valid_indices, :]
-            x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+            x_out_with_skip = torch.cat([x_out, last_lat1, last_lat2, last_fused], dim=-1)
             output = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 output = output.squeeze(0)
@@ -2149,7 +2160,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         lengths = _infer_sequence_lengths(x).to(output.device).float()
         if lengths.numel() != losses.shape[0]:
             lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
-        normalized = losses / torch.clamp(torch.sqrt(lengths.float()), min=1.0)
+        normalized = losses
         return normalized.mean()
 
 
@@ -2301,14 +2312,18 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         )
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=True)
         )
         self.cnn_linear2 = nn.Sequential(
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=True)
         )
+        # Per-stream latent normalizers with affine=True
+        self.latent_norm1 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
+        self.latent_norm2 = nn.LayerNorm(cnn_latent_dim, elementwise_affine=True)
 
         # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
@@ -2321,13 +2336,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.LayerNorm(cnn_latent_dim)
         )
 
-        # LSTM over fused features
-        self.lstm = nn.LSTM(cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        # LSTM over concatenated [lat1, lat2, fused, vec]
+        self.lstm_input_norm = nn.LayerNorm(cnn_latent_dim * 3 + vec_dim, elementwise_affine=False)
+        self.lstm = nn.LSTM(cnn_latent_dim * 3 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Output head with skip connection of last fused features
+        # Output head consumes [seq_hidden, lat1, lat2, fused]
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + (cnn_latent_dim * 3), lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -2388,11 +2404,15 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_feats2 = self.cnn_conv2(imgs2)
         img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
         img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+        # Post-layernorm per stream latents (affine=True)
+        img_latents1 = self.latent_norm1(img_latents1)
+        img_latents2 = self.latent_norm2(img_latents2)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
-        fused_features = torch.cat([fused_features, vec], dim=-1)
-        lstm_input = self.lstm_input_dropout(fused_features)
+        lstm_in = torch.cat([img_latents1, img_latents2, fused_features, vec], dim=-1)
+        lstm_in = self.lstm_input_norm(lstm_in)
+        lstm_input = self.lstm_input_dropout(lstm_in)
 
         if packed:
             lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
@@ -2413,7 +2433,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             else:
                 lstm_out_post = lstm_out
             seq_hidden = lstm_out_post  # [B, T, H]
-            head_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H+F]
+            head_in_seq = torch.cat([seq_hidden, img_latents1, img_latents2, fused_features], dim=-1)  # [B, T, H + 3F]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2433,8 +2453,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1
+            last_lat1 = img_latents1[batch_indices, last_valid_indices, :]
+            last_lat2 = img_latents2[batch_indices, last_valid_indices, :]
             last_fused = fused_features[batch_indices, last_valid_indices, :]
-            x_out_with_skip = torch.cat([x_out, last_fused], dim=-1)
+            x_out_with_skip = torch.cat([x_out, last_lat1, last_lat2, last_fused], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
@@ -2487,12 +2509,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     
                     # Create transition weight mask for this sequence
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
-                    transition_weights[0] = 10.0
+                    transition_weights[0] = 20.0
                     if tgt_b.numel() > 1:
                         changes = (tgt_b[1:] != tgt_b[:-1])
                         idx = torch.nonzero(changes, as_tuple=False).squeeze(-1)
                         if idx.numel() > 0:
-                            transition_weights[1 + idx] = 10.0
+                            transition_weights[1 + idx] = 20.0
                     
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = (l_b * transition_weights).mean()
@@ -2511,12 +2533,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Create transition weight mask (vectorized)
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 # Per-sequence first timestep weighted 10
-                transition_weights[:, 0] = 10.0
+                transition_weights[:, 0] = 50.0
                 if T > 1:
                     changes = (target[:, 1:] != target[:, :-1])
                     # Only consider timesteps that are valid per sequence (t < lengths)
                     valid_t1 = (torch.arange(1, T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
-                    transition_weights[:, 1:][changes & valid_t1] = 10.0
+                    transition_weights[:, 1:][changes & valid_t1] = 50.0
                 
                 mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
                 ce = ce * transition_weights
@@ -2534,7 +2556,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         lengths = _infer_sequence_lengths(x).to(logits.device).float()
         if lengths.numel() != losses.shape[0]:
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
-        normalized = losses / torch.clamp(torch.sqrt(lengths.float()), min=1.0)
+        normalized = losses
         return normalized.mean()
 
 class SpatialSoftmax(nn.Module):
