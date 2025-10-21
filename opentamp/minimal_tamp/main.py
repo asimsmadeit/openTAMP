@@ -242,15 +242,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             # Raw HL input (unnormalized) for logging
             curr_hl_input_raw = stacked_states.copy()
 
-            use_amp = torch.cuda.is_available() and (device.type == 'cuda')
-            with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                # Choose recurrent vs non-recurrent invocation
-                if is_recurrent_model(loaded_models['hl']):
-                    # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
-                    hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
-                else:
-                    # Non-recurrent: pass only the final element of the sequence
-                    hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
+            # Choose recurrent vs non-recurrent invocation
+            if is_recurrent_model(loaded_models['hl']):
+                # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
+                hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
+            else:
+                # Non-recurrent: pass only the final element of the sequence
+                hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
             hl_action = hl_action.squeeze().detach().cpu().numpy()
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
@@ -273,17 +271,16 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     task_changed = (prev_action_name is not None and action_name != prev_action_name)
 
                     # Recurrent vs non-recurrent hl_param policy
-                    with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                        if is_recurrent_model(loaded_models[hl_param_policy_name]):
-                            if task_changed:
-                                hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
-                            else:
-                                # Use last step with a time dimension and hidden state
-                                hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
-                            hl_param = hl_param.squeeze().detach().cpu().numpy()
+                    if is_recurrent_model(loaded_models[hl_param_policy_name]):
+                        if task_changed:
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
                         else:
-                            # Non-recurrent: just use the last element
-                            hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                            # Use last step with a time dimension and hidden state
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                        hl_param = hl_param.squeeze().detach().cpu().numpy()
+                    else:
+                        # Non-recurrent: just use the last element
+                        hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                     # De-normalize hl_param if action norms are available
                     if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                         try:
@@ -305,14 +302,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 else:
                     hl_param_seq = stacked_states
                     hl_param_last = stacked_states[-1]
-                with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                    if is_recurrent_model(loaded_models['hl_param']):
-                        # Recurrent: use last step with a time dimension and maintain hidden
-                        hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
-                        hl_param = hl_param.squeeze().detach().cpu().numpy()
-                    else:
-                        with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                            hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                if is_recurrent_model(loaded_models['hl_param']):
+                    # Recurrent: use last step with a time dimension and maintain hidden
+                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                    hl_param = hl_param.squeeze().detach().cpu().numpy()
+                else:
+                    hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
                 # De-normalize low-level action if norms available
                 if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
                     try:
@@ -460,8 +455,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
         with torch.no_grad():
-            with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
-                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
+            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
             # De-normalize low-level action if norms available
             if ll_policy_name in act_means and ll_policy_name in act_stds:
                 try:
@@ -694,8 +688,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             else:
                 hl_obs_tensor = torch.FloatTensor(concat_vec_norm).unsqueeze(0).to(device)
 
-            with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
-                hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
+            hl_action = loaded_models['hl'].predict_as_discrete(hl_obs_tensor).squeeze().detach().cpu().numpy()
             if separate_hl_param:
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -737,7 +730,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
             
             with torch.no_grad():
-                with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
+            with torch.autocast(device_type='cuda', dtype=amp_dtype, enabled=amp_enabled):
                     action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
         
             # Take step in environment
