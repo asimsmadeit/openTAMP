@@ -730,8 +730,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
             
             with torch.no_grad():
-            with torch.autocast(device_type='cuda', dtype=amp_dtype, enabled=amp_enabled):
-                    action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
+                action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
         
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
