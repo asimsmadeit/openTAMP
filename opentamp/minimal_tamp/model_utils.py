@@ -465,9 +465,9 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    # Set forget gate bias to 1
-                    hidden_size = param.size(0) // 4
-                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+                    if 'bias_hh' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
         
         elif isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
@@ -1075,9 +1075,9 @@ class ImageVecLSTMNetMinLoss(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    # Set forget gate bias to 1
-                    hidden_size = param.size(0) // 4
-                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+                    if 'bias_hh' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
         
         elif isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight, mode='fan_out', nonlinearity='relu')
@@ -1590,8 +1590,9 @@ class ImagePairVecLSTMNetMSE(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    hidden_size = param.size(0) // 4
-                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+                    if 'bias_hh' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
@@ -2005,8 +2006,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    hidden_size = param.size(0) // 4
-                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+                    if 'bias_hh' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
@@ -2367,8 +2369,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     nn.init.orthogonal_(param)
                 elif 'bias' in name:
                     nn.init.constant_(param, 0)
-                    hidden_size = param.size(0) // 4
-                    param.data[hidden_size:2*hidden_size].fill_(1.0)
+                    if 'bias_hh' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
         elif isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
             if module.bias is not None:
