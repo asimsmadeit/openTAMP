@@ -35,6 +35,7 @@ CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 30 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.8
 PROB_FAILURE_FEEDBACK = 0.8
+NO_NORM_VEC = True
 
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
@@ -1289,8 +1290,8 @@ class ThreadSafeDataset(Dataset):
             # Tail stats from running Welford
             if self._n > 1 and self._mean_tail is not None and self._M2_tail is not None:
                 var_tail = self._M2_tail / float(self._n - 1)
-                fm[self._feat_start:] = self._mean_tail.astype(np.float32)
-                fs[self._feat_start:] = np.sqrt(var_tail + 1e-8).astype(np.float32)
+                fm[self._feat_start:] = self._mean_tail.astype(np.float32) if not NO_NORM_VEC else np.zeros_like(self._mean_tail)
+                fs[self._feat_start:] = np.sqrt(var_tail + 1e-8).astype(np.float32) if not NO_NORM_VEC else np.ones_like(self._mean_tail)
             self.feature_mean = fm
             self.feature_std = fs
         if NORMALIZE_ACTIONS and self._act_n > 1 and self._act_mean is not None and self._act_M2 is not None and self._act_total_dim is not None:
