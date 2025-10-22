@@ -2521,7 +2521,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
                     
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none', label_smoothing=0.05)
-                    l_b = (l_b * transition_weights).mean()
+                    l_b = (l_b * transition_weights).mean() * (len(ts_list) ** 0.5)
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2553,7 +2553,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
-                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float()), min=1.0)
+                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
                 return ce.mean()
 
         # Original single-step objective
