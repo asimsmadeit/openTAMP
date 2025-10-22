@@ -2501,16 +2501,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
                     
-                    # Create transition weight mask for this sequence
+                    # Create transition weight mask: upweight first 5 steps after a change (including t=0)
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
-                    transition_weights[0] = 20.0
-                    if tgt_b.numel() > 1:
-                        changes = (tgt_b[1:] != tgt_b[:-1])
-                        idx = torch.nonzero(changes, as_tuple=False).squeeze(-1)
-                        if idx.numel() > 0:
-                            transition_weights[1 + idx] = 20.0
+                    if tgt_b.numel() > 0:
+                        # mark starts at t=0 and immediately after any change
+                        starts = torch.zeros_like(tgt_b, dtype=torch.bool, device=device)
+                        starts[0] = True
+                        if tgt_b.numel() > 1:
+                            changes = (tgt_b[1:] != tgt_b[:-1])
+                            idx = torch.nonzero(changes, as_tuple=False).squeeze(-1)
+                            if idx.numel() > 0:
+                                starts[1 + idx] = True
+                        # expand starts forward for 5 steps
+                        up_mask = torch.zeros_like(starts)
+                        max_T = starts.shape[0]
+                        for k in range(5):
+                            if k < max_T:
+                                up_mask[k:] |= starts[:max_T - k]
+                        transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
                     
-                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
+                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none', label_smoothing=0.05)
                     l_b = (l_b * transition_weights).mean()
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
@@ -2522,19 +2532,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Flatten for CE with reduction='none'
                 log_flat = logits.reshape(B * T, C)
                 tgt = target.reshape(B * T)
-                ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
+                ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none', label_smoothing=0.05).reshape(B, T)
                 
-                # Create transition weight mask (vectorized)
+                # Create transition weight mask (vectorized): upweight first 5 steps after a change (and from t=0)
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
-                # Per-sequence first timestep weighted 10
-                transition_weights[:, 0] = 50.0
+                valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
+                starts = torch.zeros((B, T), dtype=torch.bool, device=device)
+                starts[:, 0] = (lengths > 0)
                 if T > 1:
                     changes = (target[:, 1:] != target[:, :-1])
                     # Only consider timesteps that are valid per sequence (t < lengths)
                     valid_t1 = (torch.arange(1, T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
-                    transition_weights[:, 1:][changes & valid_t1] = 50.0
+                    starts[:, 1:] = changes & valid_t1
+                up_mask = torch.zeros((B, T), dtype=torch.bool, device=device)
+                for k in range(5):
+                    if k < T:
+                        up_mask[:, k:] |= starts[:, :T - k]
+                up_mask &= valid_mask
+                transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
                 
-                mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
+                mask = valid_mask.float()
                 ce = ce * transition_weights
                 ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float()), min=1.0)
                 return ce.mean()
