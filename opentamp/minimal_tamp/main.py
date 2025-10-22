@@ -1465,22 +1465,19 @@ class ThreadSafeDataset(Dataset):
                 t_tensors.append(t)
             # Update local class counts for HL dataset only
             if self.policy_name == 'hl' and action_tensor is not None:
-                try:
-                    # Try to extract a scalar class id
-                    if isinstance(action, (int, np.integer)):
-                        cid = int(action)
+                # Try to extract a scalar class id
+                if isinstance(action, (int, np.integer)):
+                    cid = int(action)
+                    local_counts[cid] = local_counts.get(cid, 0) + 1
+                else:
+                    arr = np.array(action)
+                    if arr.ndim == 0:
+                        cid = int(arr)
                         local_counts[cid] = local_counts.get(cid, 0) + 1
-                    else:
-                        arr = np.array(action)
-                        if arr.ndim == 0:
-                            cid = int(arr)
-                            local_counts[cid] = local_counts.get(cid, 0) + 1
-                        elif arr.ndim == 1 and arr.size == 1:
-                            cid = int(arr.item())
-                            local_counts[cid] = local_counts.get(cid, 0) + 1
-                except Exception:
-                    pass
-        
+                    elif arr.ndim == 1 and arr.size == 1:
+                        cid = int(arr.item())
+                        local_counts[cid] = local_counts.get(cid, 0) + 1
+
         # Ensure shared memory buffers exist
         example_state = state_tensors[-1] if len(state_tensors) > 0 else None
         example_action = action_tensors[-1] if len(action_tensors) > 0 else None
