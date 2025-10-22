@@ -2136,7 +2136,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     p_b = preds[b, ts_list, :]
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none')
-                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean()
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * ((ts_list[-1] ** 0.5) / len(ts_list))
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
@@ -2518,10 +2518,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         for k in range(5):
                             if k < max_T:
                                 up_mask[k:] |= starts[:max_T - k]
-                        transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
-                    
+                        transition_weights = torch.where(up_mask, torch.tensor(5.0, device=device), transition_weights)
+        
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none', label_smoothing=0.05)
-                    l_b = (l_b * transition_weights).mean() * (len(ts_list) ** 0.5)
+                    l_b = (l_b * transition_weights).mean() * ((ts_list[-1] ** 0.5) / len(ts_list))
                     per_seq_losses.append(l_b)
                 if len(per_seq_losses) == 0:
                     return torch.tensor(0.0, device=device)
