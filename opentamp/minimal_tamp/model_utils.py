@@ -2117,8 +2117,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             lengths = _infer_sequence_lengths(x).to(device).long()
 
             if timesteps is not None:
-                # Average per sequence over provided timesteps
-                per_seq_losses = []
+                # Count total timesteps and sum all losses
+                total_timesteps = 0
+                total_loss = 0.0
                 B, T, D = preds.shape
                 for b in range(B):
                     if isinstance(timesteps, torch.Tensor):
@@ -2135,20 +2136,22 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                         continue
                     p_b = preds[b, ts_list, :]
                     t_b = target[b, ts_list, ...]
-                    l_b = F.mse_loss(p_b, t_b, reduction='none')
-                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1).mean() * ((ts_list[-1] ** 0.5) / len(ts_list))
-                    per_seq_losses.append(l_b)
-                if len(per_seq_losses) == 0:
+                    l_b = F.mse_loss(p_b, t_b, reduction='none')  # [len(ts_list), D]
+                    l_b = l_b.view(l_b.shape[0], -1).mean(dim=1)  # [len(ts_list)]
+                    total_loss += l_b.sum()
+                    total_timesteps += len(ts_list)
+                if total_timesteps == 0:
                     return torch.tensor(0.0, device=device)
-                return torch.stack(per_seq_losses).mean()
+                return total_loss / total_timesteps
             else:
-                # Average over valid timesteps per sequence
+                # Count total valid timesteps across all sequences and sum all losses
                 B, T, D = preds.shape
                 l = F.mse_loss(preds, target, reduction='none')  # [B, T, D]
                 l = l.view(B, T, -1).mean(dim=2)  # [B, T]
                 mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)  # [B, T]
-                l = (l * mask.float()).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float()), min=1.0)
-                return l.mean()
+                total_loss = (l * mask.float()).sum()
+                total_timesteps = mask.sum()
+                return total_loss / torch.clamp(total_timesteps.float(), min=1.0)
 
         # Original single-step objective
         output = self.forward(x, is_sequential)
@@ -2483,7 +2486,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
             if timesteps is not None:
-                per_seq_losses = []
+                all_losses = []
+                total_timesteps = 0
                 B, T, C = logits.shape
                 for b in range(B):
                     if isinstance(timesteps, torch.Tensor):
@@ -2521,11 +2525,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         transition_weights = torch.where(up_mask, torch.tensor(5.0, device=device), transition_weights)
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none', label_smoothing=0.05)
-                    l_b = (l_b * transition_weights).mean() * ((ts_list[-1] ** 0.5) / len(ts_list))
-                    per_seq_losses.append(l_b)
-                if len(per_seq_losses) == 0:
+                    l_b = l_b * transition_weights
+                    all_losses.append(l_b)
+                    total_timesteps += len(ts_list)
+                if len(all_losses) == 0:
                     return torch.tensor(0.0, device=device)
-                return torch.stack(per_seq_losses).mean()
+                return torch.cat(all_losses).sum() / total_timesteps.float()
             else:
                 # Average over valid timesteps per sequence
                 B, T, C = logits.shape
@@ -2553,8 +2558,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
-                ce = (ce * mask).sum(dim=1) / torch.clamp((torch.sum(mask, dim=1).float() ** 0.5), min=1.0)
-                return ce.mean()
+                # Sum all valid losses and divide by total number of valid timesteps
+                total_valid_timesteps = torch.sum(mask)
+                return (ce * mask).sum() / torch.clamp(total_valid_timesteps, min=1.0)
 
         # Original single-step objective
         logits = self.forward(x, is_sequential)
