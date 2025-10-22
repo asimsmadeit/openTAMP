@@ -2530,7 +2530,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     total_timesteps += len(ts_list)
                 if len(all_losses) == 0:
                     return torch.tensor(0.0, device=device)
-                return torch.cat(all_losses).sum() / total_timesteps.float()
+                return torch.cat(all_losses).sum() / total_timesteps
             else:
                 # Average over valid timesteps per sequence
                 B, T, C = logits.shape
