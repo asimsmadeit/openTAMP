@@ -138,11 +138,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         else:
             prepended_obs_hist_arr = obs_hist_arr
         
-        prepend_tasks_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_actions_history']
-        prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
-        prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
-        
-        if env.trajectory:
+        if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
+            prepend_tasks_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_actions_history']
+            prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
+            prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
+
             for j in range(len(prepended_obs_hist_arr)):
                 sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:j+1]), prepend_tasks_arr[j], j))
                 if prepend_actions_arr[j] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
