@@ -139,19 +139,20 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepended_obs_hist_arr = obs_hist_arr
         
         if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
+            hl_inputs_history = env.trajectory['inputs_for_earliest_fail_event']['hl']
             prepend_tasks_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_actions_history']
             prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
             prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
 
-            for j in range(len(prepended_obs_hist_arr)):
-                sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:j+1]), prepend_tasks_arr[j], j))
+            for j in range(len(hl_inputs_history)):
+                sample_dict['hl'].append((np.array(hl_inputs_history[:j+1]), prepend_tasks_arr[j], j))
                 if prepend_actions_arr[j] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
-                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(prepended_obs_hist_arr[j]), prepend_task_param_arr[j], j))
+                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[j]), prepend_task_param_arr[j], j))
                 else:
-                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(prepended_obs_hist_arr[:j+1]), prepend_task_param_arr[j], j))
+                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[:j+1]), prepend_task_param_arr[j], j))
 
                 processed_obs = self.postproc_obs(
-                    prepended_obs_hist_arr[j],
+                    hl_inputs_history[j],
                     prepend_task_param_arr[j], 
                     acts[prepend_tasks_arr[j]]
                 )
