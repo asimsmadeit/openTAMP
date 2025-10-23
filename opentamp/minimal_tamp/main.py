@@ -551,9 +551,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             'hl_param': earliest_hl_param_input if earliest_hl_param_input is not None else last_hl_param_input,
             'll': earliest_ll_input if earliest_ll_input is not None else last_ll_obs,
             'll_policy_name': earliest_ll_policy_name if earliest_ll_policy_name is not None else last_ll_policy_name,
-            'hl_actions_history': hl_actions_per_ts[:earliest_event_idx],
-            'hl_param_history': hl_param_per_ts[:earliest_event_idx],
-            'll_actions_history': actions[:earliest_event_idx],
+            'hl_actions_history': hl_actions_per_ts[:earliest_event_idx+1],
+            'hl_param_history': hl_param_per_ts[1:earliest_event_idx+2],
+            'll_actions_history': actions[:earliest_event_idx+1],
         }
     except Exception:
         pass
