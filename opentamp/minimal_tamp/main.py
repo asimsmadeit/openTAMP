@@ -751,7 +751,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             observations.append(ll_obs)
             # Store state and action
             states.append(env.get_state())
-            actions.append(action)
+            actions.append(int(action))
             act_per_ts.append(acts[hl_action])
             hl_param_per_ts.append(hl_param)
 
