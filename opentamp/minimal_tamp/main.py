@@ -558,9 +558,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     except Exception:
         pass
     print('stats_dict: ', stats_dict)
-    print('hl_actions_history_shape: ', len(stats_dict['hl_actions_history']), stats_dict['hl_actions_history'][0].shape)
-    print('hl_param_history_shape: ', len(stats_dict['hl_param_history']), stats_dict['hl_param_history'][0].shape)
-    print('ll_actions_history_shape: ', len(stats_dict['ll_actions_history']), stats_dict['ll_actions_history'][0].shape)
+    print('hl_actions_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['hl_actions_history']), stats_dict['inputs_for_earliest_fail_event']['hl_actions_history'][0].shape)
+    print('hl_param_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['hl_param_history']), stats_dict['inputs_for_earliest_fail_event']['hl_param_history'][0].shape)
+    print('ll_actions_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['ll_actions_history']), stats_dict['inputs_for_earliest_fail_event']['ll_actions_history'][0].shape)
 
     # Attach earliest-event tracking info for downstream consumers
     try:
