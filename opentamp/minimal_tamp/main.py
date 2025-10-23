@@ -494,7 +494,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         actions.append(action)
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
-        hl_actions_per_ts.append(hl_action)
+        hl_actions_per_ts.append(int(hl_action))
         past_acts_list_idx_onehot = np.zeros(len(acts))
         past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
         past_task_param = hl_param
@@ -558,7 +558,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     except Exception:
         pass
     print('stats_dict: ', stats_dict)
-    print('hl_actions_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['hl_actions_history']), stats_dict['inputs_for_earliest_fail_event']['hl_actions_history'][0].shape)
+    print('hl_actions_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['hl_actions_history']), stats_dict['inputs_for_earliest_fail_event']['hl_actions_history'][0])
     print('hl_param_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['hl_param_history']), stats_dict['inputs_for_earliest_fail_event']['hl_param_history'][0].shape)
     print('ll_actions_history_shape: ', len(stats_dict['inputs_for_earliest_fail_event']['ll_actions_history']), stats_dict['inputs_for_earliest_fail_event']['ll_actions_history'][0].shape)
 
