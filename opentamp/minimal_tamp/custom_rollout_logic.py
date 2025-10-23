@@ -146,7 +146,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
 
             for j in range(len(hl_inputs_history)):
                 sample_dict['hl'].append((np.array(hl_inputs_history[:j+1]), prepend_tasks_arr[j], j))
-                if prepend_actions_arr[j] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
+                if acts[prepend_tasks_arr[j]] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
                     sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[j]), prepend_task_param_arr[j], j))
                 else:
                     sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[:j+1]), prepend_task_param_arr[j], j))
