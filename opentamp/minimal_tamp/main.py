@@ -32,8 +32,8 @@ CLASS_REBALANCE = True
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
-TIME_TO_WARMUP = 30 * 60
-FINAL_PROB_USE_TRAJECTORY = 0.5
+TIME_TO_WARMUP = 60 * 60
+FINAL_PROB_USE_TRAJECTORY = 0.8
 PROB_FAILURE_FEEDBACK = 0.8
 NO_NORM_VEC = True
 
@@ -557,6 +557,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         }
     except Exception:
         pass
+    print('stats_dict: ', stats_dict)
+    print('hl_actions_history_shape: ', len(stats_dict['hl_actions_history']), stats_dict['hl_actions_history'][0].shape)
+    print('hl_param_history_shape: ', len(stats_dict['hl_param_history']), stats_dict['hl_param_history'][0].shape)
+    print('ll_actions_history_shape: ', len(stats_dict['ll_actions_history']), stats_dict['ll_actions_history'][0].shape)
 
     # Attach earliest-event tracking info for downstream consumers
     try:
