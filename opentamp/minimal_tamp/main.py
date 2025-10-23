@@ -144,10 +144,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     actions = []
     act_hor = 20
     init_states = []
-    hl_param_per_ts = [np.array([0.0, 0.0])]
+    hl_param_per_ts = []
     past_task_param = np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
+    hl_actions_per_ts = []
     past_acts_list_idx_onehot = np.zeros(len(acts))
     hl_hidden_cell_tuple = None
     hl_param_hidden_cell_tuple = None
@@ -493,6 +494,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         actions.append(action)
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
+        hl_actions_per_ts.append(hl_action)
         past_acts_list_idx_onehot = np.zeros(len(acts))
         past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
         past_task_param = hl_param
@@ -549,6 +551,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             'hl_param': earliest_hl_param_input if earliest_hl_param_input is not None else last_hl_param_input,
             'll': earliest_ll_input if earliest_ll_input is not None else last_ll_obs,
             'll_policy_name': earliest_ll_policy_name if earliest_ll_policy_name is not None else last_ll_policy_name,
+            'hl_actions_history': hl_actions_per_ts[:earliest_event_idx],
+            'hl_param_history': hl_param_per_ts[:earliest_event_idx],
+            'll_actions_history': actions[:earliest_event_idx],
         }
     except Exception:
         pass
