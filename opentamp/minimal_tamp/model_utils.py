@@ -2515,7 +2515,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         for k in range(2):
                             if k < max_T:
                                 up_mask[k:] |= starts[:max_T - k]
-                        transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
+                        transition_weights = torch.where(up_mask, torch.tensor(5.0, device=device), transition_weights)
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
