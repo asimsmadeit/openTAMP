@@ -172,7 +172,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 acts[task_hist_arr[i]]
             )
 
-            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
+            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
