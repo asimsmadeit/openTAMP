@@ -105,6 +105,53 @@ class AbstractCustomRolloutLogic:
 
 
 class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
+    @staticmethod
+    def build_sample_entries(acts, obs_hist, task_idx, task_param, action, timesteps):
+        """
+        Build sample dict entries for one or more timesteps using provided histories.
+
+        Args:
+            acts: List of action names
+            obs_hist: Sequence (list/array) of observations/HL inputs (length >= max(timesteps)+1)
+            task_idx: Sequence of HL task indices aligned with timesteps (or scalar to broadcast)
+            task_param: Sequence of task parameter vectors aligned with timesteps (or single vector to broadcast)
+            action: Sequence of LL action vectors aligned with timesteps (or single vector to broadcast)
+            timesteps: Iterable of integer timestep indices (or single int)
+
+        Returns:
+            dict mapping dataset name -> list of (state, action, t) tuples
+        """
+        out = {}
+        # Normalize inputs
+        if isinstance(timesteps, (int, np.integer)):
+            ts_list = [int(timesteps)]
+        else:
+            ts_list = [int(x) for x in timesteps]
+
+        for k, t in enumerate(ts_list):
+            task_id = int(task_idx[k])
+            task_name = acts[task_id]
+
+            # HL entry uses sequence up to and including t
+            if obs_hist is not None:
+                hl_seq = np.array(obs_hist[:t+1])
+                out.setdefault('hl', []).append((hl_seq, task_id, t))
+
+                # HL_PARAM uses single element for certain tasks, else sequence up to t
+                if task_name in ['navigate_to_found_target', 'navigate_to_unfound_target']:
+                    hl_param_state = np.array(obs_hist[t])
+                else:
+                    hl_param_state = np.array(obs_hist[:t+1])
+                tp = np.array(task_param[k])
+                out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
+
+                # LL entry uses processed obs = concat(obs[t], task_param)
+                ll_obs_t = np.array(obs_hist[t])
+                proc_obs = np.concatenate([ll_obs_t, tp])
+                act_t = np.array(action[k])
+                out.setdefault(task_name, []).append((proc_obs.astype(np.float32), act_t, t))
+        return out
+
     def get_action_from_plan_act_at_t(self, plan, act_num, t):
         base_action = plan.params['rob'].pose[:,t+1] - plan.params['rob'].pose[:,t]
         return np.concatenate([base_action * 10])
@@ -144,41 +191,41 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
             prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
 
-            for j in range(len(hl_inputs_history)):
-                sample_dict['hl'].append((np.array(hl_inputs_history[:j+1]), prepend_tasks_arr[j], j))
-                if acts[prepend_tasks_arr[j]] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
-                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[j]), prepend_task_param_arr[j], j))
-                else:
-                    sample_dict['hl_param_'+acts[prepend_tasks_arr[j]]].append((np.array(hl_inputs_history[:j+1]), prepend_task_param_arr[j], j))
-
-                processed_obs = self.postproc_obs(
-                    hl_inputs_history[j],
-                    prepend_task_param_arr[j], 
-                    acts[prepend_tasks_arr[j]]
-                )
-                sample_dict[acts[prepend_tasks_arr[j]]].append((np.array(processed_obs), np.array(prepend_actions_arr[j]), j))
-
-        for i in range(len(task_hist_arr)):
-            sample_dict['hl'].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))       
-            if acts[task_hist_arr[i]] in ['navigate_to_found_target', 'navigate_to_unfound_target']:
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[i+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
-            else:
-                sample_dict['hl_param_'+acts[task_hist_arr[i]]].append((np.array(prepended_obs_hist_arr[:i+1+len(prepended_obs_hist_arr)-len(obs_hist_arr)]), task_param_hist_arr[i], i + len(prepended_obs_hist_arr) - len(obs_hist_arr)))
-
-            # Process observation and add to action-specific sample dictionary, predicting the actual actions
-            processed_obs = self.postproc_obs(
-                obs_hist_arr[i],
-                task_param_hist_arr[i], 
-                acts[task_hist_arr[i]]
+            ts = list(range(len(prepend_tasks_arr)))
+            built = FullobsNavCustomRolloutLogic.build_sample_entries(
+                acts,
+                hl_inputs_history,
+                prepend_tasks_arr,
+                prepend_task_param_arr,
+                prepend_actions_arr,
+                ts
             )
+            for k, vals in built.items():
+                if k not in sample_dict:
+                    sample_dict[k] = []
+                sample_dict[k].extend(vals)
 
-            sample_dict[acts[task_hist_arr[i]]].append((np.array(processed_obs), np.array(actions_hist_arr[i]), i))
+        if len(task_hist_arr) > 0:
+            offset = len(prepended_obs_hist_arr) - len(obs_hist_arr)
+            ts2 = [offset + i for i in range(len(task_hist_arr))]
+            built2 = FullobsNavCustomRolloutLogic.build_sample_entries(
+                acts,
+                prepended_obs_hist_arr,
+                task_hist_arr,
+                task_param_hist_arr,
+                actions_hist_arr,
+                ts2
+            )
+            for k, vals in built2.items():
+                if k not in sample_dict:
+                    sample_dict[k] = []
+                sample_dict[k].extend(vals)
 
     def postproc_obs(self, obs, task_param, task_name):
         return np.concatenate([obs, task_param]).astype(np.float32) # here, convert to relative pose, for LL policy
 
 
-class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
+class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):    
     def compute_obs(self, targ_pose, rob_pose):
         if np.linalg.norm(targ_pose - rob_pose) < 2.0:
             return targ_pose

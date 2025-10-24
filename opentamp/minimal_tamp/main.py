@@ -206,6 +206,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     # Rollout using the learned model
     episode_start_time = time.time()
     earliest_success_time = None
+    earliest_success_idx = None
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
@@ -502,6 +503,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
         if env.is_success() and earliest_success_time is None:
             earliest_success_time = time.time() - episode_start_time
+            earliest_success_idx = t
 
         # Update observation
         observation = next_observation
@@ -578,6 +580,16 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     try:
         stats_dict['earliest_success_time'] = float(earliest_success_time)
         print(f"Earliest success time: {earliest_success_time}")
+    except Exception:
+        pass
+    try:
+        stats_dict['earliest_success_idx'] = int(earliest_success_idx) if earliest_success_idx is not None else None
+    except Exception:
+        pass
+    try:
+        # Attach full HL histories for downstream consumers (align HL params to LL steps)
+        stats_dict['hl_actions_history'] = list(hl_actions_per_ts)
+        stats_dict['hl_param_history'] = list(hl_param_per_ts[1:])
     except Exception:
         pass
     
@@ -1953,6 +1965,9 @@ class ThreadSafeTrajectoryDataset:
         self.data_lock = manager.Lock()
         self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
+        # Successful rollout trajectories with arrays needed for sample building
+        self.success_trajectories = manager.list()
+        self.max_success_trajectories = max_trajectories
         
         # Manager-side GC hook (mirrors ThreadSafeDataset)
         self._manager_ref = None
@@ -1989,6 +2004,13 @@ class ThreadSafeTrajectoryDataset:
                 self.trajectories.pop(0)
         self._gc()
     
+    def add_success_trajectory(self, trajectory):
+        with self.data_lock:
+            self.success_trajectories.append(trajectory)
+            while len(self.success_trajectories) > self.max_success_trajectories:
+                self.success_trajectories.pop(0)
+        self._gc()
+
     def get_trajectory(self, idx=None):
         with self.data_lock:
             if not self.trajectories:
@@ -2004,6 +2026,20 @@ class ThreadSafeTrajectoryDataset:
         self._gc()
         return result
     
+    def get_success_trajectory(self, idx=None):
+        with self.data_lock:
+            if not self.success_trajectories:
+                result = None
+            else:
+                if idx is None:
+                    result = random.choice(self.success_trajectories)
+                elif idx >= len(self.success_trajectories):
+                    result = None
+                else:
+                    result = self.success_trajectories[idx]
+        self._gc()
+        return result
+
     def get_all_trajectories(self):
         with self.data_lock:
             result = self.trajectories.copy()
@@ -2056,6 +2092,14 @@ class PlanServer():
         self.total_run_time = total_run_time
         self.start_time = start_time
 
+        # Success-rate tracking (populated after feedback begins)
+        self._last_success_read_ts = 0.0
+        self._current_success_rate = None
+        self._current_success_samples = 0
+        # Planning time tracking (moving window)
+        self._plan_durations = deque(maxlen=20)
+        self._last_plan_time_print_ts = 0.0
+
     def run(self):
         """
         Runs the planning loop.
@@ -2067,6 +2111,16 @@ class PlanServer():
         """
         start_time = self.start_time if self.start_time is not None else time.time()
         while self.running_flag.value and time.time() - start_time < self.total_run_time:
+            # Once feedback starts, periodically read current success rate from rollout stats
+            if time.time() - start_time > self.time_before_feedback:
+                now_ts = time.time()
+                if now_ts - self._last_success_read_ts > 60.0:
+                    rate, n = self.read_policy_success_rate(window=100)
+                    self._current_success_rate = rate
+                    self._current_success_samples = n
+                    self._last_success_read_ts = now_ts
+                    if rate is not None:
+                        print(f"[PlanServer:{self.idx}] Current policy success rate: {rate:.3f} over {n} rollouts")
             if time.time() - start_time < self.time_before_train or (time.time() - start_time > self.time_before_feedback):
                 # Check if there's a trajectory to use
                 trajectory = None
@@ -2086,7 +2140,15 @@ class PlanServer():
                             prob_use_trajectory = FINAL_PROB_USE_TRAJECTORY
                 
                 if self.trajectory_dataset is not None and r < prob_use_trajectory:
-                    trajectory = self.trajectory_dataset.get_trajectory()
+                    # Mixture: with probability equal to current success rate, draw a successful run
+                    draw_success = False
+                    if self._current_success_rate is not None:
+                        draw_success = (random.random() < float(self._current_success_rate))
+                    if draw_success:
+                        trajectory = self.trajectory_dataset.get_success_trajectory()
+                    else:
+                        trajectory = self.trajectory_dataset.get_trajectory()
+
                 if trajectory is not None:
                     print("loading from trajectory")
                     # For now, retrieve but don't use beyond init resetting
@@ -2095,11 +2157,33 @@ class PlanServer():
                         init_obs = self.env.reset_to_state(np.array(init_state).copy()) if init_state is not None else self.env.reset()[0]
                     except Exception:
                         init_obs = self.env.reset()[0]
+
+                    # If we drew a successful run payload, push samples directly
+                    if draw_success:
+                        from opentamp.minimal_tamp.custom_rollout_logic import FullobsNavCustomRolloutLogic
+                        built = FullobsNavCustomRolloutLogic.build_sample_entries(
+                            self.acts,
+                            trajectory['obs_hist'],
+                            trajectory['task_idx'],
+                            trajectory['task_param'],
+                            trajectory['action'],
+                            trajectory['timesteps']
+                        )
+                        for pol_name, pol_samples in built.items():
+                            if pol_name in self.shared_datasets and pol_samples and self.shared_datasets[pol_name]._should_accept_samples():
+                                self.shared_datasets[pol_name].add_samples(pol_samples)
+                        # Sleep for the current average planner time to simulate solve pacing
+                        avg_dt, _n = self.get_average_plan_time()
+                        if avg_dt is not None and avg_dt > 0:
+                            time.sleep(avg_dt)
+                        # Continue to next loop iteration after injecting samples
+                        continue
                 else:
                     init_obs = self.env.reset()[0]
 
                 pln_ctx = self.config['pln_ctx_method'](self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
 
+                _t0 = time.time()
                 plan, pln_ctx, samples, frames = produce_plan(
                     self.config['domain_file'], 
                     self.config['acts_file'], 
@@ -2115,6 +2199,16 @@ class PlanServer():
                     separate_hl_param=self.separate_hl_param, 
                     plan_lock=self.plan_lock,
                 )
+                # Record planning time
+                _dt = time.time() - _t0
+                self._plan_durations.append(_dt)
+                # Periodically print moving average (every 60s)
+                _now = time.time()
+                if _now - self._last_plan_time_print_ts > 60.0:
+                    avg, n = self.get_average_plan_time()
+                    if avg is not None:
+                        print(f"[PlanServer:{self.idx}] Avg produce_plan time (last {n}): {avg:.3f}s")
+                    self._last_plan_time_print_ts = _now
 
                 if plan is None:
                     print("PLAN UNSOLVABLE -- SKIPPING SOLVE")
@@ -2147,6 +2241,55 @@ class PlanServer():
         This method sets the running flag to False.
         """
         self.running_flag.value = False
+
+    def get_average_plan_time(self, window=20):
+        """
+        Compute the average time to execute produce_plan over the last N calls.
+        
+        Args:
+            window: Number of most recent recorded calls to consider (default 20).
+        Returns:
+            (avg_seconds, count): Tuple where avg_seconds is a float or None if no data,
+            and count is the number of samples used.
+        """
+        if not self._plan_durations:
+            return None, 0
+        if window <= 0:
+            window = 20
+        durs = list(self._plan_durations)[-window:]
+        n = len(durs)
+        if n == 0:
+            return None, 0
+        return float(sum(durs)) / float(n), n
+        
+    def read_policy_success_rate(self, window=100):
+        stats_dir = os.path.join(os.path.dirname(self.model_save_path), "stats")
+        if not os.path.isdir(stats_dir):
+            return None, 0
+        files = glob.glob(os.path.join(stats_dir, "rollout_stats_server*.json"))
+        if not files:
+            return None, 0
+
+        entries = []
+        for fp in files:
+            with open(fp, 'r') as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                for d in data[-window:]:  # local trim before global sort
+                    if isinstance(d, dict):
+                        ts = d.get('timestamp', None)
+                        succ = d.get('is_success', None)
+                        if ts is not None and isinstance(succ, (bool, int)):
+                            entries.append((float(ts), 1 if bool(succ) else 0))
+        if not entries:
+            return None, 0
+        entries.sort(key=lambda x: x[0])
+        recent = entries[-window:]
+        count = len(recent)
+        if count == 0:
+            return None, 0
+        rate = float(sum(s for _, s in recent)) / float(count)
+        return rate, count
 
 
 class RolloutServer():
@@ -2266,6 +2409,22 @@ class RolloutServer():
                         'earliest_failure_reason': stats_dict.get('earliest_failure_reason', None)
                     }
                     self.trajectory_dataset.add_trajectory(traj_record)
+                # Store successful trajectory payload for supervised sampling once feedback begins
+                if (self.trajectory_dataset is not None and states is not None) and is_success and time.time() - start_time > self.time_before_feedback:
+                    # Truncate to first success index if available
+                    es = stats_dict.get('earliest_success_idx', None)
+                    if isinstance(es, (int, float)) and es is not None:
+                        cut = int(es) + 1
+                    else:
+                        cut = len(actions)
+                    succ_payload = {
+                        'obs_hist': observations[:cut],
+                        'task_idx': stats_dict.get('hl_actions_history', [])[:cut],
+                        'task_param': stats_dict.get('hl_param_history', [])[:cut],
+                        'action': actions[:cut],
+                        'timesteps': list(range(cut))
+                    }
+                    self.trajectory_dataset.add_success_trajectory(succ_payload)
                 
                 # Add metadata to stats
                 stats_dict['rollout_id'] = self.rollout_count
