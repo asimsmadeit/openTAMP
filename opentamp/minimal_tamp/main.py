@@ -589,6 +589,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         pass
     try:
         # Attach full HL histories for downstream consumers (align HL params to LL steps)
+        stats_dict['hl_inputs_history'] = list(curr_hl_input_raw)
         stats_dict['hl_actions_history'] = list(hl_actions_per_ts)
         stats_dict['hl_param_history'] = list(hl_param_per_ts[1:])
     except Exception:
@@ -2419,7 +2420,7 @@ class RolloutServer():
                     else:
                         cut = len(actions)
                     succ_payload = {
-                        'obs_hist': observations[:cut],
+                        'obs_hist': stats_dict.get('hl_inputs_history', [])[:cut],
                         'task_idx': stats_dict.get('hl_actions_history', [])[:cut],
                         'task_param': stats_dict.get('hl_param_history', [])[:cut],
                         'action': actions[:cut],
@@ -2492,7 +2493,7 @@ class RolloutServer():
                 
                 # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
                 filtered_stats = {k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history'}
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history'}
                 self.stats_dicts.append(filtered_stats)
                 
                 # Save GIF if needed
