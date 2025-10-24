@@ -14,6 +14,7 @@ from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 import glob
+import json
 import importlib
 import multiprocessing as mp
 from multiprocessing import shared_memory as _mp_shm
@@ -2491,7 +2492,7 @@ class RolloutServer():
                 
                 # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
                 filtered_stats = {k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'}
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history'}
                 self.stats_dicts.append(filtered_stats)
                 
                 # Save GIF if needed
