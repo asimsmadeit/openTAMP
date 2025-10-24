@@ -2502,8 +2502,8 @@ class RolloutServer():
                     # save_gif_frames(frames, gif_path)
                     print(f"Saved GIF for rollout #{self.rollout_count} to {gif_path}")
                 
-                # Dump stats every 10 rollouts
-                if self.rollout_count % 10 == 0:
+                # Dump stats every 5 rollouts
+                if self.rollout_count % 5 == 0:
                     self.dump_stats()
                 
                 self.rollout_count += 1
