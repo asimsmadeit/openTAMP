@@ -33,8 +33,8 @@ CLASS_REBALANCE = True
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
-TIME_TO_WARMUP = 60 * 60
-FINAL_PROB_USE_TRAJECTORY = 0.8
+TIME_TO_WARMUP = 120 * 60
+FINAL_PROB_USE_TRAJECTORY = 1.0
 PROB_FAILURE_FEEDBACK = 0.8
 NO_NORM_VEC = True
 
@@ -3694,7 +3694,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Save stats_dicts to a JSON file
     with open(os.path.join(trial_path, 'stats_dicts.json'), 'w') as f:
         stats_dicts = [{k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'} for stats_dict in stats_dicts]
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history'} for stats_dict in stats_dicts]
         json.dump(stats_dicts, f)
 
     print('Wrote stats_dicts to ', os.path.join(trial_path, 'stats_dicts.json'))
