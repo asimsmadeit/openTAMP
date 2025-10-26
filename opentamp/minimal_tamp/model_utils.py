@@ -2501,21 +2501,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     # Create transition weight mask: upweight first 5 steps after a change (including t=0)
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     if tgt_b.numel() > 0:
-                        # mark starts at t=0 and immediately after any change
+                        # Get predicted classes from logits
+                        pred_b = torch.argmax(log_b, dim=-1)
+                        
+                        # mark starts at t=0 and immediately after any change in target OR prediction
                         starts = torch.zeros_like(tgt_b, dtype=torch.bool, device=device)
                         starts[0] = True
                         if tgt_b.numel() > 1:
-                            changes = (tgt_b[1:] != tgt_b[:-1])
+                            target_changes = (tgt_b[1:] != tgt_b[:-1])
+                            pred_changes = (pred_b[1:] != pred_b[:-1])
+                            changes = target_changes | pred_changes
                             idx = torch.nonzero(changes, as_tuple=False).squeeze(-1)
                             if idx.numel() > 0:
                                 starts[1 + idx] = True
                         # expand starts forward for 5 steps
                         up_mask = torch.zeros_like(starts)
                         max_T = starts.shape[0]
-                        for k in range(2):
+                        for k in range(1):
                             if k < max_T:
                                 up_mask[k:] |= starts[:max_T - k]
-                        transition_weights = torch.where(up_mask, torch.tensor(1.0, device=device), transition_weights)
+                        transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2532,18 +2537,23 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
+                # Get predicted classes from logits
+                predicted = torch.argmax(logits, dim=-1)  # [B, T]
+                
                 # Create transition weight mask (vectorized): upweight first 5 steps after a change (and from t=0)
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 starts = torch.zeros((B, T), dtype=torch.bool, device=device)
                 starts[:, 0] = (lengths > 0)
                 if T > 1:
-                    changes = (target[:, 1:] != target[:, :-1])
+                    target_changes = (target[:, 1:] != target[:, :-1])
+                    pred_changes = (predicted[:, 1:] != predicted[:, :-1])
+                    changes = target_changes | pred_changes
                     # Only consider timesteps that are valid per sequence (t < lengths)
                     valid_t1 = (torch.arange(1, T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                     starts[:, 1:] = changes & valid_t1
                 up_mask = torch.zeros((B, T), dtype=torch.bool, device=device)
-                for k in range(5):
+                for k in range(1):
                     if k < T:
                         up_mask[:, k:] |= starts[:, :T - k]
                 up_mask &= valid_mask
