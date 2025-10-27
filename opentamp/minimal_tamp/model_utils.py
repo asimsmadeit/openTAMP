@@ -2329,7 +2329,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
+            nn.LayerNorm(cnn_latent_dim * 2, elementwise_affine=False),
         )
 
         # LSTM over fused features concatenated with vec
