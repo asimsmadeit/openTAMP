@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2512,6 +2512,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                                 start_idx = max(0, change_pos - 3)
                                 end_idx = min(len(tgt_b), change_pos + 4)  # +4 because range is exclusive
                                 transition_weights[start_idx:end_idx] = 5.0
+
+                    transition_weights[:min(len(tgt_b), 4)] = 5.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2551,6 +2553,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             end_idx = min(T, change_pos + 4)  # +4 because range is exclusive
                             transition_weights[b_idx, start_idx:end_idx] = 5.0
                 
+                transition_weights[:min(T, 4)] = 5.0
                 mask = valid_mask.float()
                 ce = ce * transition_weights
                 # Sum all valid losses and divide by total number of valid timesteps
