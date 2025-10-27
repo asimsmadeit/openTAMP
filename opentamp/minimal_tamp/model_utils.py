@@ -2498,7 +2498,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
                     
-                    # Create transition weight mask: upweight exact change indices
+                    # Create transition weight mask: upweight 3-timestep interval before/after change
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     if tgt_b.numel() > 1:
                         # Find changes in target
@@ -2506,12 +2506,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
-                            # Upweight the exact change positions (add 1 because change_indices is relative to tgt_b[1:])
-                            change_positions = change_indices + 1
-                            transition_weights[change_positions] = 3.0
-                    
-                    # Also upweight the initial index (index 0)
-                    transition_weights[0] = 3.0
+                            # Upweight 3-timestep interval around change positions
+                            change_positions = change_indices + 1  # Convert to actual positions
+                            for change_pos in change_positions:
+                                start_idx = max(0, change_pos - 3)
+                                end_idx = min(len(tgt_b), change_pos + 4)  # +4 because range is exclusive
+                                transition_weights[start_idx:end_idx] = 5.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2528,7 +2528,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
-                # Create transition weight mask: upweight exact change indices
+                # Create transition weight mask: upweight 3-timestep interval before/after change
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 
@@ -2543,8 +2543,13 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
                         change_positions = change_indices + 1
                         
-                        # Upweight the exact change positions
-                        transition_weights[batch_indices, change_positions] = 3.0
+                        # Upweight 3-timestep interval around change positions
+                        for i in range(len(batch_indices)):
+                            b_idx = batch_indices[i]
+                            change_pos = change_positions[i]
+                            start_idx = max(0, change_pos - 3)
+                            end_idx = min(T, change_pos + 4)  # +4 because range is exclusive
+                            transition_weights[b_idx, start_idx:end_idx] = 5.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
