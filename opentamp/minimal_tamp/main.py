@@ -187,6 +187,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     prev_action_name = None
     prev_hl_param = None
     post_true_count_since_action_change = 0
+    earliest_fail_idx = None
     earliest_event_idx = None
     earliest_event_state = None
     earliest_event_observation = None
@@ -351,53 +352,57 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         curr_post_ok = None
 
             # (2) Action changed while previous postcond is False
-            if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok) and random.random() < PROB_FAILURE_FEEDBACK:
-                # Prefer last action-change snapshot; else fallback to current step
-                if len(action_change_history) > 0:
-                    last_snap = action_change_history[-1]
-                    earliest_event_idx = int(last_snap.get('t', t))
-                    earliest_event_state = last_snap.get('state', env.get_state())
-                    earliest_hl_input = last_snap.get('hl')
-                    earliest_hl_param_input = last_snap.get('hl_param')
-                    earliest_ll_input = last_snap.get('ll')
-                    earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
-                    earliest_hl_param_pred = last_snap.get('hl_param_pred')
-                    earliest_hl_action_name = last_snap.get('action_name')
-                    earliest_event_observation = {
-                        'hl': earliest_hl_input,
-                        'hl_param': earliest_hl_param_input,
-                        'll': earliest_ll_input,
-                        'll_policy_name': earliest_ll_policy_name,
-                        'hl_param_pred': earliest_hl_param_pred,
-                        'hl_action_name': earliest_hl_action_name
-                    }
-                    earliest_pending_ll = False
-                else:
+            if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok):
+                earliest_fail_idx = t
+                if random.random() < PROB_FAILURE_FEEDBACK:
+                    # Prefer last action-change snapshot; else fallback to current step
+                    if len(action_change_history) > 0:
+                        last_snap = action_change_history[-1]
+                        earliest_event_idx = int(last_snap.get('t', t))
+                        earliest_event_state = last_snap.get('state', env.get_state())
+                        earliest_hl_input = last_snap.get('hl')
+                        earliest_hl_param_input = last_snap.get('hl_param')
+                        earliest_ll_input = last_snap.get('ll')
+                        earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+                        earliest_hl_param_pred = last_snap.get('hl_param_pred')
+                        earliest_hl_action_name = last_snap.get('action_name')
+                        earliest_event_observation = {
+                            'hl': earliest_hl_input,
+                            'hl_param': earliest_hl_param_input,
+                            'll': earliest_ll_input,
+                            'll_policy_name': earliest_ll_policy_name,
+                            'hl_param_pred': earliest_hl_param_pred,
+                            'hl_action_name': earliest_hl_action_name
+                        }
+                        earliest_pending_ll = False
+                    else:
+                        earliest_event_idx = t
+                        earliest_event_state = env.get_state()
+                        earliest_hl_input = curr_hl_input_raw
+                        earliest_hl_param_input = curr_hl_param_input_raw
+                        earliest_ll_policy_name = action_name
+                        earliest_pending_ll = True
+                        earliest_hl_param_pred = hl_param
+                        earliest_hl_action_name = action_name
+                    earliest_event_reason = 'action_changed_prev_post_false'
+
+            # (3) Action changed and new precond is False
+            if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok):
+                earliest_fail_idx = t
+                if random.random() < PROB_FAILURE_FEEDBACK:
                     earliest_event_idx = t
                     earliest_event_state = env.get_state()
+                    try:
+                        earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                    except Exception:
+                        earliest_event_observation = observation
+                    earliest_event_reason = 'action_changed_new_pre_false'
                     earliest_hl_input = curr_hl_input_raw
                     earliest_hl_param_input = curr_hl_param_input_raw
                     earliest_ll_policy_name = action_name
                     earliest_pending_ll = True
                     earliest_hl_param_pred = hl_param
                     earliest_hl_action_name = action_name
-                earliest_event_reason = 'action_changed_prev_post_false'
-
-            # (3) Action changed and new precond is False
-            if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok) and random.random() < PROB_FAILURE_FEEDBACK:
-                earliest_event_idx = t
-                earliest_event_state = env.get_state()
-                try:
-                    earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
-                except Exception:
-                    earliest_event_observation = observation
-                earliest_event_reason = 'action_changed_new_pre_false'
-                earliest_hl_input = curr_hl_input_raw
-                earliest_hl_param_input = curr_hl_param_input_raw
-                earliest_ll_policy_name = action_name
-                earliest_pending_ll = True
-                earliest_hl_param_pred = hl_param
-                earliest_hl_action_name = action_name
 
             # (1) Count postcond truths since last action change
             if action_changed:
@@ -405,21 +410,23 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
-                    if earliest_event_idx is None and post_true_count_since_action_change >= 2 and not env.is_success() and PROB_FAILURE_FEEDBACK:
-                        earliest_event_idx = t
-                        earliest_event_state = env.get_state()
-                        try:
-                            earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
-                        except Exception:
-                            earliest_event_observation = observation
-                        earliest_event_reason = 'post_true_three_since_last_action_change'
-                        # Capture earliest raw inputs available now
-                        earliest_hl_input = curr_hl_input_raw
-                        earliest_hl_param_input = curr_hl_param_input_raw
-                        earliest_ll_policy_name = action_name
-                        earliest_pending_ll = True
-                        earliest_hl_param_pred = hl_param
-                        earliest_hl_action_name = action_name
+                    if earliest_event_idx is None and post_true_count_since_action_change >= 2 and not env.is_success():
+                        earliest_fail_idx = t
+                        if random.random() < PROB_FAILURE_FEEDBACK:
+                            earliest_event_idx = t
+                            earliest_event_state = env.get_state()
+                            try:
+                                earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                            except Exception:
+                                earliest_event_observation = observation
+                            earliest_event_reason = 'post_true_three_since_last_action_change'
+                            # Capture earliest raw inputs available now
+                            earliest_hl_input = curr_hl_input_raw
+                            earliest_hl_param_input = curr_hl_param_input_raw
+                            earliest_ll_policy_name = action_name
+                            earliest_pending_ll = True
+                            earliest_hl_param_pred = hl_param
+                            earliest_hl_action_name = action_name
 
             # Update trackers (note: we only reset count on action change per spec)
             prev_action_name = action_name
@@ -564,6 +571,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     # Attach earliest-event tracking info for downstream consumers
     try:
         stats_dict['earliest_event_idx'] = earliest_event_idx
+        stats_dict['earliest_fail_idx'] = earliest_fail_idx
         stats_dict['earliest_event_state'] = earliest_event_state
         stats_dict['earliest_event_observation'] = earliest_event_observation
         stats_dict['earliest_event_reason'] = earliest_event_reason
@@ -2407,6 +2415,7 @@ class RolloutServer():
                         'earliest_event_observation': earliest_obs,
                         'earliest_event_reason': stats_dict.get('earliest_event_reason', None),
                         'earliest_event_idx': stats_dict.get('earliest_event_idx', None),
+                        'earliest_fail_idx': stats_dict.get('earliest_fail_idx', None),
                         'earliest_failed_action_name': stats_dict.get('earliest_failed_action_name', None),
                         'earliest_failure_reason': stats_dict.get('earliest_failure_reason', None)
                     }
@@ -2414,7 +2423,7 @@ class RolloutServer():
                 # Store successful trajectory payload for supervised sampling once feedback begins
                 if (self.trajectory_dataset is not None and states is not None) and is_success and time.time() - start_time > self.time_before_feedback:
                     # Truncate to first success index if available
-                    es = stats_dict.get('earliest_success_idx', None)
+                    es = stats_dict.get('earliest_fail_idx', None)
                     if isinstance(es, (int, float)) and es is not None:
                         cut = int(es) + 1
                     else:
@@ -2423,6 +2432,7 @@ class RolloutServer():
                         'obs_hist': stats_dict.get('hl_inputs_history', [])[:cut],
                         'task_idx': stats_dict.get('hl_actions_history', [])[:cut],
                         'task_param': stats_dict.get('hl_param_history', [])[:cut],
+                        'earliest_fail_idx': stats_dict.get('earliest_fail_idx', None),
                         'action': actions[:cut],
                         'timesteps': list(range(cut))
                     }

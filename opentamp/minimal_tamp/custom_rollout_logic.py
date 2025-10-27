@@ -191,7 +191,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
             prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
 
-            ts = list(range(len(prepend_tasks_arr)))
+            ts = list(range(env.trajectory['earliest_fail_idx'])) if env.trajectory['earliest_fail_idx'] is not None else list(range(len(prepend_tasks_arr)))
             built = FullobsNavCustomRolloutLogic.build_sample_entries(
                 acts,
                 hl_inputs_history,
