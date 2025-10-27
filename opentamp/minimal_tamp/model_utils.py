@@ -2498,7 +2498,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
                     
-                    # Create transition weight mask: upweight 3 steps before and after a change in target
+                    # Create transition weight mask: upweight exact change indices
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     if tgt_b.numel() > 1:
                         # Find changes in target
@@ -2506,19 +2506,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
-                            # Vectorized approach: create offset ranges around each change
-                            change_positions = change_indices + 1  # +1 because change_indices is relative to tgt_b[1:]
-                            offsets = torch.arange(-3, 4, device=device)  # [-3, -2, -1, 0, 1, 2, 3]
-                            
-                            # Broadcast to get all positions to upweight: [num_changes, 7]
-                            upweight_positions = change_positions.unsqueeze(1) + offsets.unsqueeze(0)
-                            upweight_positions = upweight_positions.flatten()
-                            
-                            # Filter valid positions
-                            valid_positions = upweight_positions[(upweight_positions >= 0) & (upweight_positions < len(tgt_b))]
-                            
-                            if valid_positions.numel() > 0:
-                                transition_weights[valid_positions] = 5.0
+                            # Upweight the exact change positions (add 1 because change_indices is relative to tgt_b[1:])
+                            change_positions = change_indices + 1
+                            transition_weights[change_positions] = 3.0
+                    
+                    # Also upweight the initial index (index 0)
+                    transition_weights[0] = 3.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2535,7 +2528,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
-                # Create transition weight mask (vectorized): upweight 3 steps before and after a change in target
+                # Create transition weight mask: upweight exact change indices
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 
@@ -2550,29 +2543,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
                         change_positions = change_indices + 1
                         
-                        # Vectorized approach: create offset ranges around each change
-                        offsets = torch.arange(-3, 4, device=device)  # [-3, -2, -1, 0, 1, 2, 3]
-                        
-                        # Broadcast to get all positions to upweight
-                        upweight_positions = change_positions.unsqueeze(1) + offsets.unsqueeze(0)  # [num_changes, 7]
-                        upweight_batch_indices = batch_indices.unsqueeze(1).expand(-1, 7)  # [num_changes, 7]
-                        
-                        # Flatten
-                        upweight_positions_flat = upweight_positions.flatten()
-                        upweight_batch_indices_flat = upweight_batch_indices.flatten()
-                        
-                        # Filter valid positions
-                        valid_pos_mask = (upweight_positions_flat >= 0) & (upweight_positions_flat < T)
-                        valid_upweight_positions = upweight_positions_flat[valid_pos_mask]
-                        valid_upweight_batch_indices = upweight_batch_indices_flat[valid_pos_mask]
-                        
-                        # Also ensure positions are within sequence lengths
-                        seq_valid_mask = valid_upweight_positions < lengths[valid_upweight_batch_indices]
-                        final_positions = valid_upweight_positions[seq_valid_mask]
-                        final_batch_indices = valid_upweight_batch_indices[seq_valid_mask]
-                        
-                        if len(final_positions) > 0:
-                            transition_weights[final_batch_indices, final_positions] = 5.0
+                        # Upweight the exact change positions
+                        transition_weights[batch_indices, change_positions] = 3.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
