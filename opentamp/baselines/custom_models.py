@@ -95,21 +95,31 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
         channels, height, width = 3, 64, 64
 
         self.cnn1 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
-            nn.Conv2d(channels, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
         )
         with th.no_grad():
@@ -118,15 +128,26 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
 
         self.linear1 = nn.Sequential(
             nn.Linear(n_flat, features_dim),
-            nn.ReLU(),
+            nn.LayerNorm(features_dim, elementwise_affine=True),
+            nn.ReLU(inplace=True),
         )
 
         self.linear2 = nn.Sequential(
             nn.Linear(n_flat2, features_dim),
-            nn.ReLU(),
+            nn.LayerNorm(features_dim, elementwise_affine=True),
+            nn.ReLU(inplace=True),
         )
 
-        self._features_dim = features_dim * 2
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * features_dim, features_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(features_dim, features_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(features_dim, features_dim),
+            nn.LayerNorm(features_dim, elementwise_affine=False),
+        )
+
+        self._features_dim = features_dim
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         # Reshape input to (batch_size, 3, 64, 64) if needed
@@ -144,8 +165,9 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
         x2 = self.cnn2(observations2)
         x1 = self.linear1(x1)
         x2 = self.linear2(x2)
-        x = th.cat([x1, x2], dim=-1)
-        return x 
+        fused = th.cat([x1, x2], dim=-1)
+        fused = self.fusion_mlp(fused)
+        return fused 
 
 
 class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
@@ -153,12 +175,14 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
     CNN feature extractor with additional vector input that processes two images and concatenates
     a 13-dimensional vector to the final embedding.
     
-    CNN architecture:
-      - Conv2d(img_channels, 32, kernel_size=3, stride=2, padding=1), ReLU
+    Vision backend (copied from ImagePairVecFusion in model_utils):
+      - Conv2d(3, 32, kernel_size=3, stride=1, padding=1), ReLU
       - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
-      - Conv2d(64, 128, kernel_size=3, stride=2, padding=1), ReLU
-      - Flatten
-      - Linear(n_flat -> features_dim), ReLU
+      - Conv2d(64, 64, kernel_size=3, stride=1, padding=1), ReLU
+      - Conv2d(64, 96, kernel_size=3, stride=2, padding=1), ReLU
+      - Conv2d(96, 96, kernel_size=3, stride=1, padding=1), ReLU
+      - AdaptiveAvgPool2d((8, 8)), Flatten
+      - Linear(n_flat -> features_dim), LayerNorm(features_dim), ReLU
     
     Expects observations to be a flattened vector containing:
     - Two images (2 * 3 * 64 * 64 elements)
@@ -174,25 +198,29 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
         self.cnn1 = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((8, 8)),
             nn.Flatten(),
         )
         
@@ -202,21 +230,27 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
 
         self.linear1 = nn.Sequential(
             nn.Linear(n_flat, features_dim),
-            nn.ReLU(),
+            nn.LayerNorm(features_dim, elementwise_affine=True),
+            nn.ReLU(inplace=True),
         )
 
         self.linear2 = nn.Sequential(
             nn.Linear(n_flat2, features_dim),
-            nn.ReLU(),
+            nn.LayerNorm(features_dim, elementwise_affine=True),
+            nn.ReLU(inplace=True),
         )
 
         self.fusion_linear = nn.Sequential(
-            nn.Linear(features_dim * 2 + self.vec_dim, features_dim),
-            nn.ReLU(),
+            nn.Linear(features_dim * 2 + self.vec_dim, features_dim * 2),
+            nn.ReLU(inplace=True),
+            nn.Linear(features_dim * 2, features_dim * 2),
+            nn.ReLU(inplace=True),
+            nn.Linear(features_dim * 2, features_dim * 2),
+            nn.LayerNorm(features_dim * 2, elementwise_affine=False),
         )
 
         # Final features dimension includes both CNN outputs and vector
-        self._features_dim = features_dim
+        self._features_dim = features_dim * 2
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         batch_size = observations.shape[0]
@@ -318,11 +352,15 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
 
         # Fusion MLP to combine both CNN features and the vector
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * features_dim, features_dim),
+            nn.Linear(2 * features_dim, 2 * features_dim),
             nn.ReLU(inplace=True),
+            nn.Linear(2 * features_dim, 2 * features_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(2 * features_dim, 2 * features_dim),
+            nn.LayerNorm(2 * features_dim, elementwise_affine=False),
         )
 
-        self._features_dim = features_dim
+        self._features_dim = features_dim * 2
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         batch_size = observations.shape[0]
