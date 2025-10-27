@@ -353,7 +353,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # (2) Action changed while previous postcond is False
             if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok):
-                earliest_fail_idx = t
+                if earliest_fail_idx is None:
+                    earliest_fail_idx = t
                 if random.random() < PROB_FAILURE_FEEDBACK:
                     # Prefer last action-change snapshot; else fallback to current step
                     if len(action_change_history) > 0:
@@ -388,7 +389,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # (3) Action changed and new precond is False
             if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok):
-                earliest_fail_idx = t
+                if earliest_fail_idx is None:
+                    earliest_fail_idx = t
                 if random.random() < PROB_FAILURE_FEEDBACK:
                     earliest_event_idx = t
                     earliest_event_state = env.get_state()
@@ -410,8 +412,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
-                    if earliest_event_idx is None and post_true_count_since_action_change >= 2 and not env.is_success():
-                        earliest_fail_idx = t
+                    if earliest_event_idx is None and post_true_count_since_action_change >= 5 and not env.is_success():
+                        if earliest_fail_idx is None:
+                            earliest_fail_idx = t
                         if random.random() < PROB_FAILURE_FEEDBACK:
                             earliest_event_idx = t
                             earliest_event_state = env.get_state()
