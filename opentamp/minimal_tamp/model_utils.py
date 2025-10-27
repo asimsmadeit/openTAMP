@@ -2498,29 +2498,27 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
                     
-                    # Create transition weight mask: upweight first 5 steps after a change (including t=0)
+                    # Create transition weight mask: upweight 3 steps before and after a change in target
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
-                    if tgt_b.numel() > 0:
-                        # Get predicted classes from logits
-                        pred_b = torch.argmax(log_b, dim=-1)
+                    if tgt_b.numel() > 1:
+                        # Find changes in target
+                        target_changes = (tgt_b[1:] != tgt_b[:-1])
+                        change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
-                        # mark starts at t=0 and immediately after any change in target OR prediction
-                        starts = torch.zeros_like(tgt_b, dtype=torch.bool, device=device)
-                        starts[0] = True
-                        if tgt_b.numel() > 1:
-                            target_changes = (tgt_b[1:] != tgt_b[:-1])
-                            pred_changes = (pred_b[1:] != pred_b[:-1])
-                            changes = target_changes | pred_changes
-                            idx = torch.nonzero(changes, as_tuple=False).squeeze(-1)
-                            if idx.numel() > 0:
-                                starts[1 + idx] = True
-                        # expand starts forward for 5 steps
-                        up_mask = torch.zeros_like(starts)
-                        max_T = starts.shape[0]
-                        for k in range(1):
-                            if k < max_T:
-                                up_mask[k:] |= starts[:max_T - k]
-                        transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
+                        if change_indices.numel() > 0:
+                            # Vectorized approach: create offset ranges around each change
+                            change_positions = change_indices + 1  # +1 because change_indices is relative to tgt_b[1:]
+                            offsets = torch.arange(-3, 4, device=device)  # [-3, -2, -1, 0, 1, 2, 3]
+                            
+                            # Broadcast to get all positions to upweight: [num_changes, 7]
+                            upweight_positions = change_positions.unsqueeze(1) + offsets.unsqueeze(0)
+                            upweight_positions = upweight_positions.flatten()
+                            
+                            # Filter valid positions
+                            valid_positions = upweight_positions[(upweight_positions >= 0) & (upweight_positions < len(tgt_b))]
+                            
+                            if valid_positions.numel() > 0:
+                                transition_weights[valid_positions] = 5.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2537,27 +2535,44 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
-                # Get predicted classes from logits
-                predicted = torch.argmax(logits, dim=-1)  # [B, T]
-                
-                # Create transition weight mask (vectorized): upweight first 5 steps after a change (and from t=0)
+                # Create transition weight mask (vectorized): upweight 3 steps before and after a change in target
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
-                starts = torch.zeros((B, T), dtype=torch.bool, device=device)
-                starts[:, 0] = (lengths > 0)
+                
                 if T > 1:
-                    target_changes = (target[:, 1:] != target[:, :-1])
-                    pred_changes = (predicted[:, 1:] != predicted[:, :-1])
-                    changes = target_changes | pred_changes
-                    # Only consider timesteps that are valid per sequence (t < lengths)
-                    valid_t1 = (torch.arange(1, T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
-                    starts[:, 1:] = changes & valid_t1
-                up_mask = torch.zeros((B, T), dtype=torch.bool, device=device)
-                for k in range(1):
-                    if k < T:
-                        up_mask[:, k:] |= starts[:, :T - k]
-                up_mask &= valid_mask
-                transition_weights = torch.where(up_mask, torch.tensor(20.0, device=device), transition_weights)
+                    # Find changes in target for all sequences at once
+                    target_changes = (target[:, 1:] != target[:, :-1])  # [B, T-1]
+                    
+                    # Get change positions for each sequence
+                    batch_indices, change_indices = torch.nonzero(target_changes, as_tuple=True)
+                    
+                    if len(change_indices) > 0:
+                        # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
+                        change_positions = change_indices + 1
+                        
+                        # Vectorized approach: create offset ranges around each change
+                        offsets = torch.arange(-3, 4, device=device)  # [-3, -2, -1, 0, 1, 2, 3]
+                        
+                        # Broadcast to get all positions to upweight
+                        upweight_positions = change_positions.unsqueeze(1) + offsets.unsqueeze(0)  # [num_changes, 7]
+                        upweight_batch_indices = batch_indices.unsqueeze(1).expand(-1, 7)  # [num_changes, 7]
+                        
+                        # Flatten
+                        upweight_positions_flat = upweight_positions.flatten()
+                        upweight_batch_indices_flat = upweight_batch_indices.flatten()
+                        
+                        # Filter valid positions
+                        valid_pos_mask = (upweight_positions_flat >= 0) & (upweight_positions_flat < T)
+                        valid_upweight_positions = upweight_positions_flat[valid_pos_mask]
+                        valid_upweight_batch_indices = upweight_batch_indices_flat[valid_pos_mask]
+                        
+                        # Also ensure positions are within sequence lengths
+                        seq_valid_mask = valid_upweight_positions < lengths[valid_upweight_batch_indices]
+                        final_positions = valid_upweight_positions[seq_valid_mask]
+                        final_batch_indices = valid_upweight_batch_indices[seq_valid_mask]
+                        
+                        if len(final_positions) > 0:
+                            transition_weights[final_batch_indices, final_positions] = 5.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
