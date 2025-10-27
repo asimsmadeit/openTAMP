@@ -35,7 +35,7 @@ DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 60 * 60
 FINAL_PROB_USE_TRAJECTORY = 1.0
-PROB_FAILURE_FEEDBACK = 0.5
+PROB_FAILURE_FEEDBACK = 1.0 # TODO reimplement so that the policy failures not reinforced (e.g. reinforced to first fail, then supervision starting from possibly later point)
 NO_NORM_VEC = True
 
 # min vs max value for training
@@ -2855,7 +2855,7 @@ class TrainServer():
                             if is_recurrent_model(self.model):
                                 if use_scaler:
                                     scaler.unscale_(optimizer)
-                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
+                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 3.0)
                             if use_scaler:
                                 scaler.step(optimizer)
                                 scaler.update()
