@@ -2517,8 +2517,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             
                             # Upweight the 3 timesteps BEFORE each transition by 20
                             pre_transition_pos = change_positions - 3
-                            if pre_transition_pos >= 0:
-                                transition_weights[pre_transition_pos] = 10.0
+                            pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
+                            transition_weights[pre_transition_pos] = 10.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2554,15 +2554,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         change_positions = change_indices + 1
                         
                         # Upweight the transition step itself by 20
-                        for i in range(len(batch_indices)):
-                            b_idx = batch_indices[i]
-                            change_pos = change_positions[i]
-                            transition_weights[b_idx, change_pos] = 10.0
-                            
-                            # Upweight the 3 timesteps BEFORE each transition by 20
-                            pre_transition_pos = change_pos - 3
-                            if pre_transition_pos >= 0:
-                                transition_weights[b_idx, pre_transition_pos] = 10.0
+                        b_idx = batch_indices[i]
+                        change_pos = change_positions[i]
+                        transition_weights[b_idx, change_pos] = 10.0
+                        
+                        # Upweight the 3 timesteps BEFORE each transition by 20
+                        pre_transition_pos = change_pos - 3
+                        pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
+                        transition_weights[b_idx, pre_transition_pos] = 10.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
