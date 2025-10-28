@@ -533,6 +533,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if len(action_change_history) > 0:
             last_snap = action_change_history[-1]
             earliest_event_idx = int(last_snap.get('t', t))
+            if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
+                earliest_fail_idx = earliest_event_idx
             earliest_event_state = last_snap.get('state', env.get_state())
             earliest_hl_input = last_snap.get('hl')
             earliest_hl_param_input = last_snap.get('hl_param')
@@ -551,6 +553,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             earliest_pending_ll = False
         else:
             earliest_event_idx = t
+            if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
+                earliest_fail_idx = earliest_event_idx
             earliest_event_state = env.get_state()
             earliest_hl_input = curr_hl_input_raw
             earliest_hl_param_input = curr_hl_param_input_raw
