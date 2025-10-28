@@ -234,7 +234,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=128, optimizer_class=torch.optim.AdamW)]} 
+        policy_kwargs = {'net_arch': [dict(pi=[256], vf=[256], lstm_hidden_size=512, optimizer_class=torch.optim.AdamW)]} 
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
