@@ -35,7 +35,7 @@ DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 60 * 60
 FINAL_PROB_USE_TRAJECTORY = 1.0
-PROB_FAILURE_FEEDBACK = 1.0 # TODO reimplement so that the policy failures not reinforced (e.g. reinforced to first fail, then supervision starting from possibly later point)
+PROB_FAILURE_FEEDBACK = 0.25
 NO_NORM_VEC = True
 
 # min vs max value for training
@@ -589,6 +589,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
 
     is_success = env.is_success()
+    no_task_failure = earliest_fail_idx is None
+    stats_dict['no_task_failure'] = no_task_failure
     stats_dict['is_success'] = is_success
     stats_dict['num_steps'] = len(frames)
     try:
@@ -609,9 +611,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         pass
     
     if return_frames:
-        return observations, actions, states, is_success, stats_dict, frames
+        return observations, actions, states, is_success, no_task_failure, stats_dict, frames
     else:
-        return observations, actions, states, is_success, stats_dict
+        return observations, actions, states, is_success, no_task_failure, stats_dict
 
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
@@ -2293,7 +2295,7 @@ class PlanServer():
                 for d in data[-window:]:  # local trim before global sort
                     if isinstance(d, dict):
                         ts = d.get('timestamp', None)
-                        succ = d.get('is_success', None)
+                        succ = d.get('no_task_failure', None)
                         if ts is not None and isinstance(succ, (bool, int)):
                             entries.append((float(ts), 1 if bool(succ) else 0))
         if not entries:
@@ -2396,7 +2398,7 @@ class RolloutServer():
                 act_means, act_stds = load_all_action_normalizations(self.model_save_path)
 
                 # Run the rollout
-                observations, actions, states, is_success, stats_dict, frames = rollout_policy_hlrepredict(
+                observations, actions, states, is_success, no_task_failure, stats_dict, frames = rollout_policy_hlrepredict(
                     self.config, 
                     self.model_save_path, 
                     self.acts, 
@@ -2411,7 +2413,7 @@ class RolloutServer():
                 )
                 
                 # Store the earliest failure snapshot if rollout unsuccessful and it's feedback time
-                if (self.trajectory_dataset is not None and states is not None) and not is_success and time.time() - start_time > self.time_before_feedback:
+                if (self.trajectory_dataset is not None and states is not None) and (not no_task_failure and stats_dict.get('earliest_event_idx', None) is not None) and time.time() - start_time > self.time_before_feedback:
                     earliest_state = stats_dict.get('earliest_event_state', None)
                     earliest_obs = stats_dict.get('earliest_event_observation', None)
                     traj_record = {
@@ -2426,13 +2428,9 @@ class RolloutServer():
                     }
                     self.trajectory_dataset.add_trajectory(traj_record)
                 # Store successful trajectory payload for supervised sampling once feedback begins
-                if (self.trajectory_dataset is not None and states is not None) and is_success and time.time() - start_time > self.time_before_feedback:
+                if (self.trajectory_dataset is not None and states is not None) and no_task_failure and time.time() - start_time > self.time_before_feedback:
                     # Truncate to first success index if available
-                    es = stats_dict.get('earliest_fail_idx', None)
-                    if isinstance(es, (int, float)) and es is not None:
-                        cut = int(es) + 1
-                    else:
-                        cut = len(actions)
+                    cut = len(actions)
                     succ_payload = {
                         'obs_hist': stats_dict.get('hl_inputs_history', [])[:cut],
                         'task_idx': stats_dict.get('hl_actions_history', [])[:cut],
@@ -2448,7 +2446,7 @@ class RolloutServer():
                 stats_dict['server_id'] = self.server_idx
                 stats_dict['timestamp'] = time.time()
                 stats_dict['is_success'] = is_success
-
+                stats_dict['no_task_failure'] = no_task_failure
                 # --- Inject throughput metrics into stats ---
                 try:
                     now_ts = time.time()
@@ -3357,7 +3355,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
         stats_dicts = []
         for i in range(num_rollouts):
             print(f"Rollout {i+1}/{num_rollouts}")
-            _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, env, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+            _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, weights_path, acts, env, i, animate_path=rollout_gif_path, recur_hl=recur_hl, separate_hl_param=separate_hl_param)
 
             filtered_stats = {k: v for k, v in stats_dict.items() 
                                 if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event'}
@@ -3703,7 +3701,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Run final rollouts with the trained model
     stats_dicts = []
     for i in range(num_rollouts):
-        _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, trial_path + "/weights", acts, env, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
+        _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, trial_path + "/weights", acts, env, i, animate_path=trial_path + "/GIFs", recur_hl=recur_hl, separate_hl_param=separate_hl_param)
         stats_dicts.append(stats_dict)
 
     # Save stats_dicts to a JSON file
