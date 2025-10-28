@@ -2501,9 +2501,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     # Create transition weight mask: upweight first step and transition steps by 10
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     
-                    # Upweight first step by 10
+                    # Upweight first step by 20
                     if tgt_b.numel() > 0:
-                        transition_weights[0] = 5.0
+                        transition_weights[0] = 20.0
                     
                     if tgt_b.numel() > 1:
                         # Find changes in target
@@ -2511,9 +2511,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
-                            # Upweight the transition step itself by 10
+                            # Upweight the transition step itself by 20
                             change_positions = change_indices + 1  # Convert to actual positions
-                            transition_weights[change_positions] = 5.0
+                            transition_weights[change_positions] = 20.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2534,8 +2534,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 
-                # Upweight first step by 10
-                transition_weights[:, 0] = 5.0
+                # Upweight first step by 20
+                transition_weights[:, 0] = 20.0
                 
                 if T > 1:
                     # Find changes in target for all sequences at once
@@ -2548,11 +2548,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
                         change_positions = change_indices + 1
                         
-                        # Upweight the transition step itself by 10
+                        # Upweight the transition step itself by 20
                         for i in range(len(batch_indices)):
                             b_idx = batch_indices[i]
                             change_pos = change_positions[i]
-                            transition_weights[b_idx, change_pos] = 5.0
+                            transition_weights[b_idx, change_pos] = 20.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
