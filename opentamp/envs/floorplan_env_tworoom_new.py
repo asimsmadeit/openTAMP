@@ -351,7 +351,7 @@ class FloorplanEnvTworoom(gym.Env):
         # reward = np.dot(np.array([0.,1.]), np.array([np.cos(self.curr_state[2]), np.sin(self.curr_state[2])]))
 
         # reward -- penalty for distance, with constant away from target
-        return np.concatenate([observation]), reward, self.t == 150, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
+        return np.concatenate([observation]), reward, self.t == 200, False, {'is_success': self.is_success(), 'grip_closest_distance': 0.5}
    
     def get_episode_metrics(self):
         return {'dist_to_target': np.linalg.norm(self.position - self.target),
