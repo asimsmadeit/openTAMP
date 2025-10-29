@@ -2516,9 +2516,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             transition_weights[change_positions] = 10.0
                             
                             # Upweight the 3 timesteps BEFORE each transition by 20
-                            pre_transition_pos = change_positions - 3
+                            pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
                             pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                            transition_weights[pre_transition_pos] = 10.0
+                            transition_weights[pre_transition_pos] = 3.0
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * transition_weights
@@ -2561,7 +2561,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # Upweight the 3 timesteps BEFORE each transition by 20
                         pre_transition_pos = change_pos - 3
                         pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                        transition_weights[b_idx, pre_transition_pos] = 10.0
+                        transition_weights[b_idx, pre_transition_pos] = 3.0
                 
                 mask = valid_mask.float()
                 ce = ce * transition_weights
