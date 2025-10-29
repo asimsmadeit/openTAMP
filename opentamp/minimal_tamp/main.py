@@ -1982,7 +1982,7 @@ class ThreadSafeDataset(Dataset):
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
-    def __init__(self, manager, max_trajectories=500):
+    def __init__(self, manager, max_trajectories=250):
         self.data_lock = manager.Lock()
         self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
@@ -2546,6 +2546,7 @@ class RolloutServer():
     def dump_stats(self):
         if self.stats_dicts:
             import json
+            import gc
             
             # Save the stats dictionaries to a JSON file
             stats_path = os.path.join(self.stats_dir, f"rollout_stats_server{self.server_idx}.json")
@@ -2554,13 +2555,37 @@ class RolloutServer():
             temp_stats_path = os.path.join(self.stats_dir, f"rollout_stats_server{self.server_idx}_temp.json")
             
             try:
+                # Load existing entries to append to, falling back to empty list on error/missing file
+                try:
+                    with open(stats_path, 'r') as f:
+                        existing = json.load(f)
+                    if not isinstance(existing, list):
+                        existing = []
+                except FileNotFoundError:
+                    existing = []
+                except Exception:
+                    existing = []
+
+                # Append new stats and write atomically
+                existing.extend(self.stats_dicts)
+
                 with open(temp_stats_path, 'w') as f:
-                    json.dump(self.stats_dicts, f, indent=4)
+                    json.dump(existing, f, indent=4)
                 
                 # Then rename (atomic operation on most file systems)
                 os.replace(temp_stats_path, stats_path)
                 
                 print(f"Saved rollout statistics to {stats_path}")
+                
+                # Clear in-memory buffer after a successful flush to keep memory bounded
+                try:
+                    self.stats_dicts.clear()
+                    # Explicit garbage collection after clearing stats
+                    gc.collect()
+                except Exception:
+                    self.stats_dicts = []
+                    # Explicit garbage collection after reassigning stats
+                    gc.collect()
             except Exception as e:
                 print(f"Error saving rollout statistics: {e}")
 
