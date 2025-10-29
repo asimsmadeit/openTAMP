@@ -2205,38 +2205,31 @@ class PlanServer():
                 pln_ctx = self.config['pln_ctx_method'](self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
 
                 _t0 = time.time()
-                try:
-                    plan, pln_ctx, samples, frames = produce_plan(
-                        self.config['domain_file'], 
-                        self.config['acts_file'], 
-                        self.config['problem_file'], 
-                        self.acts, 
-                        self.config['custom_plan_logic_cls'](), 
-                        self.config['custom_rollout_logic_cls'](), 
-                        self.env,
-                        pln_ctx,
-                        init_obs,
-                        label='plan_server_'+str(self.idx),
-                        recur_hl=self.recur_hl,
-                        separate_hl_param=self.separate_hl_param, 
-                        plan_lock=self.plan_lock,
-                    )
-                    # Record planning time
-                    _dt = time.time() - _t0
-                    self._plan_durations.append(_dt)
-                    # Periodically print moving average (every 60s)
-                    _now = time.time()
-                    if _now - self._last_plan_time_print_ts > 60.0:
-                        avg, n = self.get_average_plan_time()
-                        if avg is not None:
-                            print(f"[PlanServer:{self.idx}] Avg produce_plan time (last {n}): {avg:.3f}s")
-                        self._last_plan_time_print_ts = _now
-                except Exception as e:
-                    print(f"[PlanServer:{self.idx}] Error producing plan: {e}")
-                    plan = None
-                    samples = {}
-                    frames = []
-                    continue
+                plan, pln_ctx, samples, frames = produce_plan(
+                    self.config['domain_file'], 
+                    self.config['acts_file'], 
+                    self.config['problem_file'], 
+                    self.acts, 
+                    self.config['custom_plan_logic_cls'](), 
+                    self.config['custom_rollout_logic_cls'](), 
+                    self.env,
+                    pln_ctx,
+                    init_obs,
+                    label='plan_server_'+str(self.idx),
+                    recur_hl=self.recur_hl,
+                    separate_hl_param=self.separate_hl_param, 
+                    plan_lock=self.plan_lock,
+                )
+                # Record planning time
+                _dt = time.time() - _t0
+                self._plan_durations.append(_dt)
+                # Periodically print moving average (every 60s)
+                _now = time.time()
+                if _now - self._last_plan_time_print_ts > 60.0:
+                    avg, n = self.get_average_plan_time()
+                    if avg is not None:
+                        print(f"[PlanServer:{self.idx}] Avg produce_plan time (last {n}): {avg:.3f}s")
+                    self._last_plan_time_print_ts = _now
 
                 if plan is None:
                     print("PLAN UNSOLVABLE -- SKIPPING SOLVE")
