@@ -41,7 +41,7 @@ def retime_trajectory(plan, custom_rollout_logic, act_idx):
     return retimed_actions, retimed_task_params
 
 
-def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False):
+def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
     """
     Executes a single action from the plan.
     
@@ -87,8 +87,8 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         past_task_param = task_param
         past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
         past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
-        frame = env.render()
-        frames.append(frame)
+        if save_frames and frames is not None:
+            frames.append(env.render())
         task_hist_arr.append(acts_list_idx)
         observation = new_observation
     
@@ -100,12 +100,13 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
             actions.append(np.array([0.0, 0.0]))
             task_params.append(np.array([0.0, 0.0]))
             task_hist_arr.append(task_hist_arr[-1])
-            frames.append(env.render())
+            if save_frames and frames is not None:
+                frames.append(env.render())
             past_task_param = np.array([0.0, 0.0])
 
     return observation
 
-def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
+def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
     """
     Executes a plan and handles failures through replanning.
     
@@ -152,7 +153,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     obs_hist_arr = []
     task_hist_arr = []
     task_param_hist_arr = []
-    frame_hist_arr = []
+    frame_hist_arr = [] if save_frames else None
     actions_hist_arr = []
 
     # if plan is unsolvable, return None
@@ -172,7 +173,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                     print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr)
+            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
             
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
             if act_idx == len(plan.actions) - 1:
@@ -207,7 +208,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
 
             replan_attempts += 1
 
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
     """
     Produces and executes a plan for the given problem.
     
@@ -234,4 +235,4 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     """
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
     env.pln_ctx = pln_ctx # planning environment for the planner
-    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock)
+    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock, save_frames=save_frames)

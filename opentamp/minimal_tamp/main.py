@@ -139,18 +139,29 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         device = torch.device("cpu")
     
     # Initialize variables for rollout
-    frames = [env.render()]
+    save_frames = bool(animate_path)
+    frames = [env.render()] if save_frames else None
+    frame_count = 1
     states = [env.get_state()]
     observations = []
     actions = []
     act_hor = 20
-    init_states = []
+    # HL input ring buffer to avoid per-step vstack churn
+    acts_len = len(acts)
+    try:
+        obs_len = int(len(observation))
+    except Exception:
+        obs_len = int(np.asarray(observation).shape[0])
+    feat_dim = obs_len + acts_len
+    state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
+    buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
+    buf_next = 0  # next write index (ring)
     hl_param_per_ts = [np.array([0.0, 0.0])]
     past_task_param = np.array([0.0, 0.0])
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     hl_actions_per_ts = []
-    past_acts_list_idx_onehot = np.zeros(len(acts))
+    past_acts_list_idx_onehot = np.zeros(len(acts), dtype=np.float32)
     hl_hidden_cell_tuple = None
     hl_param_hidden_cell_tuple = None
     
@@ -219,19 +230,36 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         #     concat_vec_norm = concat_vec
         hl_obs_tensor = torch.FloatTensor(concat_vec).unsqueeze(0).to(device)
         last_hl_input = concat_vec.copy()
-        # For recurrent HL, store normalized concat_vec in init_states
-        if BACKWARD_SAMPLE:
-            init_states.insert(0, concat_vec.copy())
-        else:
-            init_states.append(concat_vec.copy())
+        # Write HL input to ring buffer (avoid list growth + vstack)
+        try:
+            state_buffer[buf_next, :feat_dim] = concat_vec
+        except Exception:
+            # Fallback cast on rare dtype mismatch
+            state_buffer[buf_next, :feat_dim] = np.asarray(concat_vec, dtype=np.float32)
+        buf_next = (buf_next + 1) % BUFFER_SIZE
+        buf_len = BUFFER_SIZE if buf_len + 1 > BUFFER_SIZE else buf_len + 1
 
         # Get action from model # TODO make hierarchical
         with torch.no_grad():
-            # Build sequence tensor from buffered states
-            if BACKWARD_SAMPLE:
-                stacked_states = np.vstack(init_states[:BUFFER_SIZE])
+            # Build sequence from ring buffer (at most two slices; no per-step vstack over Python list)
+            eff_len = buf_len
+            if eff_len > 0:
+                start = (buf_next - eff_len) % BUFFER_SIZE
+                if start + eff_len <= BUFFER_SIZE:
+                    stacked_view = state_buffer[start:start+eff_len]
+                else:
+                    part1 = state_buffer[start:]
+                    part2 = state_buffer[:(start + eff_len) % BUFFER_SIZE]
+                    stacked_view = np.concatenate((part1, part2), axis=0)
+                # Take independent snapshot for logging/stability
+                if stacked_view.base is state_buffer:
+                    stacked_states = stacked_view.copy()
+                else:
+                    stacked_states = stacked_view
+                if BACKWARD_SAMPLE:
+                    stacked_states = stacked_states[::-1]
             else:
-                stacked_states = np.vstack(init_states[-BUFFER_SIZE:])
+                stacked_states = np.empty((0, feat_dim), dtype=np.float32)
 
             # Normalized sequence and last-step tensors for HL
             if hl_policy_name in norm_means and hl_policy_name in norm_stds:
@@ -244,8 +272,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             hl_seq_tensor = torch.FloatTensor(hl_seq).unsqueeze(0).to(device)  # [1, T, D]
             hl_last_tensor = torch.FloatTensor(hl_last).unsqueeze(0).to(device)  # [1, D]
 
-            # Raw HL input (unnormalized) for logging
-            curr_hl_input_raw = stacked_states.copy()
+            # Raw HL input (unnormalized) for logging (already an independent snapshot)
+            curr_hl_input_raw = stacked_states
 
             # Choose recurrent vs non-recurrent invocation
             if is_recurrent_model(loaded_models['hl']):
@@ -260,17 +288,17 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 if hl_action < len(acts):
                     # Capture unnormalized input for logging
                     try:
-                        last_hl_param_input = np.array(stacked_states).copy()
+                        last_hl_param_input = stacked_states
                     except Exception:
                         last_hl_param_input = None
                     # Raw HL_PARAM input (unnormalized)
-                    curr_hl_param_input_raw = stacked_states.copy()
+                    curr_hl_param_input_raw = stacked_states
                     if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
-                        hl_param_seq = (stacked_states.copy() - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
-                        hl_param_last = (stacked_states.copy()[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                        hl_param_seq = (stacked_states - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                        hl_param_last = (stacked_states[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
                     else:
-                        hl_param_seq = stacked_states.copy()
-                        hl_param_last = stacked_states.copy()[-1]
+                        hl_param_seq = stacked_states
+                        hl_param_last = stacked_states[-1]
                     
                     action_name = acts[hl_action]
                     task_changed = (prev_action_name is not None and action_name != prev_action_name)
@@ -296,7 +324,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 hl_param_policy_name = 'hl_param'
                 # Capture unnormalized input for logging
                 try:
-                    last_hl_param_input = np.array(stacked_states).copy()
+                    last_hl_param_input = stacked_states
                 except Exception:
                     last_hl_param_input = None
                 # Raw HL_PARAM input (unnormalized)
@@ -444,7 +472,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
         curr_ll_input_raw = ll_obs
         try:
-            last_ll_obs = np.array(ll_obs).copy()
+            last_ll_obs = ll_obs
         except Exception:
             last_ll_obs = None
         last_ll_policy_name = ll_policy_name
@@ -499,9 +527,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # Take step in environment
         next_observation, reward, done, truncated, info = env.step(action)
         
-        # Render and save frame
-        frame = env.render()
-        frames.append(frame)
+        # Render and save frame only if saving a GIF
+        if save_frames:
+            frames.append(env.render())
+        frame_count += 1
         observations.append(ll_obs)
         # Store state and action
         states.append(env.get_state())
@@ -509,8 +538,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
         hl_actions_per_ts.append(int(hl_action))
-        past_acts_list_idx_onehot = np.zeros(len(acts))
-        past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1
+        past_acts_list_idx_onehot.fill(0.0)
+        try:
+            past_acts_list_idx_onehot[int(hl_action)] = 1.0
+        except Exception:
+            # Fallback to prior behavior if unexpected type
+            past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1.0
         past_task_param = hl_param
         past_action = action
 
@@ -596,7 +629,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     no_task_failure = earliest_fail_idx is None
     stats_dict['no_task_failure'] = no_task_failure
     stats_dict['is_success'] = is_success
-    stats_dict['num_steps'] = len(frames)
+    stats_dict['num_steps'] = int(frame_count)
     try:
         stats_dict['earliest_success_time'] = float(earliest_success_time)
         print(f"Earliest success time: {earliest_success_time}")
@@ -615,7 +648,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         pass
     
     if return_frames:
-        return observations, actions, states, is_success, no_task_failure, stats_dict, frames
+        return observations, actions, states, is_success, no_task_failure, stats_dict, (frames if save_frames else None)
     else:
         return observations, actions, states, is_success, no_task_failure, stats_dict
 
@@ -672,7 +705,9 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
         device = torch.device("cpu")
     
     # Initialize variables for oollout
-    frames = [env.render()]
+    save_frames = bool(animate_path)
+    frames = [env.render()] if save_frames else None
+    frame_count = 1
     states = [env.get_state()]
     observations = []
     actions = []
@@ -774,9 +809,10 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             # Take step in environment
             next_observation, reward, done, truncated, info = env.step(action)
             
-            # Render and save frame
-            frame = env.render()
-            frames.append(frame)
+            # Render and save frame only if saving a GIF
+            if save_frames:
+                frames.append(env.render())
+            frame_count += 1
             observations.append(ll_obs)
             # Store state and action
             states.append(env.get_state())
@@ -794,10 +830,10 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
 
     is_success = env.is_success()
     stats_dict['is_success'] = is_success
-    stats_dict['num_steps'] = len(frames)
+    stats_dict['num_steps'] = int(frame_count)
     
     if return_frames:
-        return observations, actions, states, is_success, stats_dict, frames
+        return observations, actions, states, is_success, stats_dict, (frames if save_frames else None)
     else:
         return observations, actions, states, is_success, stats_dict
 
@@ -3459,7 +3495,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             pln_ctx,
             init_obs,
             recur_hl=recur_hl,
-            separate_hl_param=separate_hl_param
+            separate_hl_param=separate_hl_param,
+            save_frames=True
         )
 
         if plan is None:
