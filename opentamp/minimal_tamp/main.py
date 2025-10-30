@@ -3587,7 +3587,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create model training servers
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
-        device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
+        device_id = 0 if is_recurrent_model(config['model_dict'][policy]) else ((i % num_gpus-1) + 1 if (isinstance(num_gpus, int) and num_gpus >= 2) else None)
         print("Initializing model training server for policy: ", policy, " on device: ", device_id)
         model_training_server = TrainServer(
             config['model_dict'][policy],
