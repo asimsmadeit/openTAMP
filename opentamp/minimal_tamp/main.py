@@ -3587,8 +3587,8 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     # Create model training servers
     model_training_servers = []
     for i, policy in enumerate(shared_datasets):
-        print("Initializing model training server for policy: ", policy)
         device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
+        print("Initializing model training server for policy: ", policy, " on device: ", device_id)
         model_training_server = TrainServer(
             config['model_dict'][policy],
             shared_datasets[policy],
@@ -3611,6 +3611,7 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
     rollout_servers = []
     for i in range(num_rollout_servers):
         device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
+        print("Initializing rollout server for index: ", i, " on device: ", device_id)
         rollout_servers.append(RolloutServer(
             config,
             model_save_path=trial_path + "/weights",
