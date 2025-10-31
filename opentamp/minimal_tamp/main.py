@@ -1129,9 +1129,9 @@ class ThreadSafeDataset(Dataset):
         if self.policy_name == 'hl':
             # Discrete class ids
             if is_sequence:
-                action_item_shape = (self._max_seq_len,)
+                action_item_shape = (self._max_seq_len, 2)
             else:
-                action_item_shape = (1,)
+                action_item_shape = (2,)
             action_dtype = np.int64
         else:
             if np.asarray(example_action).ndim == 0:
@@ -1265,10 +1265,10 @@ class ThreadSafeDataset(Dataset):
         # Build per-item shapes
         if self.is_sequence.value:
             state_item_shape = (self._max_seq_len, feat_dim)
-            action_item_shape = (self._max_seq_len,) if is_hl else (self._max_seq_len, action_dim)
+            action_item_shape = (self._max_seq_len, 2) if is_hl else (self._max_seq_len, action_dim)
         else:
             state_item_shape = (feat_dim,)
-            action_item_shape = (1,) if is_hl else (action_dim,)
+            action_item_shape = (2,) if is_hl else (action_dim,)
 
         # Allocate all four buffers now using registry
         self._ensure_buffers(False, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
@@ -1574,7 +1574,7 @@ class ThreadSafeDataset(Dataset):
                         self._v_state_arr[pos, :T, :] = s_seq[:T]
                         # write actions
                         if self.policy_name == 'hl':
-                            self._v_action_arr[pos, :].fill(-1)
+                            self._v_action_arr[pos, :, :].fill(-1)
                             # place actions at their exact timesteps if ts provided
                             if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                                 ts_list = t_tensors
@@ -1614,7 +1614,7 @@ class ThreadSafeDataset(Dataset):
                         self._state_arr[pos, :, :].fill(np.nan)
                         self._state_arr[pos, :T, :] = s_seq[:T]
                         if self.policy_name == 'hl':
-                            self._action_arr[pos, :].fill(-1)
+                            self._action_arr[pos, :, :].fill(-1)
                             if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
                                 ts_list = t_tensors
                             else:
@@ -1622,7 +1622,7 @@ class ThreadSafeDataset(Dataset):
                             a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
-                                    self._action_arr[pos, int(ts)] = a_seq[k]
+                                    self._action_arr[pos, int(ts), :] = a_seq[k]
                         else:
                             a_seq = np.asarray(action_tensors, dtype=np.float32)
                             if a_seq.ndim == 1:
