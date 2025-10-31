@@ -1982,7 +1982,7 @@ class ThreadSafeDataset(Dataset):
                 max_action_len = max(len(a) for a in selected_actions)
                 for a in selected_actions:
                     if len(a) < max_action_len:
-                        padding = torch.full((max_action_len - len(a),), -1, dtype=a.dtype)
+                        padding = torch.full((max_action_len - len(a), 2), -1, dtype=a.dtype)
                         padded_a = torch.cat([a, padding])
                     else:
                         padded_a = a
@@ -2006,7 +2006,7 @@ class ThreadSafeDataset(Dataset):
                 selected_actions = padded_actions
             
             if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                return packed_sequences.to(self.device), torch.cat(selected_actions).to(self.device), selected_ts
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device), selected_ts
             else:
                 return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device), selected_ts
         else:
