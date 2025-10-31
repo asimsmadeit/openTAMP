@@ -2497,6 +2497,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
             device = logits.device
             
+
+            print("target shape:", target.shape)
             # Extract class labels and upweight mask from target
             if target.dim() == 3:  # [B, T, 2]
                 class_labels = target[..., 0].long()
@@ -2505,7 +2507,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 class_labels = target[..., 0].long()
                 upweight_mask = target[..., 1].bool()
 
-            print(class_labels.shape, upweight_mask.shape)
+            print("class_labels shape:", class_labels.shape, "upweight_mask shape:", upweight_mask.shape)
             
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
