@@ -2539,7 +2539,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     if tgt_b.numel() > 1:
                         # Find changes in target
                         target_changes = upweight_b[1:]
-                        change_indices = ts_list[torch.nonzero(target_changes, as_tuple=False).squeeze(-1)]
+                        change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
                             # Upweight the transition step itself by 10
