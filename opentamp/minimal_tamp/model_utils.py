@@ -2504,9 +2504,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             else:  # [B, 2] - single timestep
                 class_labels = target[..., 0].long()
                 upweight_mask = target[..., 1].bool()
-                if class_labels.dim() == 1:
-                    class_labels = class_labels.unsqueeze(1)
-                    upweight_mask = upweight_mask.unsqueeze(1)
+
+            print(class_labels.shape, upweight_mask.shape)
             
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
