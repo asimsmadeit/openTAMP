@@ -2520,10 +2520,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     log_b = logits[b, ts_list, :]
                     tgt_b = target[b, ts_list]
                     
-                    # Create transition weight mask: upweight first step and transition steps by 20
+                    # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     
-                    # Upweight first step by 20
+                    # Upweight first step by 10
                     if tgt_b.numel() > 0:
                         transition_weights[0] = 10.0
                     
@@ -2533,17 +2533,25 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
-                            # Upweight the transition step itself by 20
+                            # Upweight the transition step itself by 10
                             change_positions = change_indices + 1  # Convert to actual positions
                             transition_weights[change_positions] = 10.0
                             
-                            # Upweight the 3 timesteps BEFORE each transition by 20
+                            # Upweight the 3 timesteps BEFORE each transition by 3
                             pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
                             pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
                             transition_weights[pre_transition_pos] = 3.0
+                    
+                    # Apply timestep weighting: multiply by square root of timestep
+                    timestep_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
+                    for i, ts in enumerate(ts_list):
+                        timestep_weights[i] = torch.sqrt(torch.tensor(ts + 1, dtype=torch.float32, device=device))
+                    
+                    # Combine both weighting schemes
+                    combined_weights = transition_weights * timestep_weights
         
                     l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
-                    l_b = l_b * transition_weights
+                    l_b = l_b * combined_weights
                     all_losses.append(l_b)
                     total_timesteps += len(ts_list)
                 if len(all_losses) == 0:
@@ -2557,11 +2565,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 tgt = target.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
-                # Create transition weight mask: upweight first step and transition steps by 20
+                # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 
-                # Upweight first step by 20
+                # Upweight first step by 10
                 transition_weights[:, 0] = 10.0
                 
                 if T > 1:
@@ -2575,18 +2583,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
                         change_positions = change_indices + 1
                         
-                        # Upweight the transition step itself by 20
-                        b_idx = batch_indices[i]
-                        change_pos = change_positions[i]
-                        transition_weights[b_idx, change_pos] = 10.0
-                        
-                        # Upweight the 3 timesteps BEFORE each transition by 20
-                        pre_transition_pos = change_pos - 3
-                        pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                        transition_weights[b_idx, pre_transition_pos] = 3.0
+                        # Upweight the transition step itself by 10
+                        for i in range(len(batch_indices)):
+                            b_idx = batch_indices[i]
+                            change_pos = change_positions[i]
+                            transition_weights[b_idx, change_pos] = 10.0
+                            
+                            # Upweight the 3 timesteps BEFORE each transition by 3
+                            pre_transition_pos = change_pos - 3
+                            pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
+                            transition_weights[b_idx, pre_transition_pos] = 3.0
+                
+                # Apply timestep weighting: multiply by square root of timestep
+                timestep_indices = torch.arange(T, device=device).unsqueeze(0).expand(B, -1)
+                timestep_weights = torch.sqrt((timestep_indices + 1).float())
+                
+                # Combine both weighting schemes
+                combined_weights = transition_weights * timestep_weights
                 
                 mask = valid_mask.float()
-                ce = ce * transition_weights
+                ce = ce * combined_weights
                 # Sum all valid losses and divide by total number of valid timesteps
                 total_valid_timesteps = torch.sum(mask)
                 return (ce * mask).sum() / torch.clamp(total_valid_timesteps, min=1.0)
