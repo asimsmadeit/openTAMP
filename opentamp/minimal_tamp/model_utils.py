@@ -2539,8 +2539,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     if tgt_b.numel() > 1:
                         # Find changes in target
                         target_changes = upweight_b[1:]
-                        change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
-                        print(change_indices)
+                        change_indices = ts_list[torch.nonzero(target_changes, as_tuple=False).squeeze(-1)]
                         
                         if change_indices.numel() > 0:
                             # Upweight the transition step itself by 10
@@ -2551,11 +2550,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
                             pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
                             transition_weights[pre_transition_pos] = 3.0
-                    
-                    # Apply upweight mask: multiply by 10 where mask is True
-                    upweight_multiplier = torch.where(upweight_b, 10.0, 1.0)
-                    transition_weights = transition_weights * upweight_multiplier
-                    
+                                                            
                     # Apply timestep weighting: multiply by square root of timestep
                     timestep_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
                     for i, ts in enumerate(ts_list):
