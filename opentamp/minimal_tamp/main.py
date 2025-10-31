@@ -1581,7 +1581,6 @@ class ThreadSafeDataset(Dataset):
                             else:
                                 ts_list = list(range(T))
                             a_seq = np.asarray(action_tensors, dtype=np.int64)
-                            print("a_seq shape:", a_seq.shape)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
                                     self._v_action_arr[pos, int(ts), :] = a_seq[k]
@@ -1979,7 +1978,6 @@ class ThreadSafeDataset(Dataset):
             # Pad actions to same length as well
             if self.policy_name == 'hl':
                 # For HL (discrete actions), pad with -1
-                print("selected_actions shape:", selected_actions.shape)
                 padded_actions = []
                 max_action_len = max(len(a) for a in selected_actions)
                 for a in selected_actions:
