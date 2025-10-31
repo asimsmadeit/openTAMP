@@ -1250,7 +1250,7 @@ class ThreadSafeDataset(Dataset):
         # Discrete for 'hl' (store single class id); continuous otherwise
         if is_hl:
             action_dtype = np.int64
-            action_dim = 1
+            action_dim = 2
         else:
             # continuous: infer from projection layer if present, else fallback to 1
             action_dtype = np.float32
