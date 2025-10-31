@@ -1978,6 +1978,7 @@ class ThreadSafeDataset(Dataset):
             # Pad actions to same length as well
             if self.policy_name == 'hl':
                 # For HL (discrete actions), pad with -1
+                print("selected_actions shape:", selected_actions.shape)
                 padded_actions = []
                 max_action_len = max(len(a) for a in selected_actions)
                 for a in selected_actions:
