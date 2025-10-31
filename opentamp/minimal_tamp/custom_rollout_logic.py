@@ -138,7 +138,6 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             # HL entry uses sequence up to and including t
             if obs_hist is not None:
                 hl_seq = np.array(obs_hist[:t+1])
-                out.setdefault('hl', []).append((hl_seq, task_id, t))
 
                 # HL_PARAM uses single element for certain tasks, else sequence up to t
                 if task_name in ['navigate_to_found_target', 'navigate_to_unfound_target']:
@@ -162,9 +161,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                         curr_task_param = np.array(task_param[k])
                         if np.linalg.norm(curr_task_param - prev_task_param) > HL_PARAM_CHANGE_THRESH:
                             task_change = np.array([1])
-                
+
+                out.setdefault('hl', []).append((hl_seq, np.concatenate([task_id, task_change]), t))
+
                 tp = np.array(task_param[k])
-                out.setdefault('hl_param_' + task_name, []).append((hl_param_state, np.concatenate([np.array(task_param[k]), task_change]), t))
+                out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
 
                 # LL entry uses processed obs = concat(obs[t], task_param)
                 ll_obs_t = np.array(obs_hist[t])
