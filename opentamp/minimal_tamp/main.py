@@ -1580,7 +1580,7 @@ class ThreadSafeDataset(Dataset):
                                 ts_list = t_tensors
                             else:
                                 ts_list = list(range(T))
-                            a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
+                            a_seq = np.asarray(action_tensors, dtype=np.int64)
                             print("a_seq shape:", a_seq.shape)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
