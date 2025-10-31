@@ -162,7 +162,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                         if np.linalg.norm(curr_task_param - prev_task_param) > HL_PARAM_CHANGE_THRESH:
                             task_change = np.array([1])
 
-                out.setdefault('hl', []).append((hl_seq, np.concatenate([np.array([task_id]), task_change]), t))
+                out.setdefault('hl', []).append((hl_seq, np.concatenate([np.array([task_id]), task_change], dtype=np.int64), t))
 
                 tp = np.array(task_param[k])
                 out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
