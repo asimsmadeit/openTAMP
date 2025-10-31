@@ -4,6 +4,9 @@ from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan
 from opentamp.minimal_tamp.rollout import ADD_NOOP, retime_trajectory
 
 MAX_SEQ_LEN = 10
+# Task/condition tracking for earliest event capture
+HL_PARAM_CHANGE_THRESH = 1.0
+
 
 class AbstractCustomRolloutLogic:
     def __init__(self):
@@ -142,7 +145,24 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                     hl_param_state = np.array(obs_hist[t])
                 else:
                     hl_param_state = np.array(obs_hist[:t+1])
-                tp = np.array(task_param[k])
+
+                # Check if task change occurred (task idx changed or task_param was discontinuous)
+                task_change = np.array([0])
+
+                if k == 0:
+                    task_change = np.array([1])
+                elif k > 0:
+                    # Task index changed
+                    prev_task_id = int(task_idx[k-1])
+                    if task_id != prev_task_id:
+                        task_change = np.array([1])
+                    else:
+                        # Task param discontinuity check
+                        prev_task_param = np.array(task_param[k-1])
+                        curr_task_param = np.array(task_param[k])
+                        if np.linalg.norm(curr_task_param - prev_task_param) > HL_PARAM_CHANGE_THRESH:
+                            task_change = np.array([1])
+                tp = np.concatenate([np.array(task_param[k]), task_change])
                 out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
 
                 # LL entry uses processed obs = concat(obs[t], task_param)

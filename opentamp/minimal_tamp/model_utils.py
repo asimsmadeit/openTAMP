@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=1024, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.05):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=1024, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2496,7 +2496,18 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         if sequence_predict:
             logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
             device = logits.device
-            target = target.long()
+            
+            # Extract class labels and upweight mask from target
+            if target.dim() == 3:  # [B, T, 2]
+                class_labels = target[..., 0].long()
+                upweight_mask = target[..., 1].bool()
+            else:  # [B, 2] - single timestep
+                class_labels = target[..., 0].long()
+                upweight_mask = target[..., 1].bool()
+                if class_labels.dim() == 1:
+                    class_labels = class_labels.unsqueeze(1)
+                    upweight_mask = upweight_mask.unsqueeze(1)
+            
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
@@ -2518,7 +2529,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     if len(ts_list) == 0:
                         continue
                     log_b = logits[b, ts_list, :]
-                    tgt_b = target[b, ts_list]
+                    tgt_b = class_labels[b, ts_list]
+                    upweight_b = upweight_mask[b, ts_list]
                     
                     # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
                     transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
@@ -2529,7 +2541,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     
                     if tgt_b.numel() > 1:
                         # Find changes in target
-                        target_changes = (tgt_b[1:] != tgt_b[:-1])
+                        target_changes = upweight_b[1:]
                         change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
                         
                         if change_indices.numel() > 0:
@@ -2541,6 +2553,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
                             pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
                             transition_weights[pre_transition_pos] = 3.0
+                    
+                    # Apply upweight mask: multiply by 10 where mask is True
+                    upweight_multiplier = torch.where(upweight_b, 10.0, 1.0)
+                    transition_weights = transition_weights * upweight_multiplier
                     
                     # Apply timestep weighting: multiply by square root of timestep
                     timestep_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
@@ -2562,7 +2578,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 B, T, C = logits.shape
                 # Flatten for CE with reduction='none'
                 log_flat = logits.reshape(B * T, C)
-                tgt = target.reshape(B * T)
+                tgt = class_labels.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
                 
                 # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
@@ -2574,7 +2590,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 
                 if T > 1:
                     # Find changes in target for all sequences at once
-                    target_changes = (target[:, 1:] != target[:, :-1])  # [B, T-1]
+                    target_changes = (class_labels[:, 1:] != class_labels[:, :-1])  # [B, T-1]
                     
                     # Get change positions for each sequence
                     batch_indices, change_indices = torch.nonzero(target_changes, as_tuple=True)
@@ -2594,6 +2610,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
                             transition_weights[b_idx, pre_transition_pos] = 3.0
                 
+                # Apply upweight mask: multiply by 10 where mask is True
+                upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
+                transition_weights = transition_weights * upweight_multiplier
+                
                 # Apply timestep weighting: multiply by square root of timestep
                 timestep_indices = torch.arange(T, device=device).unsqueeze(0).expand(B, -1)
                 timestep_weights = torch.sqrt((timestep_indices + 1).float())
@@ -2609,12 +2629,27 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         # Original single-step objective
         logits = self.forward(x, is_sequential)
-        target = target.long()
-        target = target.reshape(-1)
+        
+        # Extract class labels and upweight mask from target
+        if target.dim() == 2:  # [B, 2]
+            class_labels = target[:, 0].long()
+            upweight_mask = target[:, 1].bool()
+        else:  # [B] - backward compatibility
+            class_labels = target.long()
+            upweight_mask = torch.zeros_like(class_labels, dtype=torch.bool)
+        
+        class_labels = class_labels.reshape(-1)
+        upweight_mask = upweight_mask.reshape(-1)
+        
         weight = None
         if self.use_class_weights and self.class_weights is not None:
             weight = self.class_weights.to(logits.device)
-        losses = F.cross_entropy(logits, target, weight=weight, reduction='none')
+        losses = F.cross_entropy(logits, class_labels, weight=weight, reduction='none')
+        
+        # Apply upweight mask: multiply by 10 where mask is True
+        upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
+        losses = losses * upweight_multiplier
+        
         lengths = _infer_sequence_lengths(x).to(logits.device).float()
         if lengths.numel() != losses.shape[0]:
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)

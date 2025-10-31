@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from collections import OrderedDict, deque
 import torch.nn as nn
 from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
+from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
 import glob
@@ -189,8 +190,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     last_ll_obs = None
     last_ll_policy_name = None
 
-    # Task/condition tracking for earliest event capture
-    HL_PARAM_CHANGE_THRESH = 1.0
     try:
         cond_dict = env.get_cond_dict()
     except Exception:
