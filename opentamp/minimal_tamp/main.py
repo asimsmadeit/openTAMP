@@ -1551,6 +1551,11 @@ class ThreadSafeDataset(Dataset):
                     elif arr.ndim == 1 and arr.size == 1:
                         cid = int(arr.item())
                         local_counts[cid] = local_counts.get(cid, 0) + 1
+                    elif arr.ndim == 2 and arr.shape[1] == 1:
+                        cid = int(arr[0, 0])
+                        local_counts[cid] = local_counts.get(cid, 0) + 1
+                    else:
+                        raise Exception("Invalid action tensor shape: " + str(arr.shape))
 
         # Ensure shared memory buffers exist
         example_state = state_tensors[-1] if len(state_tensors) > 0 else None
@@ -1583,6 +1588,7 @@ class ThreadSafeDataset(Dataset):
                             a_seq = np.asarray(action_tensors, dtype=np.int64)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
+                                    print(a_seq[k])
                                     self._v_action_arr[pos, int(ts), :] = a_seq[k]
                         else:
                             a_seq = np.asarray(action_tensors, dtype=np.float32)
@@ -1621,6 +1627,7 @@ class ThreadSafeDataset(Dataset):
                             a_seq = np.asarray(action_tensors, dtype=np.int64).reshape(-1)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
+                                    print(a_seq[k])
                                     self._action_arr[pos, int(ts), :] = a_seq[k]
                         else:
                             a_seq = np.asarray(action_tensors, dtype=np.float32)
