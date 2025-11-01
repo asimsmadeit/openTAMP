@@ -1588,7 +1588,6 @@ class ThreadSafeDataset(Dataset):
                             a_seq = np.asarray(action_tensors, dtype=np.int64)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
-                                    print(a_seq[k])
                                     self._v_action_arr[pos, int(ts), :] = a_seq[k]
                         else:
                             a_seq = np.asarray(action_tensors, dtype=np.float32)
@@ -1627,7 +1626,6 @@ class ThreadSafeDataset(Dataset):
                             a_seq = np.asarray(action_tensors, dtype=np.int64)
                             for k, ts in enumerate(ts_list[:len(a_seq)]):
                                 if 0 <= int(ts) < self._max_seq_len:
-                                    print(a_seq[k])
                                     self._action_arr[pos, int(ts), :] = a_seq[k]
                         else:
                             a_seq = np.asarray(action_tensors, dtype=np.float32)
