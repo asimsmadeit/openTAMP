@@ -1552,7 +1552,7 @@ class ThreadSafeDataset(Dataset):
                         cid = int(arr.item())
                         local_counts[cid] = local_counts.get(cid, 0) + 1
                     elif arr.ndim == 1 and arr.shape[0] == 2:
-                        cid = int(arr[0, 0])
+                        cid = int(arr[0])
                         local_counts[cid] = local_counts.get(cid, 0) + 1
                     else:
                         raise Exception("Invalid action tensor shape: " + str(arr.shape))
