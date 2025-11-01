@@ -1160,7 +1160,7 @@ class FloorplanEnvTworoom(gym.Env):
                                 (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
                             )),
                 'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
-                            and (np.linalg.norm(self.position - np.array([4.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([4.0, 4.0])) else np.linalg.norm(self.position - np.array([12.0, 4.0])) < 0.5),
+                            and (np.linalg.norm(self.position - np.array([6.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([6.0, 4.0])) else np.linalg.norm(self.position - np.array([10.0, 4.0])) < 0.5),
             },
         }
 
