@@ -1551,7 +1551,7 @@ class ThreadSafeDataset(Dataset):
                     elif arr.ndim == 1 and arr.size == 1:
                         cid = int(arr.item())
                         local_counts[cid] = local_counts.get(cid, 0) + 1
-                    elif arr.ndim == 2 and arr.shape[1] == 1:
+                    elif arr.ndim == 1 and arr.shape[0] == 2:
                         cid = int(arr[0, 0])
                         local_counts[cid] = local_counts.get(cid, 0) + 1
                     else:
