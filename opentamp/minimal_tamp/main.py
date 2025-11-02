@@ -2871,7 +2871,7 @@ class TrainServer():
                             #     current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
                             else:
                                 # Stay at minimum learning rate after the cycle completes
-                                current_lr = min_lr
+                                current_lr = self.learning_rate
                             
                             # Update learning rate for LSTM policies
                             for param_group in optimizer.param_groups:
