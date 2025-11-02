@@ -2919,7 +2919,7 @@ class TrainServer():
                             else:
                                 loss = self.model.loss_function(states, actions)
 
-                        accumulation_steps = 1 if is_recurrent_model(self.model) else 1
+                        accumulation_steps = 2 if is_recurrent_model(self.model) else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0
                         if do_zero:
                             optimizer.zero_grad(set_to_none=True)
