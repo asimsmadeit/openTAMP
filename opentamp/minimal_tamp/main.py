@@ -2022,7 +2022,7 @@ class ThreadSafeDataset(Dataset):
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
-    def __init__(self, manager, max_trajectories=250):
+    def __init__(self, manager, max_trajectories=500):
         self.data_lock = manager.Lock()
         self.trajectories = manager.list()  # List of state trajectories
         self.max_trajectories = max_trajectories
