@@ -2307,11 +2307,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         
         # Adaptive pooling layers for each CNN - output 8x8 grids
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
-        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
         
-        # Calculate the feature dimension after concatenating avg and max pooling
-        # Each CNN outputs 96 channels, pooled to 8x8, concatenated avg + max = 96 * 8 * 8 * 2 = 12288 features per CNN
-        pooled_features_per_cnn = 96 * 8 * 8 * 2
+        # Calculate the feature dimension after adaptive average pooling
+        # Each CNN outputs 96 channels, pooled to 8x8 = 96 * 8 * 8 = 6144 features per CNN
+        pooled_features_per_cnn = 96 * 8 * 8
         
         self.cnn_linear1 = nn.Sequential(
             nn.Linear(pooled_features_per_cnn, cnn_latent_dim),
@@ -2403,25 +2402,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_feats1 = self.cnn_conv1(imgs1)  # [batch*seq, 96, H, W]
         img_feats2 = self.cnn_conv2(imgs2)  # [batch*seq, 96, H, W]
         
-        # Apply adaptive pooling to get 8x8 grids
+        # Apply adaptive average pooling to get 8x8 grids
         avg_pooled1 = self.adaptive_avg_pool(img_feats1)  # [batch*seq, 96, 8, 8]
-        max_pooled1 = self.adaptive_max_pool(img_feats1)  # [batch*seq, 96, 8, 8]
         avg_pooled2 = self.adaptive_avg_pool(img_feats2)  # [batch*seq, 96, 8, 8]
-        max_pooled2 = self.adaptive_max_pool(img_feats2)  # [batch*seq, 96, 8, 8]
         
-        # Flatten and concatenate avg and max pooled features
+        # Flatten the pooled features
         avg_flat1 = avg_pooled1.flatten(1)  # [batch*seq, 96*8*8]
-        max_flat1 = max_pooled1.flatten(1)  # [batch*seq, 96*8*8]
         avg_flat2 = avg_pooled2.flatten(1)  # [batch*seq, 96*8*8]
-        max_flat2 = max_pooled2.flatten(1)  # [batch*seq, 96*8*8]
-        
-        # Concatenate avg and max for each image
-        concat_feats1 = torch.cat([avg_flat1, max_flat1], dim=1)  # [batch*seq, 96*8*8*2]
-        concat_feats2 = torch.cat([avg_flat2, max_flat2], dim=1)  # [batch*seq, 96*8*8*2]
         
         # Pass through linear layers
-        img_latents1 = self.cnn_linear1(concat_feats1).view(batch, seq, -1)
-        img_latents2 = self.cnn_linear2(concat_feats2).view(batch, seq, -1)
+        img_latents1 = self.cnn_linear1(avg_flat1).view(batch, seq, -1)
+        img_latents2 = self.cnn_linear2(avg_flat2).view(batch, seq, -1)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
