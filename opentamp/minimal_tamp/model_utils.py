@@ -2350,6 +2350,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.lstm = nn.LSTM(cnn_latent_dim*2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
+        # Cross-temporal attention over LSTM hidden states (history-only)
+        self.attention_dim = attention_dim
+        self.q_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+
         # Output head consumes [seq_hidden, fused, vec]
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim + cnn_latent_dim*2 + vec_dim + attention_dim, lstm_hidden_dim),
@@ -2362,11 +2368,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
-        # Cross-temporal attention over LSTM hidden states (history-only)
-        self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
-        self.k_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
-        self.v_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
