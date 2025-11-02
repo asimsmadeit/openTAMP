@@ -2605,7 +2605,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 scores_last = scores[batch_indices, last_valid_indices, :]  # [B, T2]
                 mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
                 # Build combined last-row scores and mask
-                prev_scores_b = prev_scores_t.view(B, -1)  # [B, L_prev] (broadcast if needed)
+                prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev] (broadcast if needed)
                 ones_prev = torch.ones_like(prev_scores_b, dtype=torch.bool, device=scores.device)  # [B, L_prev]
                 combined_scores_row = torch.cat([prev_scores_b, scores_last], dim=-1)  # [B, L_prev+T2]
                 combined_mask_row = torch.cat([ones_prev, mask_row], dim=-1)  # [B, L_prev+T2]
@@ -2687,7 +2687,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 upweight_mask = target[..., 1].bool()
 
             lengths = _infer_sequence_lengths(x).to(device).long()
-            print(self.class_weights)
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
             if timesteps is not None:
