@@ -165,6 +165,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     past_acts_list_idx_onehot = np.zeros(len(acts), dtype=np.float32)
     hl_hidden_cell_tuple = None
     hl_param_hidden_cell_tuple = None
+    # Buffer to store history of HL attention pre-softmax context logits (per-step rows)
+    hl_context_logits_history = []
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
@@ -278,6 +280,14 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             if is_recurrent_model(loaded_models['hl']):
                 # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
                 hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
+                # Adopt model-returned accumulated context history; feed it back via third element
+                try:
+                    if isinstance(hl_hidden_cell_tuple, (list, tuple)) and len(hl_hidden_cell_tuple) >= 3:
+                        h_n, c_n, context_scores_hist = hl_hidden_cell_tuple[0], hl_hidden_cell_tuple[1], hl_hidden_cell_tuple[2]
+                        hl_context_logits_history = context_scores_hist
+                        hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history)
+                except Exception:
+                    pass
             else:
                 # Non-recurrent: pass only the final element of the sequence
                 hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
