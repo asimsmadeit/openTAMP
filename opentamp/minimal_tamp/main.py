@@ -26,7 +26,7 @@ mp.set_start_method('spawn', force=True)
 
 MAX_POLICY_HORIZON = 20
 MAX_POLICY_TIMESTEP = 200
-GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.8
+GLOBAL_MEMORY_FRACTION_TRAINING_HL = 1.0
 GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.1
 GLOBAL_MEMORY_FRACTION_ROLLOUT_HL = 0.1
 GLOBAL_MEMORY_FRACTION_ROLLOUT_LL = 0.05
@@ -2919,7 +2919,7 @@ class TrainServer():
                             else:
                                 loss = self.model.loss_function(states, actions)
 
-                        accumulation_steps = 2 if is_recurrent_model(self.model) else 1
+                        accumulation_steps = 1 if is_recurrent_model(self.model) else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0
                         if do_zero:
                             optimizer.zero_grad(set_to_none=True)

@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, attention_dim=128):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2352,7 +2352,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         # Output head consumes [seq_hidden, fused, vec]
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + cnn_latent_dim*2 + vec_dim, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + cnn_latent_dim*2 + vec_dim + attention_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -2362,6 +2362,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None
+        # Cross-temporal attention over LSTM hidden states (history-only)
+        self.attention_dim = attention_dim
+        self.q_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
@@ -2457,7 +2462,23 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             else:
                 lstm_out_post = lstm_out
             seq_hidden = lstm_out_post  # [B, T, H]
-            head_in_seq = torch.cat([seq_hidden, fused_features, vec], dim=-1)  # [B, T, H + F + V]
+            # Cross-temporal attention (causal, length-masked): attend over past hidden states only
+            B, T, H = seq_hidden.shape
+            A = self.attention_dim
+            lengths_device = lengths.to(seq_hidden.device).long()
+            Q = self.q_proj(seq_hidden)  # [B, T, A]
+            K = self.k_proj(seq_hidden)  # [B, T, A]
+            Vv = self.v_proj(seq_hidden)  # [B, T, A]
+            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, T, T]
+            idx = torch.arange(T, device=seq_hidden.device)
+            key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)  # [B, T]
+            query_valid = key_valid  # same construction
+            causal = torch.tril(torch.ones((T, T), dtype=torch.bool, device=seq_hidden.device), diagonal=-1)
+            attn_mask = query_valid.unsqueeze(2) & key_valid.unsqueeze(1) & causal.unsqueeze(0)  # [B, T, T]
+            scores = scores.masked_fill(~attn_mask, -1e9)
+            attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
+            attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
+            head_in_seq = torch.cat([seq_hidden, attn_context, fused_features, vec], dim=-1)  # [B, T, H + A + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2479,7 +2500,25 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             last_valid_indices = lengths - 1
             last_fused = fused_features[batch_indices, last_valid_indices, :]
             last_vec = vec[batch_indices, last_valid_indices, :]
-            x_out_with_skip = torch.cat([x_out, last_fused, last_vec], dim=-1)
+            # Compute attention context for the final valid timestep per sequence
+            seq_hidden = lstm_out_post  # [B, T, H]
+            B2, T2, H2 = seq_hidden.shape
+            A = self.attention_dim
+            lengths_device = lengths.to(seq_hidden.device).long()
+            Q = self.q_proj(seq_hidden)
+            K = self.k_proj(seq_hidden)
+            Vv = self.v_proj(seq_hidden)
+            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)
+            idx = torch.arange(T2, device=seq_hidden.device)
+            key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)
+            query_valid = key_valid
+            causal = torch.tril(torch.ones((T2, T2), dtype=torch.bool, device=seq_hidden.device), diagonal=-1)
+            attn_mask = query_valid.unsqueeze(2) & key_valid.unsqueeze(1) & causal.unsqueeze(0)
+            scores = scores.masked_fill(~attn_mask, -1e9)
+            attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
+            attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
+            last_attn = attn_context[batch_indices, last_valid_indices, :]
+            x_out_with_skip = torch.cat([x_out, last_attn, last_fused, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
