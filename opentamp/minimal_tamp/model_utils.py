@@ -1987,7 +1987,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2229,7 +2229,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=512, lstm_hidden_dim=1024, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2346,7 +2346,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 1e-3
         self.apply(self.init_weights)
         self.use_class_weights = False
         self.class_weights = None

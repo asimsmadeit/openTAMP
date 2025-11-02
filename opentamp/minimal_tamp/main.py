@@ -2856,7 +2856,7 @@ class TrainServer():
                             # LSTM-specific learning rate schedule with reduced weight decay
                             import math
                             cycle_length = 5000 
-                            warmup_prop = 0.05
+                            warmup_prop = 0.1
                             warmup_steps = int(warmup_prop * cycle_length)
                             min_lr = self.learning_rate * 0.1  # Lower minimum for better convergence
                             
