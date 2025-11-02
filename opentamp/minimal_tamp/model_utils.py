@@ -2478,6 +2478,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             scores = scores.masked_fill(~attn_mask, -1e9)
             attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
             attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
+            # Length normalization: divide by number of valid past keys per timestep (>=1)
+            valid_counts = attn_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
+            attn_context = attn_context / valid_counts
             head_in_seq = torch.cat([seq_hidden, attn_context, fused_features, vec], dim=-1)  # [B, T, H + A + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
@@ -2517,7 +2520,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             scores = scores.masked_fill(~attn_mask, -1e9)
             attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
             attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
+            # Length normalization: divide by number of valid past keys per timestep (>=1)
+            valid_counts2 = attn_mask.sum(dim=-1).clamp(min=1)  # [B, T]
             last_attn = attn_context[batch_indices, last_valid_indices, :]
+            last_counts = valid_counts2[batch_indices, last_valid_indices].unsqueeze(-1).to(last_attn.dtype)
+            last_attn = last_attn / last_counts
             x_out_with_skip = torch.cat([x_out, last_attn, last_fused, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
