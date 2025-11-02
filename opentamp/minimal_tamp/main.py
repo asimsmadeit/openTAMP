@@ -2818,9 +2818,9 @@ class TrainServer():
         # Create optimizer outside the loop to maintain persistent state
         if is_recurrent_model(self.model):
             # LSTM policies use initial learning rate, will be updated in loop
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.99), eps=1e-5)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.98), eps=1e-5)
         else:
-            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.99), eps=1e-5, weight_decay=1e-5)
+            optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.98), eps=1e-5, weight_decay=1e-5)
         # GradScaler (enabled only for fp16; bfloat16 doesn't need scaling)
         amp_dtype = torch.bfloat16
         use_scaler = (self.device.type == 'cuda') and (amp_dtype == torch.float16)
@@ -2864,11 +2864,11 @@ class TrainServer():
                                 # Linear warmup from 5% to 100% of base LR
                                 warmup_lr = 1e-6 # start legit microscopic
                                 current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
-                            elif iter_num_total < warmup_steps + cycle_length:
-                                # Single cosine annealing cycle from warmup to minimum
-                                steps_since_warmup = iter_num_total - warmup_steps
-                                cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
-                                current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            # elif iter_num_total < warmup_steps + cycle_length:
+                            #     # Single cosine annealing cycle from warmup to minimum
+                            #     steps_since_warmup = iter_num_total - warmup_steps
+                            #     cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
+                            #     current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
                             else:
                                 # Stay at minimum learning rate after the cycle completes
                                 current_lr = min_lr
