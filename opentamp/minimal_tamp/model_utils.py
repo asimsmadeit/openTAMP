@@ -2515,6 +2515,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 attn_context = torch.matmul(attn_weights_curr, Vv)  # [B, T, A]
                 # Length normalization uses combined mask length (includes prefix)
                 valid_counts = combined_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
+                # Scale context vector by valid_count to emphasize when more has happened
+                attn_context = attn_context * valid_counts
                 # Latest combined pre-softmax scores row (per batch)
                 batch_indices_ctx = torch.arange(B, device=seq_hidden.device)
                 last_valid = (lengths_device - 1).clamp(min=0)
@@ -2524,6 +2526,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
                 # Length normalization: divide by number of valid past keys per timestep (>=1)
                 valid_counts = attn_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
+                # Scale context vector by valid_count to emphasize when more has happened
+                attn_context = attn_context * valid_counts
                 # Extract latest pre-softmax context logits (one row per batch element)
                 batch_indices_ctx = torch.arange(B, device=seq_hidden.device)
                 last_valid = (lengths_device - 1).clamp(min=0)
@@ -2614,7 +2618,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Compute context for last valid timestep
                 last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), Vv).squeeze(1)  # [B, A]
                 # Length normalization uses combined mask length (includes prefix)
-                valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1)  # [B]
+                valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(last_attn.dtype)  # [B, 1]
+                # Scale context vector by valid_count to emphasize when more has happened
+                last_attn = last_attn * valid_counts2
                 # The most recent combined pre-softmax context logits (row for last valid timestep)
                 context_logits_last = combined_scores_row  # [B, L_prev+T2]
             else:
@@ -2624,6 +2630,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 valid_counts2 = attn_mask.sum(dim=-1).clamp(min=1)  # [B, T]
                 last_attn = attn_context[batch_indices, last_valid_indices, :]
                 last_counts = valid_counts2[batch_indices, last_valid_indices].unsqueeze(-1).to(last_attn.dtype)
+                # Scale context vector by valid_count to emphasize when more has happened
+                last_attn = last_attn * last_counts
                 # The most recent pre-softmax context logits (row for last valid timestep)
                 context_logits_last = scores[batch_indices, last_valid_indices, :]  # [B, T]
             # Append to any passed-in rollout scores in hidden tuple
