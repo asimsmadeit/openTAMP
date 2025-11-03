@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2711,7 +2711,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     
                     # Upweight first step by 10
                     if tgt_b.numel() > 0:
-                        transition_weights[0] = 10.0
+                        transition_weights[0] = 3.0
                     
                     if tgt_b.numel() > 1:
                         # Find changes in target
@@ -2721,12 +2721,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         if change_indices.numel() > 0:
                             # Upweight the transition step itself by 10
                             change_positions = change_indices + 1  # Convert to actual positions
-                            transition_weights[change_positions] = 10.0
+                            transition_weights[change_positions] = 3.0
                             
-                            # Upweight the 3 timesteps BEFORE each transition by 3
-                            pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
-                            pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                            transition_weights[pre_transition_pos] = 3.0
+                            # # Upweight the 3 timesteps BEFORE each transition by 3
+                            # pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
+                            # pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
+                            # transition_weights[pre_transition_pos] = 3.0
                                                             
                     # Apply timestep weighting: multiply by square root of timestep
                     timestep_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
@@ -2756,7 +2756,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
                 
                 # Upweight first step by 10
-                transition_weights[:, 0] = 10.0
+                transition_weights[:, 0] = 3.0
                 
                 if T > 1:
                     # Find changes in target for all sequences at once
@@ -2773,15 +2773,15 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         for i in range(len(batch_indices)):
                             b_idx = batch_indices[i]
                             change_pos = change_positions[i]
-                            transition_weights[b_idx, change_pos] = 10.0
+                            transition_weights[b_idx, change_pos] = 3.0
                             
                             # Upweight the 3 timesteps BEFORE each transition by 3
-                            pre_transition_pos = change_pos - 3
-                            pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                            transition_weights[b_idx, pre_transition_pos] = 3.0
+                            # pre_transition_pos = change_pos - 3
+                            # pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
+                            # transition_weights[b_idx, pre_transition_pos] = 3.0
                 
                 # Apply upweight mask: multiply by 10 where mask is True
-                upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
+                # upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
                 transition_weights = transition_weights * upweight_multiplier
                 
                 # Apply timestep weighting: multiply by square root of timestep
