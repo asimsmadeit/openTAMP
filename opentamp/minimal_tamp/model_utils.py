@@ -2272,11 +2272,12 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
+        self.guidance_lambda = guidance_lambda
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
@@ -2390,7 +2391,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2549,6 +2550,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     context_scores_hist = list(prev_scores_hist) + [ctx_np]
                 except Exception:
                     context_scores_hist = [ctx_np]
+            
+            # Extract attention vectors for all valid timesteps if requested
+            all_attention_vectors = None
+            if return_last_attention:
+                all_attention_vectors = []
+                for b in range(B):
+                    batch_length = int(lengths_device[b].item())
+                    # Get attention vectors for all valid timesteps for this batch element
+                    batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
+                    all_attention_vectors.append(batch_attention_vectors)
+            
             head_in_seq = torch.cat([seq_hidden, attn_context, fused_features, vec], dim=-1)  # [B, T, H + A + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
@@ -2556,7 +2568,15 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             logits_seq = out_flat.reshape(B, T, -1)
             if added_batch_dim:
                 logits_seq = logits_seq.squeeze(0)
-            if return_tuple:
+                if all_attention_vectors is not None and len(all_attention_vectors) > 0:
+                    all_attention_vectors = all_attention_vectors[0]
+            
+            if return_last_attention:
+                if return_tuple:
+                    return logits_seq, (h_n, c_n, context_scores_hist), all_attention_vectors
+                else:
+                    return logits_seq, all_attention_vectors
+            elif return_tuple:
                 return logits_seq, (h_n, c_n, context_scores_hist)
             return logits_seq
         else:
@@ -2651,11 +2671,34 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     context_scores_hist = list(prev_scores_hist) + [ctx_np]
                 except Exception:
                     context_scores_hist = [ctx_np]
+            
+            # Extract attention vectors for all valid timesteps if requested
+            all_attention_vectors = None
+            if return_last_attention:
+                all_attention_vectors = []
+                for b in range(B2):
+                    batch_length = int(lengths_device[b].item())
+                    # Get attention vectors for all valid timesteps for this batch element
+                    if prev_scores_vec is not None:
+                        # In this case, we only have the last attention vector
+                        batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
+                    else:
+                        batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
+                    all_attention_vectors.append(batch_attention_vectors)
+            
             x_out_with_skip = torch.cat([x_out, last_attn, last_fused, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
-            if return_tuple:
+                if all_attention_vectors is not None and len(all_attention_vectors) > 0:
+                    all_attention_vectors = all_attention_vectors[0]
+            
+            if return_last_attention:
+                if return_tuple:
+                    return logits, (h_n, c_n, context_scores_hist), all_attention_vectors
+                else:
+                    return logits, all_attention_vectors
+            elif return_tuple:
                 return logits, (h_n, c_n, context_scores_hist)
             return logits
 
@@ -2750,7 +2793,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     total_timesteps += len(ts_list)
                 if len(all_losses) == 0:
                     return torch.tensor(0.0, device=device)
-                return torch.cat(all_losses).sum() / total_timesteps
+                loss = torch.cat(all_losses).sum() / total_timesteps
             else:
                 # Average over valid timesteps per sequence
                 B, T, C = logits.shape
@@ -2803,7 +2846,101 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 ce = ce * combined_weights
                 # Sum all valid losses and divide by total number of valid timesteps
                 total_valid_timesteps = torch.sum(mask)
-                return (ce * mask).sum() / torch.clamp(total_valid_timesteps, min=1.0)
+                loss = (ce * mask).sum() / torch.clamp(total_valid_timesteps, min=1.0)
+
+            # Add guidance reward if lambda is specified
+            if self.guidance_lambda is not None:
+                # Get attention vectors for guidance reward calculation
+                _, attention_vectors = self.forward(x, is_sequential, sequence_predict=sequence_predict, return_last_attention=True)
+                
+                guidance_reward = 0.0
+                total_guidance_timesteps = 0
+                
+                if timesteps is not None:
+                    # For specific timesteps case
+                    for b in range(B):
+                        if isinstance(timesteps, torch.Tensor):
+                            ts_b = timesteps[b]
+                            if ts_b.ndim == 0:
+                                ts_list = [int(ts_b.item())]
+                            else:
+                                ts_list = ts_b.flatten().tolist()
+                        else:
+                            ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
+                        max_valid = int(lengths[b].item())
+                        ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
+                        
+                        if len(ts_list) == 0:
+                            continue
+                            
+                        # Get upweight mask for this batch
+                        upweight_b = upweight_mask[b, ts_list]
+                        
+                        # For each timestep with upweight_mask=1, reward attention to previous upweighted timesteps
+                        for i, ts in enumerate(ts_list):
+                            if upweight_b[i]:  # Current timestep is upweighted
+                                # Find previous timesteps that were upweighted
+                                prev_upweight_timesteps = []
+                                for prev_ts in range(ts):
+                                    if prev_ts < upweight_mask.shape[1] and upweight_mask[b, prev_ts]:
+                                        prev_upweight_timesteps.append(prev_ts)
+                                
+                                if len(prev_upweight_timesteps) > 0:
+                                    # Get attention vector for current timestep
+                                    if isinstance(attention_vectors, list):
+                                        attn_vec = attention_vectors[b]  # [valid_T, A] or [1, A]
+                                        if attn_vec.shape[0] == 1:  # Only last attention
+                                            if i == len(ts_list) - 1:  # This is the last timestep
+                                                current_attn = attn_vec[0]  # [A]
+                                            else:
+                                                continue  # Skip if not the last timestep
+                                        else:
+                                            current_attn = attn_vec[i]  # [A]
+                                    else:
+                                        current_attn = attention_vectors[b, i]  # [A]
+                                    
+                                    # Sum attention scores for previous upweighted timesteps
+                                    for prev_ts in prev_upweight_timesteps:
+                                        if prev_ts < current_attn.shape[0]:
+                                            guidance_reward += current_attn[prev_ts]
+                                            total_guidance_timesteps += 1
+                else:
+                    # For all timesteps case
+                    for b in range(B):
+                        max_valid = int(lengths[b].item())
+                        upweight_b = upweight_mask[b, :max_valid]
+                        
+                        # For each timestep with upweight_mask=1, reward attention to previous upweighted timesteps
+                        for ts in range(max_valid):
+                            if upweight_b[ts]:  # Current timestep is upweighted
+                                # Find previous timesteps that were upweighted
+                                prev_upweight_timesteps = []
+                                for prev_ts in range(ts):
+                                    if upweight_b[prev_ts]:
+                                        prev_upweight_timesteps.append(prev_ts)
+                                
+                                if len(prev_upweight_timesteps) > 0:
+                                    # Get attention vector for current timestep
+                                    if isinstance(attention_vectors, list):
+                                        attn_vec = attention_vectors[b]  # [valid_T, A]
+                                        current_attn = attn_vec[ts]  # [A]
+                                    else:
+                                        current_attn = attention_vectors[b, ts]  # [A]
+                                    
+                                    # Sum attention scores for previous upweighted timesteps
+                                    for prev_ts in prev_upweight_timesteps:
+                                        if prev_ts < current_attn.shape[0]:
+                                            guidance_reward += current_attn[prev_ts]
+                                            total_guidance_timesteps += 1
+                
+                # Normalize guidance reward by number of guidance timesteps
+                if total_guidance_timesteps > 0:
+                    guidance_reward = guidance_reward / total_guidance_timesteps
+
+                # Apply guidance: loss - lambda * guidance_reward
+                loss = loss - self.guidance_lambda * guidance_reward
+            
+            return loss
 
         # Original single-step objective
         logits = self.forward(x, is_sequential)
