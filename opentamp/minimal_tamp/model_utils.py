@@ -2558,7 +2558,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 for b in range(B):
                     batch_length = int(lengths_device[b].item())
                     # Get attention vectors for all valid timesteps for this batch element
-                    batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
+                    if 'attn_weights_combined' in locals():
+                        batch_attention_vectors = attn_weights_combined[b, :batch_length, :]  # [valid_T, L_prev+T]
+                    else:
+                        batch_attention_vectors = attn_weights[b, :batch_length, :]  # [valid_T, T]
                     all_attention_vectors.append(batch_attention_vectors)
             
             head_in_seq = torch.cat([seq_hidden, attn_context, fused_features, vec], dim=-1)  # [B, T, H + A + F + V]

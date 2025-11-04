@@ -35,7 +35,7 @@ NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 120 * 60
-FINAL_PROB_USE_TRAJECTORY = 0.7
+FINAL_PROB_USE_TRAJECTORY = 0.75
 PROB_FAILURE_FEEDBACK = 0.5
 NO_NORM_VEC = True
 
@@ -2874,14 +2874,14 @@ class TrainServer():
                                 # Linear warmup from 5% to 100% of base LR
                                 warmup_lr = 1e-6 # start legit microscopic
                                 current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
-                            elif iter_num_total < warmup_steps + cycle_length:
-                                # Single cosine annealing cycle from warmup to minimum
-                                steps_since_warmup = iter_num_total - warmup_steps
-                                cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
-                                current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            # elif iter_num_total < warmup_steps + cycle_length:
+                            #     # Single cosine annealing cycle from warmup to minimum
+                            #     steps_since_warmup = iter_num_total - warmup_steps
+                            #     cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
+                            #     current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
                             else:
                                 # Stay at minimum learning rate after the cycle completes
-                                current_lr = min_lr
+                                current_lr = self.learning_rate
                             
                             # Update learning rate for LSTM policies
                             for param_group in optimizer.param_groups:
