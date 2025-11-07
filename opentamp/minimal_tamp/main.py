@@ -140,7 +140,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         device = torch.device("cpu")
     
     # Initialize variables for rollout
-    save_frames = bool(animate_path)
+    save_frames = bool(animate_path) or return_frames
     frames = [env.render()] if save_frames else None
     frame_count = 1
     states = [env.get_state()]
@@ -167,6 +167,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     hl_param_hidden_cell_tuple = None
     # Buffer to store history of HL attention pre-softmax context logits (per-step rows)
     hl_context_logits_history = []
+    # Track timesteps where incorrect task is detected
+    incorrect_task_timesteps = []
     
     norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
     act_means, act_stds = load_all_action_normalizations(model_save_path)
@@ -360,6 +362,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         ll_policy_name = acts[hl_action]
 
         # Evaluate pre/post conditions and detect earliest event BEFORE stepping env
+        incorrect_task_detected = False
         try:
             state_pre = env.get_state()
             action_name = ll_policy_name
@@ -390,6 +393,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # (2) Action changed while previous postcond is False
             if action_changed and earliest_event_idx is None and prev_post_ok is not None and (not prev_post_ok):
+                incorrect_task_detected = True
                 if random.random() < PROB_FAILURE_FEEDBACK:
                     # Prefer last action-change snapshot; else fallback to current step
                     if len(action_change_history) > 0:
@@ -428,6 +432,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # (3) Action changed and new precond is False
             if action_changed and earliest_event_idx is None and new_pre_ok is not None and (not new_pre_ok):
+                incorrect_task_detected = True
                 if earliest_fail_idx is None:
                     earliest_fail_idx = t
                 if random.random() < PROB_FAILURE_FEEDBACK:
@@ -452,6 +457,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
                     if earliest_event_idx is None and post_true_count_since_action_change >= 4 and not env.is_success():
+                        incorrect_task_detected = True
                         if earliest_fail_idx is None:
                             earliest_fail_idx = t
                         if random.random() < PROB_FAILURE_FEEDBACK:
@@ -478,6 +484,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 prev_hl_param = hl_param
         except Exception:
             pass
+        
+        # Track timesteps where incorrect task is detected
+        if incorrect_task_detected:
+            incorrect_task_timesteps.append(t)
+            
         ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
         curr_ll_input_raw = ll_obs
         try:
@@ -536,9 +547,25 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # Take step in environment
         next_observation, reward, done, truncated, info = env.step(action)
         
-        # Render and save frame only if saving a GIF
+        # Render and save frame only if saving a GIF or returning frames
         if save_frames:
-            frames.append(env.render())
+            frame = env.render()
+            # Add red square in bottom right corner if incorrect task detected
+            if incorrect_task_detected and (return_frames or animate_path):
+                try:
+                    import cv2
+                    # Add red square in bottom right corner (10x10 pixels)
+                    h, w = frame.shape[:2]
+                    frame[h-15:h-5, w-15:w-5] = [255, 0, 0]  # Red color in BGR format
+                except Exception:
+                    # Fallback if cv2 not available or frame format issues
+                    try:
+                        # Try numpy-based approach
+                        h, w = frame.shape[:2]
+                        frame[h-15:h-5, w-15:w-5] = [255, 0, 0]
+                    except Exception:
+                        pass
+            frames.append(frame)
         frame_count += 1
         observations.append(ll_obs)
         # Store state and action
