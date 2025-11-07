@@ -1140,8 +1140,8 @@ class FloorplanEnvTworoom(gym.Env):
         return {
             'navigate_to_vantage_and_observe': {
                 'pre': lambda hl_param: (
-                    len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 0.5]) >= 500 
-                        and not self.has_seen_target
+                    len([p for p in self.particles[~self.seen_particle_mask] if np.linalg.norm(p - self.position - hl_param) <= 2.0]) >= len(self.particles[~self.seen_particle_mask]) * 0.45
+                        and (not self.has_seen_target)
                 ),
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(hl_param) < 0.5,
             },
