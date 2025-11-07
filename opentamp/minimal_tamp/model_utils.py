@@ -2277,7 +2277,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
-        self.guidance_lambda = guidance_lambda
+        self.guidance_lambda = guidance_lambda # WARNING: buggy! Guidance drops out when the target isn't shaped for...
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
@@ -2775,7 +2775,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         if change_indices.numel() > 0:
                             # Upweight the transition step itself by 10
                             change_positions = change_indices + 1  # Convert to actual positions
-                            transition_weights[change_positions] = 10.0
+                            transition_weights[change_positions] = 10.0 * torch.sqrt(change_positions + 1)
                             
                             # # Upweight the 3 timesteps BEFORE each transition by 3
                             # pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
@@ -2827,7 +2827,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         for i in range(len(batch_indices)):
                             b_idx = batch_indices[i]
                             change_pos = change_positions[i]
-                            transition_weights[b_idx, change_pos] = 10.0
+                            transition_weights[b_idx, change_pos] = 10.0 * torch.sqrt(change_pos + 1)
                             
                             # Upweight the 3 timesteps BEFORE each transition by 3
                             # pre_transition_pos = change_pos - 3
