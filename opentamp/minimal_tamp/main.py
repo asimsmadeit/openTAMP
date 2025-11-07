@@ -394,7 +394,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             # (2) Action changed while previous postcond is False
             if action_changed and prev_post_ok is not None and (not prev_post_ok):
                 incorrect_task_detected = True
-                if earliest_fail_idx is None:
+                if earliest_event_idx is None:
                     if random.random() < PROB_FAILURE_FEEDBACK:
                         # Prefer last action-change snapshot; else fallback to current step
                         if len(action_change_history) > 0:
