@@ -1,4 +1,4 @@
-from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_state_with_failure, get_problem_from_abs_state
+from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_state_with_failure, get_problem_from_abs_state, FDPlanner
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 
@@ -236,3 +236,27 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
     env.pln_ctx = pln_ctx # planning environment for the planner
     return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock, save_frames=save_frames)
+
+
+def produce_symbolic_plan(domain_file, acts_file, problem_file, pln_ctx, env):
+    """    
+    Produces a symbolic plan for the given problem. Defaults to the initial symbolic plan, without any failure information from refinement or execution monitoring.
+    
+    This function:
+    1. Loads the domain and problem files
+    2. Creates OpenTAMP objects
+    3. Calls rollout_and_monitor_plan to execute the plan
+    
+    Args:
+        domain_file: Path to the domain file
+        acts_file: Path to the actions file
+        problem_file: Path to the problem file
+        pln_ctx: The planning context
+
+    Returns:
+        The symbolic plan
+    """
+    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
+    symbolic_planner = FDPlanner()
+    plan = symbolic_planner.plan(ot_objs)
+    return plan

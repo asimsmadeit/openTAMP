@@ -10,7 +10,7 @@ import copy
 import matplotlib.pyplot as plt
 from collections import OrderedDict, deque
 import torch.nn as nn
-from opentamp.minimal_tamp.rollout import produce_plan, BACKWARD_SAMPLE, BUFFER_SIZE
+from opentamp.minimal_tamp.rollout import produce_plan, produce_symbolic_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 import pickle
@@ -218,6 +218,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     earliest_hl_param_pred = None
     earliest_hl_action_name = None
     action_change_history = []
+    # Track precondition failures for current action
+    current_action_start_pre_failed = False
+    current_action_start_timestep = None
 
     # Rollout using the learned model
     episode_start_time = time.time()
@@ -369,7 +372,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             # Determine if action changed and/or hl_param changed drastically this step
             task_changed = (prev_action_name is not None and action_name != prev_action_name)
             param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH)
-            action_changed = task_changed or param_changed
+            action_changed = task_changed or param_changed or t == 0
 
             prev_post_ok = None
             new_pre_ok = None
@@ -391,6 +394,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     except Exception:
                         curr_post_ok = None
 
+            # Track precondition status for current action
+            if action_changed:
+                # Reset tracking for new action
+                current_action_start_pre_failed = (new_pre_ok is not None and not new_pre_ok)
+                current_action_start_timestep = t
+            
             # (2) Action changed while previous postcond is False
             if action_changed and prev_post_ok is not None and (not prev_post_ok):
                 incorrect_task_detected = True
@@ -431,8 +440,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             earliest_hl_action_name = action_name
                         earliest_event_reason = 'action_changed_prev_post_false'
 
-            # (3) Action changed and new precond is False
-            if action_changed and new_pre_ok is not None and (not new_pre_ok):
+            # (3) Action changed and new precond is False or precond failed at start and is still failing
+            if (action_changed or current_action_start_pre_failed) and new_pre_ok is not None and (not new_pre_ok):
                 incorrect_task_detected = True
                 if earliest_event_idx is None:
                     if earliest_fail_idx is None:
@@ -451,6 +460,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         earliest_pending_ll = True
                         earliest_hl_param_pred = hl_param
                         earliest_hl_action_name = action_name
+            elif current_action_start_pre_failed and new_pre_ok is not None and (new_pre_ok):
+                current_action_start_pre_failed = False
+                current_action_start_timestep = None
 
             # (1) Count postcond truths since last action change
             if action_changed:
@@ -690,7 +702,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         return observations, actions, states, is_success, no_task_failure, stats_dict, (frames if save_frames else None)
     else:
         return observations, actions, states, is_success, no_task_failure, stats_dict
-
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment.
@@ -3390,7 +3401,7 @@ class PicklableManagerRef:
         self.authkey = state['authkey']
         self._mgr = None
 
-def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_training_path=None):
+def run_tamp(config_path=None, plan_only=False, symbolic_plan_only=False, load_checkpoint=None, plot_training_path=None):
     """
     Main function to run the imitated TAMP system.
     
@@ -3552,6 +3563,14 @@ def run_tamp(config_path=None, plan_only=False, load_checkpoint=None, plot_train
             
         breakpoint()
         return 
+    
+    elif symbolic_plan_only:
+        env = config['sim_cls']()
+        init_obs = env.reset()[0]
+        pln_ctx = config['pln_ctx_method'](env, trajectory=None, model_save_path=trial_path + "/weights", acts=acts, config=config, model_locks=None)
+        plan = produce_symbolic_plan(config['domain_file'], config['acts_file'], config['problem_file'], pln_ctx, env)
+        breakpoint()
+        return
 
     # --- Multiprocessing Manager for shared objects ---
     manager = _OTManager()
@@ -3901,6 +3920,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Run TAMP with optional configuration file')
     parser.add_argument('--config', type=str, help='Path to configuration file', default='opentamp.minimal_tamp.configs.grid_env_config')
     parser.add_argument('--plan_only', action='store_true', help='Only plan, no rollouts')
+    parser.add_argument('--symbolic_plan_only', action='store_true', help='Only plan symbolically, no rollouts')
     parser.add_argument('--load_checkpoint', type=str, help='Path to a checkpoint directory to load policy from', default=None)
     parser.add_argument('--analyze', type=str, help='Analyze training results from a trial directory', default=None)
     parser.add_argument('--plot_training_path', type=str, help='Plot training curves from a trial directory', default=None)
@@ -3909,4 +3929,4 @@ if __name__ == "__main__":
     if args.analyze:
         analyze_training_results(args.analyze)
     else:
-        run_tamp(config_path=args.config, plan_only=args.plan_only, load_checkpoint=args.load_checkpoint, plot_training_path=args.plot_training_path)
+        run_tamp(config_path=args.config, plan_only=args.plan_only, symbolic_plan_only=args.symbolic_plan_only, load_checkpoint=args.load_checkpoint, plot_training_path=args.plot_training_path)
