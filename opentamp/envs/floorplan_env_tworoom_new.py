@@ -739,8 +739,11 @@ class FloorplanEnvTworoom(gym.Env):
                 h = max(0, y1 - y0)
                 if w > 0 and h > 0:
                     highlight = pygame.Surface((w, h), pygame.SRCALPHA)
-                    # Neon purple with low opacity
-                    highlight.fill((255, 0, 255, 64))
+                    # Color depends on whether agent shares the room with the human (target)
+                    same_room_as_target = self.in_same_room(self.position, self.midpoint)
+                    # Purple if same room, blue if different room
+                    color_rgba = (255, 0, 255, 64) if same_room_as_target else (0, 0, 255, 64)
+                    highlight.fill(color_rgba)
                     screen.blit(highlight, (x0, y0))
             except Exception:
                 pass
