@@ -720,31 +720,47 @@ class FloorplanEnvTworoom(gym.Env):
                 pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 2)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
-
-        # If requested, highlight the current room in non-egocentric view instead of drawing exact robot position
-        if (not is_egocentric) and getattr(self, 'hide_position_in_fullview', False):
+        
+        # Highlight rooms on full map: always highlight agent room (purple),
+        # and if different, highlight midpoint room (light orange).
+        if not is_egocentric:
             try:
-                # Determine room bounds in world coordinates
-                in_left_room = float(self.position[0]) <= 8.0
-                x_lo = 0.0 if in_left_room else 8.0
-                x_hi = 8.0 if in_left_room else 16.0
-                # Map room corners to pixel coordinates (non-egocentric mapping)
-                p_tl = self.get_pixel_position(np.array([x_lo, 0.0]), sq_height, edge_width, is_egocentric=False)
-                p_br = self.get_pixel_position(np.array([x_hi, 8.0]), sq_height, edge_width, is_egocentric=False)
-                x0 = int(min(p_tl[0], p_br[0]))
-                y0 = int(min(p_tl[1], p_br[1]))
-                x1 = int(max(p_tl[0], p_br[0]))
-                y1 = int(max(p_tl[1], p_br[1]))
-                w = max(0, x1 - x0)
-                h = max(0, y1 - y0)
-                if w > 0 and h > 0:
-                    highlight = pygame.Surface((w, h), pygame.SRCALPHA)
-                    # Color depends on whether agent shares the room with the human (target)
-                    same_room_as_target = self.in_same_room(self.position, self.midpoint)
-                    # Purple if same room, blue if different room
-                    color_rgba = (255, 0, 255, 64) if same_room_as_target else (0, 0, 255, 64)
-                    highlight.fill(color_rgba)
-                    screen.blit(highlight, (x0, y0))
+                # Helper to compute room bounds (x range: [0,8] or [8,16]; y range: [0,8])
+                def _room_bounds_for(pos):
+                    x_lo = 0.0 if float(pos[0]) <= 8.0 else 8.0
+                    x_hi = 8.0 if float(pos[0]) <= 8.0 else 16.0
+                    return (x_lo, 0.0, x_hi, 8.0)
+                
+                # Midpoint room (light orange) if different from agent room
+                if not self.in_same_room(self.position, self.midpoint):
+                    x_lo, y_lo, x_hi, y_hi = _room_bounds_for(self.midpoint)
+                    p_tl = self.get_pixel_position(np.array([x_lo, y_lo]), sq_height, edge_width, is_egocentric=False)
+                    p_br = self.get_pixel_position(np.array([x_hi, y_hi]), sq_height, edge_width, is_egocentric=False)
+                    x0 = int(min(p_tl[0], p_br[0]))
+                    y0 = int(min(p_tl[1], p_br[1]))
+                    x1 = int(max(p_tl[0], p_br[0]))
+                    y1 = int(max(p_tl[1], p_br[1]))
+                    w = max(0, x1 - x0)
+                    h = max(0, y1 - y0)
+                    if w > 0 and h > 0:
+                        highlight_mid = pygame.Surface((w, h), pygame.SRCALPHA)
+                        highlight_mid.fill((255, 165, 0, 64))  # Light orange
+                        screen.blit(highlight_mid, (x0, y0))
+                
+                # Agent room (purple) always
+                x_lo_a, y_lo_a, x_hi_a, y_hi_a = _room_bounds_for(self.position)
+                p_tl_a = self.get_pixel_position(np.array([x_lo_a, y_lo_a]), sq_height, edge_width, is_egocentric=False)
+                p_br_a = self.get_pixel_position(np.array([x_hi_a, y_hi_a]), sq_height, edge_width, is_egocentric=False)
+                xa0 = int(min(p_tl_a[0], p_br_a[0]))
+                ya0 = int(min(p_tl_a[1], p_br_a[1]))
+                xa1 = int(max(p_tl_a[0], p_br_a[0]))
+                ya1 = int(max(p_tl_a[1], p_br_a[1]))
+                wa = max(0, xa1 - xa0)
+                ha = max(0, ya1 - ya0)
+                if wa > 0 and ha > 0:
+                    highlight_agent = pygame.Surface((wa, ha), pygame.SRCALPHA)
+                    highlight_agent.fill((255, 0, 255, 64))  # Purple
+                    screen.blit(highlight_agent, (xa0, ya0))
             except Exception:
                 pass
 

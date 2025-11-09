@@ -36,7 +36,7 @@ DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 120 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.7
-PROB_FAILURE_FEEDBACK = 0.2
+PROB_FAILURE_FEEDBACK = 0.5
 NO_NORM_VEC = True
 
 # min vs max value for training
@@ -1666,31 +1666,36 @@ class ThreadSafeDataset(Dataset):
                         if s_seq.ndim == 1:
                             s_seq = s_seq.reshape(1, -1)
                         T = int(min(self._max_seq_len, s_seq.shape[0]))
-                        self._state_arr[pos, :, :].fill(np.nan)
-                        self._state_arr[pos, :T, :] = s_seq[:T]
+                        should_write = random.random() < 0.5 or self._filled_train.value < cap
+                        if should_write:
+                            self._state_arr[pos, :, :].fill(np.nan)
+                            self._state_arr[pos, :T, :] = s_seq[:T]
                         if self.policy_name == 'hl':
-                            self._action_arr[pos, :, :].fill(-1)
-                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                                ts_list = t_tensors
-                            else:
-                                ts_list = list(range(T))
-                            a_seq = np.asarray(action_tensors, dtype=np.int64)
-                            for k, ts in enumerate(ts_list[:len(a_seq)]):
-                                if 0 <= int(ts) < self._max_seq_len:
-                                    self._action_arr[pos, int(ts), :] = a_seq[k]
+                            if should_write:
+                                self._action_arr[pos, :, :].fill(-1)
+                                if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                    ts_list = t_tensors
+                                else:
+                                    ts_list = list(range(T))
+                                a_seq = np.asarray(action_tensors, dtype=np.int64)
+                                for k, ts in enumerate(ts_list[:len(a_seq)]):
+                                    if 0 <= int(ts) < self._max_seq_len:
+                                        self._action_arr[pos, int(ts), :] = a_seq[k]
                         else:
-                            a_seq = np.asarray(action_tensors, dtype=np.float32)
-                            if a_seq.ndim == 1:
-                                a_seq = a_seq.reshape(-1, 1)
-                            self._action_arr[pos, :, :].fill(np.nan)
-                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                                ts_list = t_tensors
-                            else:
-                                ts_list = list(range(T))
-                            for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
-                                if 0 <= int(ts) < self._max_seq_len:
-                                    self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
-                        self.ts[pos] = t_tensors
+                            if should_write:
+                                a_seq = np.asarray(action_tensors, dtype=np.float32)
+                                if a_seq.ndim == 1:
+                                    a_seq = a_seq.reshape(-1, 1)
+                                self._action_arr[pos, :, :].fill(np.nan)
+                                if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                    ts_list = t_tensors
+                                else:
+                                    ts_list = list(range(T))
+                                for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                                    if 0 <= int(ts) < self._max_seq_len:
+                                        self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
+                        if should_write:
+                            self.ts[pos] = t_tensors
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
                         # Count one training sample row written
@@ -1718,12 +1723,14 @@ class ThreadSafeDataset(Dataset):
                         with self.data_lock:
                             cap = self._state_arr.shape[0]
                             pos = self._w_train.value % cap
-                            self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
-                            if self.policy_name == 'hl':
-                                self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
-                            else:
-                                self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
-                            self.ts[pos] = tt
+                            should_write = random.random() < 0.5 or self._filled_train.value < cap
+                            if should_write:
+                                self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                                if self.policy_name == 'hl':
+                                    self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                                else:
+                                    self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                                self.ts[pos] = tt
                             self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                             self._filled_train.value = min(self._filled_train.value + 1, cap)
                             # Count per-row training write
@@ -2915,11 +2922,11 @@ class TrainServer():
                                 # Linear warmup from 5% to 100% of base LR
                                 warmup_lr = 1e-6 # start legit microscopic
                                 current_lr = warmup_lr + (self.learning_rate - warmup_lr) * (iter_num_total / warmup_steps)
-                            # elif iter_num_total < warmup_steps + cycle_length:
-                            #     # Single cosine annealing cycle from warmup to minimum
-                            #     steps_since_warmup = iter_num_total - warmup_steps
-                            #     cosine_factor = 0.5 * (1 + math.cos(math.pi * steps_since_warmup / cycle_length))
-                            #     current_lr = min_lr + (self.learning_rate - min_lr) * cosine_factor
+                            elif iter_num_total < warmup_steps + cycle_length:
+                                # Single cosine annealing cycle from warmup to minimum
+                                steps_since_warmup = iter_num_total - warmup_steps
+                                linear_factor = 1.0 - (steps_since_warmup / cycle_length)
+                                current_lr = min_lr + (self.learning_rate - min_lr) * linear_factor
                             else:
                                 # Stay at minimum learning rate after the cycle completes
                                 current_lr = self.learning_rate
@@ -3571,6 +3578,10 @@ def run_tamp(config_path=None, plan_only=False, symbolic_plan_only=False, load_c
         plan = produce_symbolic_plan(config['domain_file'], config['acts_file'], config['problem_file'], pln_ctx, env)
         breakpoint()
         return
+
+    # set the hl policy varargs
+    if config.get('vararg_dict', None) is not None:
+        config['model_dict']['hl'].varargs = config['vararg_dict']
 
     # --- Multiprocessing Manager for shared objects ---
     manager = _OTManager()
