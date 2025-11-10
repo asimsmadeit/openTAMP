@@ -1173,11 +1173,7 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.midpoint) < 0.5,
             },
             'navigate_to_other_room': {
-                'pre': lambda hl_param: (len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 250 or self.has_seen_target)
-                            and (not self.has_seen_target or (
-                                (np.linalg.norm(self.target - np.array([-10., -10.])) >= 0.5 or not self.in_same_room(self.position, self.midpoint)) and 
-                                (np.linalg.norm(self.target - np.array([-10., -10.])) < 0.5 or not self.in_same_room(self.position, self.target))
-                            )),
+                'pre': lambda hl_param: True,
                 'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
                             and (np.linalg.norm(self.position - np.array([6.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([6.0, 4.0])) else np.linalg.norm(self.position - np.array([10.0, 4.0])) < 0.5),
             },
