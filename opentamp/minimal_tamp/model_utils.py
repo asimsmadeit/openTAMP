@@ -2359,11 +2359,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         # Output head consumes [fused, vec, attention] - NO hidden state!
         self.output_head = nn.Sequential(
-            nn.Linear(cnn_latent_dim*2 + vec_dim + attention_dim, lstm_hidden_dim),
+            nn.Linear(cnn_latent_dim * 2 + vec_dim + attention_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.ReLU(inplace=True),
-            nn.Linear(lstm_hidden_dim, output_dim)
+            nn.Linear(cnn_latent_dim, output_dim)
         )
         self.lr = 3e-4
         self.apply(self.init_weights)
@@ -2564,7 +2564,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_weights[b, :batch_length, :]  # [valid_T, T]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            head_in_seq = torch.cat([attn_context, fused_features, vec], dim=-1)  # [B, T, A + F + V]
+            # Apply RMS normalization to attention context
+            attn_context_norm = attn_context / (torch.norm(attn_context, dim=-1, keepdim=True) + 1e-8)  # [B, T, A]
+            
+            head_in_seq = torch.cat([attn_context_norm, fused_features, vec], dim=-1)  # [B, T, A + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2689,7 +2692,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            x_out_with_skip = torch.cat([last_attn, last_fused, last_vec], dim=-1)
+            # Apply RMS normalization to attention context
+            last_attn_norm = last_attn / (torch.norm(last_attn, dim=-1, keepdim=True) + 1e-8)  # [B, A]            
+            
+            x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
@@ -2974,6 +2980,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
         normalized = losses
         return normalized.mean()
+
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
         super().__init__()
