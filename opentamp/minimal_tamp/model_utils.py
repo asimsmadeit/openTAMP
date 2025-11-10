@@ -2272,7 +2272,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.1, attention_dim=128, guidance_lambda=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2346,9 +2346,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.k_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
         self.v_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
 
-        # Output head consumes [seq_hidden, fused, vec]
+        # Output head consumes [fused, vec, attention] - NO hidden state!
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + cnn_latent_dim*2 + vec_dim + attention_dim, lstm_hidden_dim),
+            nn.Linear(cnn_latent_dim*2 + vec_dim + attention_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -2500,7 +2500,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Length normalization uses combined mask length (includes prefix)
                 valid_counts = combined_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
                 # Scale context vector by valid_count to emphasize when more has happened
-                attn_context = attn_context * valid_counts
+                attn_context = attn_context
                 # Latest combined pre-softmax scores row (per batch)
                 batch_indices_ctx = torch.arange(B, device=seq_hidden.device)
                 last_valid = (lengths_device - 1).clamp(min=0)
@@ -2511,7 +2511,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Length normalization: divide by number of valid past keys per timestep (>=1)
                 valid_counts = attn_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
                 # Scale context vector by valid_count to emphasize when more has happened
-                attn_context = attn_context * valid_counts
+                attn_context = attn_context
                 # Extract latest pre-softmax context logits (one row per batch element)
                 batch_indices_ctx = torch.arange(B, device=seq_hidden.device)
                 last_valid = (lengths_device - 1).clamp(min=0)
@@ -2547,7 +2547,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_weights[b, :batch_length, :]  # [valid_T, T]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            head_in_seq = torch.cat([seq_hidden, attn_context, fused_features, vec], dim=-1)  # [B, T, H + A + F + V]
+            head_in_seq = torch.cat([attn_context, fused_features, vec], dim=-1)  # [B, T, A + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2626,7 +2626,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Length normalization uses combined mask length (includes prefix)
                 valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(last_attn.dtype)  # [B, 1]
                 # Scale context vector by valid_count to emphasize when more has happened
-                last_attn = last_attn * valid_counts2
+                last_attn = last_attn
                 # The most recent combined pre-softmax context logits (row for last valid timestep)
                 context_logits_last = combined_scores_row  # [B, L_prev+T2]
             else:
@@ -2637,7 +2637,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 last_attn = attn_context[batch_indices, last_valid_indices, :]
                 last_counts = valid_counts2[batch_indices, last_valid_indices].unsqueeze(-1).to(last_attn.dtype)
                 # Scale context vector by valid_count to emphasize when more has happened
-                last_attn = last_attn * last_counts
+                last_attn = last_attn
                 # The most recent pre-softmax context logits (row for last valid timestep)
                 context_logits_last = scores[batch_indices, last_valid_indices, :]  # [B, T]
             # Append to any passed-in rollout scores in hidden tuple
@@ -2672,7 +2672,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            x_out_with_skip = torch.cat([x_out, last_attn, last_fused, last_vec], dim=-1)
+            x_out_with_skip = torch.cat([last_attn, last_fused, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
