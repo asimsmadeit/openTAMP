@@ -36,7 +36,7 @@ DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 120 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.7
-PROB_FAILURE_FEEDBACK = 0.5
+PROB_FAILURE_FEEDBACK = 0.1
 NO_NORM_VEC = True
 
 # min vs max value for training
@@ -3580,8 +3580,8 @@ def run_tamp(config_path=None, plan_only=False, symbolic_plan_only=False, load_c
         return
 
     # set the hl policy varargs
-    if config.get('vararg_dict', None) is not None:
-        config['model_dict']['hl'].varargs = config['vararg_dict']
+    if config.get('vararg_config', None) is not None:
+        config['model_dict']['hl'].vararg_config = config['vararg_config']
 
     # --- Multiprocessing Manager for shared objects ---
     manager = _OTManager()
