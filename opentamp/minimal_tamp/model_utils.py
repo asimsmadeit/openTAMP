@@ -2317,22 +2317,22 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # Networks for average and max pooling for each stream
         self.cnn_avg_linear1 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear1 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear2 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
 
@@ -2344,7 +2344,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.LayerNorm(cnn_latent_dim * 2, elementwise_affine=False),
+            nn.RMSNorm(cnn_latent_dim * 2, elementwise_affine=True),
         )
 
         # LSTM over fused features concatenated with vec
@@ -2356,6 +2356,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.q_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
         self.k_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
         self.v_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)
+
+        # RMS normalization layers for attention and hidden states
+        self.hidden_rms_norm = nn.RMSNorm(lstm_hidden_dim, elementwise_affine=True)
+        self.attention_rms_norm = nn.RMSNorm(attention_dim, elementwise_affine=True)
 
         # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
         self.output_head = nn.Sequential(
@@ -2473,7 +2477,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             seq_hidden = lstm_out_post  # [B, T, H]
             
             # Apply RMS normalization to hidden states before attention
-            seq_hidden_norm = seq_hidden / (torch.norm(seq_hidden, dim=-1, keepdim=True) + 1e-8)  # [B, T, H]
+            seq_hidden_norm = self.hidden_rms_norm(seq_hidden)  # [B, T, H]
             
             # Cross-temporal attention (causal, length-masked): attend over past hidden states only
             B, T, H = seq_hidden_norm.shape
@@ -2569,7 +2573,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     all_attention_vectors.append(batch_attention_vectors)
             
             # Apply RMS normalization to attention context
-            attn_context_norm = attn_context / (torch.norm(attn_context, dim=-1, keepdim=True) + 1e-8)  # [B, T, A]
+            attn_context_norm = self.attention_rms_norm(attn_context)  # [B, T, A]
             
             head_in_seq = torch.cat([attn_context_norm, fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, A + F + V + H]
             B, T, D = head_in_seq.shape
@@ -2605,7 +2609,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             seq_hidden = lstm_out_post  # [B, T, H]
             
             # Apply RMS normalization to hidden states before attention
-            seq_hidden_norm = seq_hidden / (torch.norm(seq_hidden, dim=-1, keepdim=True) + 1e-8)  # [B, T, H]
+            seq_hidden_norm = self.hidden_rms_norm(seq_hidden)  # [B, T, H]
             
             B2, T2, H2 = seq_hidden_norm.shape
             A = self.attention_dim
@@ -2701,10 +2705,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     all_attention_vectors.append(batch_attention_vectors)
             
             # Apply RMS normalization to attention context
-            last_attn_norm = last_attn / (torch.norm(last_attn, dim=-1, keepdim=True) + 1e-8)  # [B, A]
+            last_attn_norm = self.attention_rms_norm(last_attn)  # [B, A]
             
             # Apply RMS normalization to hidden state
-            x_out_norm = x_out / (torch.norm(x_out, dim=-1, keepdim=True) + 1e-8)  # [B, H]
+            x_out_norm = self.hidden_rms_norm(x_out)  # [B, H]
             
             x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec, x_out_norm], dim=-1)
             logits = self.output_head(x_out_with_skip)
