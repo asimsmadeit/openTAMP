@@ -111,7 +111,10 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                     valid_particles = []
                     for i, p in enumerate(particles):
                         cnt = int(np.sum(np.linalg.norm(particles - p, axis=1) < density_threshold))
-                        valid_particles.append(i)
+                        valid_particles.append((cnt, i, p))
+
+                    valid_particles.sort(key=lambda x: x[0], reverse=True)
+                    valid_particles = valid_particles[:100]
 
                     # Among valid particles, find the nearest to pred_pose
                     if valid_particles:
@@ -140,7 +143,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             
             # Sort by density (descending) and take top 10
             particle_densities.sort(key=lambda x: x[0], reverse=True)
-            top_densest = particle_densities
+            top_densest = particle_densities[:100]
             
             # Set ml_targ to closest among top 10 densest particles to current robot pose, unless already set
             if not did_set_ml_from_earliest:
