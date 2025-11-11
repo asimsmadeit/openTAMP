@@ -114,7 +114,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
                         valid_particles.append((cnt, i, p))
 
                     valid_particles.sort(key=lambda x: x[0], reverse=True)
-                    valid_particles = valid_particles[:100]
+                    valid_particles = [i for _, i, _ in valid_particles]
 
                     # Among valid particles, find the nearest to pred_pose
                     if valid_particles:
