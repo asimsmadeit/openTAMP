@@ -34,8 +34,8 @@ CLASS_REBALANCE = True
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
-TIME_TO_WARMUP = 120 * 60
-FINAL_PROB_USE_TRAJECTORY = 0.7
+TIME_TO_WARMUP = 60 * 60
+FINAL_PROB_USE_TRAJECTORY = 0.8
 PROB_FAILURE_FEEDBACK = 0.25
 NO_NORM_VEC = True
 
@@ -470,26 +470,26 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 if curr_post_ok is True:
                     post_true_count_since_action_change += 1
-                    if post_true_count_since_action_change >= 4 and not env.is_success():
-                        incorrect_task_detected = True
-                        if earliest_event_idx is None:
-                            if earliest_fail_idx is None:
-                                earliest_fail_idx = t
-                            if random.random() < PROB_FAILURE_FEEDBACK:
-                                earliest_event_idx = t
-                                earliest_event_state = env.get_state()
-                                try:
-                                    earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
-                                except Exception:
-                                    earliest_event_observation = observation
-                                earliest_event_reason = 'post_true_three_since_last_action_change'
-                                # Capture earliest raw inputs available now
-                                earliest_hl_input = curr_hl_input_raw
-                                earliest_hl_param_input = curr_hl_param_input_raw
-                                earliest_ll_policy_name = action_name
-                                earliest_pending_ll = True
-                                earliest_hl_param_pred = hl_param
-                                earliest_hl_action_name = action_name
+                if post_true_count_since_action_change >= 4 and not env.is_success():
+                    incorrect_task_detected = True
+                    if earliest_event_idx is None:
+                        if earliest_fail_idx is None:
+                            earliest_fail_idx = t
+                        if random.random() < PROB_FAILURE_FEEDBACK:
+                            earliest_event_idx = t
+                            earliest_event_state = env.get_state()
+                            try:
+                                earliest_event_observation = observation.copy() if isinstance(observation, np.ndarray) else np.array(observation)
+                            except Exception:
+                                earliest_event_observation = observation
+                            earliest_event_reason = 'post_true_three_since_last_action_change'
+                            # Capture earliest raw inputs available now
+                            earliest_hl_input = curr_hl_input_raw
+                            earliest_hl_param_input = curr_hl_param_input_raw
+                            earliest_ll_policy_name = action_name
+                            earliest_pending_ll = True
+                            earliest_hl_param_pred = hl_param
+                            earliest_hl_action_name = action_name
 
             # Update trackers (note: we only reset count on action change per spec)
             prev_action_name = action_name

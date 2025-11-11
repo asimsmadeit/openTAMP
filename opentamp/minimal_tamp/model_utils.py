@@ -2317,22 +2317,22 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # Networks for average and max pooling for each stream
         self.cnn_avg_linear1 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear1 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear2 = nn.Sequential(
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.RMSNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
 
@@ -2344,7 +2344,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.RMSNorm(cnn_latent_dim * 2, elementwise_affine=True),
+            nn.LayerNorm(cnn_latent_dim * 2, elementwise_affine=True),
         )
 
         # LSTM over fused features concatenated with vec
@@ -2995,6 +2995,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
         normalized = losses
         return normalized.mean()
+
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
         super().__init__()
