@@ -4,7 +4,7 @@ import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 200 # full length of plan
-ADD_NOOP = False
+ADD_NOOP = True
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
 
@@ -69,9 +69,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     past_action = np.array([0.0, 0.0])
     acts_list_idx = acts.index(plan.actions[act_idx].name)
     past_acts_list_idx_onehot = np.zeros(len(acts))
-    if ADD_NOOP:
-        past_acts_list_idx_onehot[-1] = 1
-    elif act_idx > 0 :
+    if act_idx > 0 :
         past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
     retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
 
