@@ -1068,9 +1068,7 @@ class FloorplanEnvTworoom(gym.Env):
             return None
     
     def compute_stats_dict(self):
-        return {'dist_to_targ': np.linalg.norm(self.target - self.position),
-                'min_dist': self.closest_distance,
-                'max_constraint_violation': self.max_violation, 
+        return {'is_ever_success': 1.0 if self.is_ever_success else 0.0,
                 'has_seen_target': self.has_seen_target}
 
     def wall_collides_after_action(self, incr, ang_incr, grip_incr):
