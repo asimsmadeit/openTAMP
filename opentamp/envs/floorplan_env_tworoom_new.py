@@ -73,6 +73,7 @@ class FloorplanEnvTworoom(gym.Env):
         self.skolem_seq = []
         self.skolem_idx = None
         self.has_seen_midpoint = False
+        self.is_ever_success = False
         # waypoint reward toggle/state
         self.use_waypoint_reward = bool(use_waypoint_reward)
         self.sample_path = []
@@ -340,6 +341,9 @@ class FloorplanEnvTworoom(gym.Env):
 
         self.t += 1
 
+        if self.is_success():
+            self.is_ever_success = True
+
         # if np.linalg.norm(rel_pose) < 2.0 and (angle_diff < np.pi/4 or angle_diff > 7/4 * np.pi):
         #     reward += -np.linalg.norm(self.target - self.position)
         # else:
@@ -356,11 +360,13 @@ class FloorplanEnvTworoom(gym.Env):
     def get_episode_metrics(self):
         return {'dist_to_target': np.linalg.norm(self.position - self.target),
                 'has_seen_target': 1.0 if self.has_seen_target else 0.0,
+                'is_ever_success': 1.0 if self.is_ever_success else 0.0,
                 'min_dist': self.closest_distance}
     
     def get_step_metrics(self):
         return {'dist_to_target_step': np.linalg.norm(self.position - self.target),
                 'has_seen_target_step': 1.0 if self.has_seen_target else 0.0,
+                'is_ever_success_step': 1.0 if self.is_ever_success else 0.0,
                 'min_dist': self.closest_distance}
 
     def compute_reward_coverage(self):
@@ -527,6 +533,7 @@ class FloorplanEnvTworoom(gym.Env):
 
     def reset(self, seed=None):
         self.t = 0
+        self.is_ever_success = False
         ## reset position + target
         # init_square = random.randrange(self.width * self.heighta
         # Initialize within the rectangle (0,0) and (8,8)
