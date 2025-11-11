@@ -371,7 +371,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             action_name = ll_policy_name
             # Determine if action changed and/or hl_param changed drastically this step
             task_changed = (prev_action_name is not None and action_name != prev_action_name)
-            param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH)
+            param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
             action_changed = task_changed or param_changed or t == 0
 
             prev_post_ok = None
