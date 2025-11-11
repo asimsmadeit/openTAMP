@@ -4,7 +4,7 @@ import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 200 # full length of plan
-ADD_NOOP = True
+ADD_NOOP = False
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
 
