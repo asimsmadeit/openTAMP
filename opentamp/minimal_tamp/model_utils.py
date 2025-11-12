@@ -1916,7 +1916,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
