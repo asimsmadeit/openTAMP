@@ -1952,16 +1952,19 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
         )
+
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        
         self.cnn_linear1 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True),
         )
+
         self.cnn_linear2 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True),
         )
 
@@ -2198,16 +2201,18 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.AdaptiveAvgPool2d((8,8)),
             nn.Flatten(),
         )
+
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
+        
         self.cnn_linear1 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True),
         )
         self.cnn_linear2 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True),
         )
 
@@ -2316,23 +2321,23 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         
         # Networks for average and max pooling for each stream
         self.cnn_avg_linear1 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear1 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_avg_linear2 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
         self.cnn_max_linear2 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
             nn.ReLU(inplace=True)
         )
 

@@ -80,7 +80,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         new_observation, reward, done, truncated, info = env.step(action)
         # trajectory retiming, to smoothen out trajectories
         actions.append(retimed_actions[idx])
-        observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
+        observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
         past_action = action
         past_task_param = task_param
         past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
@@ -94,7 +94,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     if ADD_NOOP:
         num_no_ops = 2
         for _ in range(num_no_ops):
-            observations.append(np.concatenate([observation, past_acts_list_idx_onehot]))
+            observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
             actions.append(np.array([0.0, 0.0]))
             task_params.append(np.array([0.0, 0.0]))
             task_hist_arr.append(task_hist_arr[-1])

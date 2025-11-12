@@ -153,7 +153,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         obs_len = int(len(observation))
     except Exception:
         obs_len = int(np.asarray(observation).shape[0])
-    feat_dim = obs_len + acts_len
+    feat_dim = obs_len + acts_len + 2
     state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
     buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
     buf_next = 0  # next write index (ring)
@@ -229,7 +229,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
-        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot])
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
         # else:
@@ -544,7 +544,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         
         # Store snapshot for initial step or any action change (successful or not)
         try:
-            if t == 0 or (prev_action_name is not None and ll_policy_name != prev_action_name):
+            if t == 0 or (prev_action_name is not None and (ll_policy_name != prev_action_name or (prev_hl_param is not None and np.linalg.norm(hl_param - prev_hl_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(prev_hl_param) < 0.5))):
                 action_change_history.append({
                     't': t,
                     'state': state_pre,
