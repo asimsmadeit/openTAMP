@@ -1163,8 +1163,8 @@ class FloorplanEnvTworoom(gym.Env):
     def get_cond_dict(self):
         return {
             'navigate_to_vantage_and_observe': {
-                'pre': lambda hl_param: self.in_same_room(self.position+hl_param, self.position),
-                'post': lambda prev_hl_param, prev_state, hl_param: True,
+                'pre': lambda hl_param: np.min(np.linalg.norm(self.particles[~self.seen_particle_mask] - self.position - hl_param, axis=1)) < 0.3 if np.any(~self.seen_particle_mask) else False,
+                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - prev_hl_param) < 0.5,
             },
             'navigate_to_found_target': {
                 'pre': lambda hl_param: self.is_in_view(self.target) and self.in_same_room(self.position, self.target),
