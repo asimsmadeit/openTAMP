@@ -1916,11 +1916,12 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.1, vec_dropout_p: float = 0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
+        self.vec_dropout_p = vec_dropout_p
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
@@ -2014,6 +2015,25 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
+    def _apply_vec_dropout(self, vec):
+        # Time-locked dropout: drop entire vector across all timesteps with prob p, per batch element
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        if vec.dim() == 3:
+            # [B, T, V] → mask [B, 1, 1]
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        elif vec.dim() == 2:
+            # [B, V] → mask [B, 1]
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        else:
+            return vec
+
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
@@ -2037,6 +2057,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         img1_flat = x_unpacked[..., :img_dim]
         img2_flat = x_unpacked[..., img_dim:2*img_dim]
         vec = x_unpacked[..., -self.vec_dim:]
+        vec = self._apply_vec_dropout(vec)
 
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
@@ -2165,11 +2186,12 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128, vec_dropout_p: float = 0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
+        self.vec_dropout_p = vec_dropout_p
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
@@ -2247,11 +2269,29 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
+    def _apply_vec_dropout(self, vec):
+        # Drop entire vector per sample with prob p; supports [B, V] or [B, T, V]
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        if vec.dim() == 2:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        elif vec.dim() == 3:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        else:
+            return vec
+
     def forward(self, x):
         img_dim = int(np.prod(self.img_shape))
         img1_flat = x[..., :img_dim]
         img2_flat = x[..., img_dim:2*img_dim]
         vec = x[..., -self.vec_dim:]
+        vec = self._apply_vec_dropout(vec)
 
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
@@ -2277,12 +2317,13 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.1, attention_dim=128, guidance_lambda=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.1, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
         self.guidance_lambda = guidance_lambda # WARNING: buggy! Guidance drops out when the target isn't shaped for...
+        self.vec_dropout_p = vec_dropout_p
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
@@ -2400,6 +2441,24 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
+    def _apply_vec_dropout(self, vec):
+        """Apply dropout to the entire vec input with probability vec_dropout_p"""
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        # Time-locked mask per batch element, applied to all timesteps and features
+        if vec.dim() == 3:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        elif vec.dim() == 2:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        else:
+            return vec
+
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
@@ -2423,6 +2482,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img1_flat = x_unpacked[..., :img_dim]
         img2_flat = x_unpacked[..., img_dim:2*img_dim]
         vec = x_unpacked[..., -self.vec_dim:]
+
+        # Apply vec dropout
+        vec = self._apply_vec_dropout(vec)
 
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
