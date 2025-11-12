@@ -2118,16 +2118,18 @@ class ThreadSafeTrajectoryDataset:
         with self.data_lock:
             self.trajectories.append(trajectory)
             
-            # If we exceed the maximum size, remove the oldest trajectory
+            # If we exceed the maximum size, remove trajectories at random indices
             while len(self.trajectories) > self.max_trajectories:
-                self.trajectories.pop(0)
+                random_idx = random.randint(0, len(self.trajectories) - 1)
+                self.trajectories.pop(random_idx)
         self._gc()
     
     def add_success_trajectory(self, trajectory):
         with self.data_lock:
             self.success_trajectories.append(trajectory)
             while len(self.success_trajectories) > self.max_success_trajectories:
-                self.success_trajectories.pop(0)
+                random_idx = random.randint(0, len(self.success_trajectories) - 1)
+                self.success_trajectories.pop(random_idx)
         self._gc()
 
     def get_trajectory(self, idx=None):
@@ -2164,8 +2166,6 @@ class ThreadSafeTrajectoryDataset:
             result = self.trajectories.copy()
         self._gc()
         return result
-        
-
 class PlanServer():
     """
     Server for generating plans and collecting training data.
