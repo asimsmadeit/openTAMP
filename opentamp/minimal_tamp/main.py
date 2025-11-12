@@ -504,7 +504,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if incorrect_task_detected:
             incorrect_task_timesteps.append(t)
             
-        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot]), hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]), hl_param, acts[hl_action])
         curr_ll_input_raw = ll_obs
         try:
             last_ll_obs = ll_obs
