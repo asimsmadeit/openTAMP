@@ -36,6 +36,14 @@ def retime_trajectory(plan, custom_rollout_logic, act_idx):
             if len(retimed_actions) > 1:
                 desired_len = .3
 
+    # If this is the final action in the plan, add 5 timesteps of noop actions
+    if act_idx == len(plan.actions) - 1:
+        noop_action = np.array([0.0, 0.0])
+        noop_task_param = np.array([0.0, 0.0])
+        for _ in range(5):
+            retimed_actions.append(noop_action.copy())
+            retimed_task_params.append(noop_task_param.copy())
+
     retimed_actions.append(curr_action.copy() * 10)
     retimed_task_params.append(curr_task_param.copy())
     return retimed_actions, retimed_task_params
