@@ -2797,7 +2797,7 @@ class TrainServer():
     5. Tracks validation loss
     """
     
-    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
+    def __init__(self, model, shared_dataset, policy_name, model_save_path, num_gpus=0, project_name="", model_lock=None, running_flag=None, manager=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None, num_acts=None):
         """
         Initializes the TrainServer.
         
@@ -2831,6 +2831,7 @@ class TrainServer():
         self.use_wandb = False
         self.learning_rate = model.lr
         self.max_num_iter = 20000
+        self.num_acts = num_acts
         
         # Create directory for saving losses if it doesn't exist
         os.makedirs(self.model_save_path, exist_ok=True)
@@ -2991,20 +2992,10 @@ class TrainServer():
                                     with self.shared_dataset.data_lock:
                                         counts_dict = {int(k): int(v) for k, v in self.shared_dataset.class_counts.items()}
                                     if counts_dict:
-                                        # Determine output dim by scanning last Linear module
-                                        output_dim = None
-                                        last_linear_out = None
-                                        for mod in self.model.modules():
-                                            if isinstance(mod, nn.Linear):
-                                                last_linear_out = mod.out_features
-                                        if last_linear_out is not None:
-                                            output_dim = int(last_linear_out)
-                                        else:
-                                            output_dim = max(counts_dict.keys()) + 1
-                                        weights = np.zeros(output_dim, dtype=np.float32)
+                                        weights = np.zeros(self.num_acts, dtype=np.float32)
                                         total = float(sum(counts_dict.values()))
                                         eps = 1e-8
-                                        for cls_idx in range(output_dim):
+                                        for cls_idx in range(self.num_acts):
                                             c = float(counts_dict.get(cls_idx, 0))
                                             freq = c / (total + eps)
                                             # Inverse frequency weighting (normalized later)
@@ -3727,7 +3718,8 @@ def run_tamp(config_path=None, plan_only=False, symbolic_plan_only=False, load_c
             time_before_feedback=time_before_feedback,
             total_run_time=total_run_time,
             device_id=device_id,
-            start_time=common_start_time
+            start_time=common_start_time,
+            num_acts=len(acts)
         )
         model_training_servers.append(model_training_server)
 
