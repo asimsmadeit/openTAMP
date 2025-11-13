@@ -2657,7 +2657,7 @@ class RolloutServer():
                 
                 # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
                 filtered_stats = {k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history'}
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'}
                 self.stats_dicts.append(filtered_stats)
                 
                 # Save GIF if needed
@@ -3890,7 +3890,7 @@ def run_tamp(config_path=None, plan_only=False, symbolic_plan_only=False, load_c
     # Save stats_dicts to a JSON file
     with open(os.path.join(trial_path, 'stats_dicts.json'), 'w') as f:
         stats_dicts = [{k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history'} for stats_dict in stats_dicts]
+                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'} for stats_dict in stats_dicts]
         json.dump(stats_dicts, f)
 
     print('Wrote stats_dicts to ', os.path.join(trial_path, 'stats_dicts.json'))
