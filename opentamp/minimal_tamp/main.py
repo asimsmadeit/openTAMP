@@ -308,29 +308,30 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
             # Handle possible list output: [action_idx, selected_obj_1, selected_obj_2, ...]
             hl_selected_objects = []
-            try:
-                if isinstance(hl_action, (list, tuple)):
-                    flat = list(hl_action)
+            if isinstance(hl_action, (list, tuple)):
+                flat = list(hl_action)
+            else:
+                arr = np.asarray(hl_action)
+                if arr.ndim == 0:
+                    flat = [arr.item()]
                 else:
-                    arr = np.asarray(hl_action)
-                    if arr.ndim == 0:
-                        flat = [arr.item()]
-                    else:
-                        flat = arr.flatten().tolist()
-                selected_action = flat[0]
-                hl_selected_objects_raw = flat[1:] if len(flat) > 1 else []
-                
-                # Convert selected_action to int
+                    flat = arr.flatten().tolist()
+            selected_action = flat[0]
+            hl_selected_objects_raw = flat[1:] if len(flat) > 1 else []
+            
+            # Convert selected_action to int
+            try:
+                hl_action = selected_action.squeeze().detach().cpu().numpy()
+            except Exception:
+                hl_action = int(selected_action.item())
+            
+            for obj in hl_selected_objects_raw:
                 try:
-                    hl_action = selected_action.squeeze().detach().cpu().numpy()
+                    obj = obj.squeeze().detach().cpu().numpy()
                 except Exception:
-                    hl_action = int(selected_action.item())
-                for obj in hl_selected_objects_raw:
-                    try:
-                        obj = obj.squeeze().detach().cpu().numpy()
-                    except Exception:
-                        obj = int(obj.item())
-                    hl_selected_objects.append(obj)
+                    obj = int(obj.item())
+                hl_selected_objects.append(obj)
+            
             # Remember this step's HL-selected objects
             try:
                 last_hl_selected_objects = list(hl_selected_objects)
