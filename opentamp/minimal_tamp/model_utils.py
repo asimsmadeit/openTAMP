@@ -2904,10 +2904,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             timesteps = is_sequential
             is_sequential = True
 
+        logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
+        device = logits.device
+
         if sequence_predict:
             logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
-            device = logits.device
-            
             # Extract class labels and upweight mask from target
             if target.dim() == 3:  # [B, T, 2]
                 class_labels = target[..., 0].long()
