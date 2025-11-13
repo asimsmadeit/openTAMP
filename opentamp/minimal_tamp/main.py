@@ -285,12 +285,16 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             if is_recurrent_model(loaded_models['hl']):
                 # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
                 hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
-                # Adopt model-returned accumulated context history; feed it back via third element
+                # Adopt model-returned accumulated context history; feed it back (preserving keys/values histories if present)
                 try:
                     if isinstance(hl_hidden_cell_tuple, (list, tuple)) and len(hl_hidden_cell_tuple) >= 3:
-                        h_n, c_n, context_scores_hist = hl_hidden_cell_tuple[0], hl_hidden_cell_tuple[1], hl_hidden_cell_tuple[2]
+                        h_n = hl_hidden_cell_tuple[0]
+                        c_n = hl_hidden_cell_tuple[1]
+                        context_scores_hist = hl_hidden_cell_tuple[2]
                         hl_context_logits_history = context_scores_hist
-                        hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history)
+                        keys_hist = hl_hidden_cell_tuple[3] if len(hl_hidden_cell_tuple) >= 4 else None
+                        values_hist = hl_hidden_cell_tuple[4] if len(hl_hidden_cell_tuple) >= 5 else None
+                        hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history, keys_hist, values_hist)
                 except Exception:
                     pass
             else:

@@ -2693,10 +2693,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             # For single-step, we can attend to all valid past timesteps (no causal constraint needed)
             attn_mask = key_valid  # [B, T]
             scores = scores.masked_fill(~attn_mask, -1e9)
-            # If previous rollout scores are provided via hidden_cell_tuple[2], prepend them to current last-row scores
+            # If previous rollout history is provided via hidden_cell_tuple, retrieve prior scores/keys/values
             prev_scores_hist = None
-            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
-                prev_scores_hist = hidden_cell_tuple[2]
+            prev_keys_hist = None
+            prev_values_hist = None
+            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)):
+                if len(hidden_cell_tuple) >= 3:
+                    prev_scores_hist = hidden_cell_tuple[2]
+                if len(hidden_cell_tuple) >= 4:
+                    prev_keys_hist = hidden_cell_tuple[3]
+                if len(hidden_cell_tuple) >= 5:
+                    prev_values_hist = hidden_cell_tuple[4]
             prev_scores_vec = None
             if prev_scores_hist is not None:
                 try:
@@ -2706,41 +2713,91 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         prev_scores_vec = prev_scores_hist
                 except Exception:
                     prev_scores_vec = None
+            prev_keys_vec = None
+            prev_values_vec = None
+            if prev_keys_hist is not None and prev_values_hist is not None:
+                try:
+                    prev_keys_vec = prev_keys_hist[-1] if (isinstance(prev_keys_hist, list) and len(prev_keys_hist) > 0) else prev_keys_hist
+                    prev_values_vec = prev_values_hist[-1] if (isinstance(prev_values_hist, list) and len(prev_values_hist) > 0) else prev_values_hist
+                except Exception:
+                    prev_keys_vec = prev_keys_hist
+                    prev_values_vec = prev_values_hist
 
-            if prev_scores_vec is not None:
+            # Defaults for histories to be returned
+            keys_hist_out = None
+            values_hist_out = None
+
+            if (prev_keys_vec is not None) and (prev_values_vec is not None):
+                # Recompute scores against previous KEYS using current QUERY; then aggregate against combined VALUES
+                prev_K_t = torch.as_tensor(prev_keys_vec, device=K.device, dtype=K.dtype)
+                prev_V_t = torch.as_tensor(prev_values_vec, device=Vv.device, dtype=Vv.dtype)
+                # Ensure [B, L_prev, A]
+                if prev_K_t.dim() == 2:
+                    prev_K_t = prev_K_t.unsqueeze(0).expand(B2, -1, -1)
+                if prev_V_t.dim() == 2:
+                    prev_V_t = prev_V_t.unsqueeze(0).expand(B2, -1, -1)
+                # Combine historical with current
+                combined_K = torch.cat([prev_K_t, K], dim=1)  # [B, L_prev+T, A]
+                combined_V = torch.cat([prev_V_t, Vv], dim=1)  # [B, L_prev+T, A]
+                # Scores for last hidden over combined keys
+                combined_scores_row = torch.matmul(Q, combined_K.transpose(1, 2)).squeeze(1) * (A ** -0.5)  # [B, L_prev+T]
+                # Build mask: all previous are valid; current use attn_mask row-wise
+                ones_prev = torch.ones((B2, combined_K.shape[1] - T2), dtype=torch.bool, device=combined_K.device)
+                combined_mask_row = torch.cat([ones_prev, attn_mask], dim=-1)  # [B, L_prev+T]
+                combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
+                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T]
+                # Context over combined VALUES
+                last_attn = torch.bmm(attn_weights_row.unsqueeze(1), combined_V).squeeze(1)  # [B, A]
+                # The most recent combined pre-softmax context logits (row for last valid timestep)
+                context_logits_last = combined_scores_row  # [B, L_prev+T]
+                # Persist combined K/V for next step
+                try:
+                    keys_hist_out = combined_K.detach().cpu().numpy()
+                except Exception:
+                    keys_hist_out = combined_K
+                try:
+                    values_hist_out = combined_V.detach().cpu().numpy()
+                except Exception:
+                    values_hist_out = combined_V
+            elif prev_scores_vec is not None:
                 prev_scores_t = torch.as_tensor(prev_scores_vec, device=scores.device, dtype=scores.dtype)
                 prev_len = int(prev_scores_t.shape[-1])
-                # Select last valid row from current scores/mask
-                scores_last = scores[batch_indices, last_valid_indices, :]  # [B, T2]
-                mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
+                # Select last valid row from current scores/mask - use batch_indices and last_valid_indices
+                scores_last = scores[batch_indices, last_valid_indices]  # [B]
+                mask_row = attn_mask[batch_indices, last_valid_indices]  # [B]
                 # Build combined last-row scores and mask
-                prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev] (broadcast if needed)
+                if prev_scores_t.dim() == 1:
+                    prev_scores_b = prev_scores_t.unsqueeze(0).expand(B2, -1)  # [B, L_prev]
+                else:
+                    prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev]
                 ones_prev = torch.ones_like(prev_scores_b, dtype=torch.bool, device=scores.device)  # [B, L_prev]
-                combined_scores_row = torch.cat([prev_scores_b, scores], dim=-1)  # [B, L_prev+T2]
-                combined_mask_row = torch.cat([ones_prev, attn_mask], dim=-1)  # [B, L_prev+T2]
+                combined_scores_row = torch.cat([prev_scores_b, scores_last.unsqueeze(1)], dim=-1)  # [B, L_prev+1]
+                combined_mask_row = torch.cat([ones_prev, mask_row.unsqueeze(1)], dim=-1)  # [B, L_prev+1]
                 combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
-                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T2]
+                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+1]
                 # Use only weights over current keys to aggregate V
-                attn_weights_curr_row = attn_weights_row[..., prev_len:]  # [B, T2]
-                # Compute context for last valid timestep
-                last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), Vv).squeeze(1)  # [B, A]
-                # Length normalization uses combined mask length (includes prefix)
-                valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(last_attn.dtype)  # [B, 1]
-                # Scale context vector by valid_count to emphasize when more has happened
-                last_attn = last_attn
+                attn_weights_curr_row = attn_weights_row[..., prev_len:]  # [B, 1]
+                # Compute context for last valid timestep - need to select the right V values
+                last_v_values = Vv[batch_indices, last_valid_indices, :].unsqueeze(1)  # [B, 1, A]
+                last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), last_v_values).squeeze(1)  # [B, A]
                 # The most recent combined pre-softmax context logits (row for last valid timestep)
-                context_logits_last = combined_scores_row  # [B, L_prev+T2]
+                context_logits_last = combined_scores_row  # [B, L_prev+1]
             else:
-                attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
-                attn_context = torch.matmul(attn_weights.unsqueeze(1), Vv).squeeze(1)  # [B, A]
+                # Select scores and mask for last valid timestep per batch
+                scores_last = scores[batch_indices, last_valid_indices]  # [B]
+                mask_last = attn_mask[batch_indices, last_valid_indices]  # [B]
+                scores_last = scores_last.masked_fill(~mask_last, -1e9)
+                attn_weights_last = torch.softmax(scores_last.unsqueeze(1), dim=-1) * mask_last.float().unsqueeze(1)  # [B, 1]
+                # Get the corresponding V values for last valid timestep
+                last_v_values = Vv[batch_indices, last_valid_indices, :].unsqueeze(1)  # [B, 1, A]
+                last_attn = torch.bmm(attn_weights_last.unsqueeze(1), last_v_values).squeeze(1)  # [B, A]
                 # Length normalization: divide by number of valid past keys per timestep (>=1)
-                valid_counts2 = attn_mask.sum(dim=-1).clamp(min=1)  # [B]
-                last_attn = attn_context
+                valid_counts2 = mask_last.sum(dim=-1).clamp(min=1)  # [B]
                 last_counts = valid_counts2.unsqueeze(-1).to(last_attn.dtype)
                 # Scale context vector by valid_count to emphasize when more has happened
                 last_attn = last_attn
                 # The most recent pre-softmax context logits (row for last valid timestep)
-                context_logits_last = scores  # [B, T]
+                context_logits_last = scores_last  # [B]
             # Append to any passed-in rollout scores in hidden tuple
             prev_scores_hist = None
             if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
@@ -2770,7 +2827,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         # In this case, we only have the last attention vector
                         batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
                     else:
-                        batch_attention_vectors = attn_context[b:b+1, :]  # [1, A]
+                        batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
                     all_attention_vectors.append(batch_attention_vectors)
             
             # Apply RMS normalization to attention context
@@ -2788,23 +2845,30 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             if return_last_attention:
                 if return_tuple:
-                    return logits, (h_n, c_n, context_scores_hist), all_attention_vectors
+                    return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out), all_attention_vectors
                 else:
                     return logits, all_attention_vectors
             elif return_tuple:
-                return logits, (h_n, c_n, context_scores_hist)
+                return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
             return logits
-
     def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
             logits, extra = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
-            # extra is (h_n, c_n, context_scores_hist)
-            h_n, c_n, context_scores_hist = extra
+            # extra may be (h_n, c_n, context_scores_hist[, keys_hist, values_hist])
+            if isinstance(extra, (list, tuple)):
+                h_n = extra[0]
+                c_n = extra[1]
+                context_scores_hist = extra[2] if len(extra) > 2 else None
+                keys_hist_out = extra[3] if len(extra) > 3 else None
+                values_hist_out = extra[4] if len(extra) > 4 else None
+            else:
+                h_n, c_n = None, None
+                context_scores_hist, keys_hist_out, values_hist_out = None, None, None
         else:
             logits = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
         _, predicted_class = torch.max(logits, dim=-1)
         if return_tuple:
-            return predicted_class, (h_n, c_n, context_scores_hist)
+            return predicted_class, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
         else:
             return predicted_class
 
