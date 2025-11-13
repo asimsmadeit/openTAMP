@@ -322,26 +322,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 
                 # Convert selected_action to int
                 try:
-                    hl_action = int(selected_action)
+                    hl_action = selected_action.squeeze().detach().cpu().numpy()
                 except Exception:
-                    hl_action = int(np.asarray(selected_action).item())
-                
-                # Convert each selected object to int to prevent CUDA ugliness
-                hl_selected_objects = []
+                    hl_action = int(selected_action.item())
                 for obj in hl_selected_objects_raw:
                     try:
-                        hl_selected_objects.append(int(obj))
+                        obj = obj.squeeze().detach().cpu().numpy()
                     except Exception:
-                        try:
-                            hl_selected_objects.append(int(np.asarray(obj).item()))
-                        except Exception:
-                            hl_selected_objects.append(obj)  # fallback to original value
-            except Exception:
-                try:
-                    hl_action = int(np.asarray(hl_action).item())
-                except Exception:
-                    hl_action = int(hl_action)
-                hl_selected_objects = []
+                        obj = int(obj.item())
+                    hl_selected_objects.append(obj)
             # Remember this step's HL-selected objects
             try:
                 last_hl_selected_objects = list(hl_selected_objects)
@@ -656,6 +645,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1.0
         past_task_param = hl_param
         past_action = action
+        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        if last_hl_selected_objects is not None:
+            past_task_object_onehot[int(last_hl_selected_objects[0])] = 1.0
 
         if env.is_success() and earliest_success_time is None:
             earliest_success_time = time.time() - episode_start_time
