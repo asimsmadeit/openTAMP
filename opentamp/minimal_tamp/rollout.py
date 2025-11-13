@@ -74,7 +74,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     if act_idx > 0 :
         past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
     past_task_object_onehot = np.zeros(2, dtype=np.float32)
-    if task_object_select_hist_arr[-1] is not None:
+    if task_object_select_hist_arr:
         past_task_object_onehot[int(task_object_select_hist_arr[-1][0])] = 1.0
     retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
 
