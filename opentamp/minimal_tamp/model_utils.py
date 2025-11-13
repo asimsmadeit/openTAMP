@@ -2983,7 +2983,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             if i == 0:
                                 l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
                             else:
-                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none') * weight[task_indices]
+                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none') * weight[task_indices] * (task_indices == 3).float()
                             start_idx = end_idx
                     else:
                         l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
