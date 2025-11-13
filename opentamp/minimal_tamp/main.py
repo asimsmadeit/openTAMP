@@ -637,7 +637,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
         hl_actions_per_ts.append(int(hl_action))
-        hl_selected_objects_per_ts.append(hl_selected_objects)
+        hl_selected_objects_per_ts.append(int(hl_selected_objects[0]))
         past_acts_list_idx_onehot.fill(0.0)
         try:
             past_acts_list_idx_onehot[int(hl_action)] = 1.0
