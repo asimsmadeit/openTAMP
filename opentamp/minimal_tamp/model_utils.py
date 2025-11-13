@@ -2317,7 +2317,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=64, guidance_lambda=None, vec_dropout_p=0.2):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.2, use_attention=False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2408,12 +2408,21 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.attention_rms_norm = nn.RMSNorm(attention_dim, elementwise_affine=True)
 
         # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
-        self.output_head = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2 + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-            nn.ReLU(inplace=True),
-            nn.Linear(lstm_hidden_dim, output_dim)
+        if self.use_attention:
+            self.output_head = nn.Sequential(
+                nn.Linear(cnn_latent_dim * 2 + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.ReLU(inplace=True),
+                nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+                nn.ReLU(inplace=True),
+                nn.Linear(lstm_hidden_dim, output_dim)
+            )
+        else:
+            self.output_head = nn.Sequential(
+                nn.Linear(cnn_latent_dim * 2 + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.ReLU(inplace=True),
+                nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+                nn.ReLU(inplace=True),
+                nn.Linear(lstm_hidden_dim, output_dim)
         )
         self.lr = 3e-4
         self.apply(self.init_weights)
@@ -2645,7 +2654,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             # Apply RMS normalization to hidden states
             seq_hidden_norm = self.hidden_rms_norm(seq_hidden)  # [B, T, H]
             
-            head_in_seq = torch.cat([attn_context_norm, fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, A + F + V + H]
+            if self.use_attention:
+                head_in_seq = torch.cat([attn_context_norm, fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, A + F + V + H]
+            else:
+                head_in_seq = torch.cat([fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, F + V + H]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2830,7 +2842,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             # Apply RMS normalization to hidden state
             x_out_norm = self.hidden_rms_norm(x_out)  # [B, H]
             
-            x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec, x_out_norm], dim=-1)
+            if self.use_attention:
+                x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec, x_out_norm], dim=-1)
+            else:
+                x_out_with_skip = torch.cat([last_fused, last_vec, x_out_norm], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
