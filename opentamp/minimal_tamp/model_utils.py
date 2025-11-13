@@ -2317,7 +2317,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.2):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=64, guidance_lambda=None, vec_dropout_p=0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2397,9 +2397,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.lstm = nn.LSTM(cnn_latent_dim*2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Cross-temporal attention: QUERY from hidden states, KEYS+VALUES from fused embeddings
+        # Cross-temporal attention: QUERY from fused embeddings, KEYS+VALUES from fused embeddings
         self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(lstm_hidden_dim, attention_dim, bias=False)  # Query from hidden state
+        self.q_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Query from fused+vec
         self.k_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Key from fused+vec
         self.v_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Value from fused+vec
 
@@ -2546,11 +2546,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             # Use fused embeddings directly for keys/values (no RMS norm since images are already layer-normed)
             fused_with_vec = lstm_input  # [B, T, F+V]
             
-            # Cross-temporal attention (causal, length-masked): QUERY from hidden states, KEYS+VALUES from fused embeddings
+            # Cross-temporal attention (causal, length-masked): QUERY from fused embeddings, KEYS+VALUES from fused embeddings
             B, T, _ = fused_with_vec.shape
             A = self.attention_dim
             lengths_device = lengths.to(fused_with_vec.device).long()
-            Q = self.q_proj(seq_hidden)  # [B, T, A] - Query from hidden states
+            Q = self.q_proj(fused_with_vec)  # [B, T, A] - Query from fused+vec
             K = self.k_proj(fused_with_vec)  # [B, T, A] - Key from fused+vec
             Vv = self.v_proj(fused_with_vec)  # [B, T, A] - Value from fused+vec
             scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, T, T]
@@ -2683,7 +2683,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             lengths_device = lengths.to(fused_with_vec.device).long()
             # For single-step prediction, use the last hidden state as query
             last_hidden = x_out  # [B, H]
-            Q = self.q_proj(last_hidden).unsqueeze(1)  # [B, 1, A] - Query from last hidden state
+            Q = self.q_proj(fused_with_vec)  # [B, 1, A] - Query from last hidden state
             K = self.k_proj(fused_with_vec)  # [B, T, A] - Key from fused+vec
             Vv = self.v_proj(fused_with_vec)  # [B, T, A] - Value from fused+vec
             scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, 1, T]
@@ -2739,7 +2739,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 # Combine historical with current
                 combined_K = torch.cat([prev_K_t, K], dim=1)  # [B, L_prev+T, A]
                 combined_V = torch.cat([prev_V_t, Vv], dim=1)  # [B, L_prev+T, A]
-                # Scores for last hidden over combined keys
+                # Scores for last fused+vec over combined keys
                 combined_scores_row = torch.matmul(Q, combined_K.transpose(1, 2)).squeeze(1) * (A ** -0.5)  # [B, L_prev+T]
                 # Build mask: all previous are valid; current use attn_mask row-wise
                 ones_prev = torch.ones((B2, combined_K.shape[1] - T2), dtype=torch.bool, device=combined_K.device)
