@@ -2978,7 +2978,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             end_idx = start_idx + output_dim
                             log_b_slice = log_b[:, start_idx:end_idx]
                             tgt_b_digit = (tgt_b // (10 ** (len(self.vararg_config) - 1 - i))) % 10
-                            l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
+                            if i == 0:
+                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
+                            else:
+                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none')
                             start_idx = end_idx
                     else:
                         l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
