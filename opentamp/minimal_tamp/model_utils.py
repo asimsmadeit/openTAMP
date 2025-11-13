@@ -3153,34 +3153,37 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             return loss
 
-        # Original single-step objective
-        logits = self.forward(x, is_sequential)
+        else:
+            return 0.0 # for now, not figured out validation for HL
+
+        # # Original single-step objective
+        # logits = self.forward(x, is_sequential)
         
-        # Extract class labels and upweight mask from target
-        if target.dim() == 2:  # [B, 2]
-            class_labels = target[:, 0].long()
-            upweight_mask = target[:, 1].bool()
-        else:  # [B] - backward compatibility
-            class_labels = target.long()
-            upweight_mask = torch.zeros_like(class_labels, dtype=torch.bool)
+        # # Extract class labels and upweight mask from target
+        # if target.dim() == 2:  # [B, 2]
+        #     class_labels = target[:, 0].long()
+        #     upweight_mask = target[:, 1].bool()
+        # else:  # [B] - backward compatibility
+        #     class_labels = target.long()
+        #     upweight_mask = torch.zeros_like(class_labels, dtype=torch.bool)
         
-        class_labels = class_labels.reshape(-1)
-        upweight_mask = upweight_mask.reshape(-1)
+        # class_labels = class_labels.reshape(-1)
+        # upweight_mask = upweight_mask.reshape(-1)
         
-        weight = None
-        if self.use_class_weights and self.class_weights is not None:
-            weight = self.class_weights.to(logits.device)
-        losses = F.cross_entropy(logits, class_labels, weight=weight, reduction='none')
+        # weight = None
+        # if self.use_class_weights and self.class_weights is not None:
+        #     weight = self.class_weights.to(logits.device)
+        # losses = F.cross_entropy(logits, class_labels, weight=weight, reduction='none')
         
-        # Apply upweight mask: multiply by 10 where mask is True
-        upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
-        losses = losses * upweight_multiplier
+        # # Apply upweight mask: multiply by 10 where mask is True
+        # upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
+        # losses = losses * upweight_multiplier
         
-        lengths = _infer_sequence_lengths(x).to(logits.device).float()
-        if lengths.numel() != losses.shape[0]:
-            lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
-        normalized = losses
-        return normalized.mean()
+        # lengths = _infer_sequence_lengths(x).to(logits.device).float()
+        # if lengths.numel() != losses.shape[0]:
+        #     lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
+        # normalized = losses
+        # return normalized.mean()
 
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
