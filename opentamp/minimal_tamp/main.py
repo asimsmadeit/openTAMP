@@ -318,11 +318,24 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     else:
                         flat = arr.flatten().tolist()
                 selected_action = flat[0]
-                hl_selected_objects = flat[1:] if len(flat) > 1 else []
+                hl_selected_objects_raw = flat[1:] if len(flat) > 1 else []
+                
+                # Convert selected_action to int
                 try:
                     hl_action = int(selected_action)
                 except Exception:
                     hl_action = int(np.asarray(selected_action).item())
+                
+                # Convert each selected object to int to prevent CUDA ugliness
+                hl_selected_objects = []
+                for obj in hl_selected_objects_raw:
+                    try:
+                        hl_selected_objects.append(int(obj))
+                    except Exception:
+                        try:
+                            hl_selected_objects.append(int(np.asarray(obj).item()))
+                        except Exception:
+                            hl_selected_objects.append(obj)  # fallback to original value
             except Exception:
                 try:
                     hl_action = int(np.asarray(hl_action).item())
