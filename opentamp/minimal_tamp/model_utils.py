@@ -2975,6 +2975,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     if hasattr(self, 'vararg_config'):
                         l_b = torch.zeros_like(combined_weights, device=device)
                         start_idx = 0
+                        task_indices = (tgt_b // (10 ** (len(self.vararg_config) - 1))) % 10
                         for i, output_dim in enumerate(self.vararg_config):
                             end_idx = start_idx + output_dim
                             log_b_slice = log_b[:, start_idx:end_idx]
@@ -2982,7 +2983,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                             if i == 0:
                                 l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
                             else:
-                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none')
+                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none') * weight[task_indices]
                             start_idx = end_idx
                     else:
                         l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
