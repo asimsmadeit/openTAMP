@@ -2341,6 +2341,7 @@ class PlanServer():
                             trajectory['task_idx'],
                             trajectory['task_param'],
                             trajectory['action'],
+                            trajectory['hl_selected_objects'],
                             trajectory['timesteps']
                         )
                         for pol_name, pol_samples in built.items():
