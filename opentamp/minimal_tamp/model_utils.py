@@ -2324,6 +2324,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.output_dim = output_dim
         self.guidance_lambda = guidance_lambda # WARNING: buggy! Guidance drops out when the target isn't shaped for...
         self.vec_dropout_p = vec_dropout_p
+        self.use_attention = use_attention
 
         # Deeper CNNs mirroring PairImageVecCNNFeatureExtractor
         self.cnn_conv1 = nn.Sequential(
