@@ -2998,6 +2998,20 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 log_flat = logits.reshape(B * T, C)
                 tgt = class_labels.reshape(B * T)
                 ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
+                if hasattr(self, 'vararg_config'):
+                    l_b = torch.zeros_like(tgt, device=device)
+                    start_idx = 0
+                    for i, output_dim in enumerate(self.vararg_config):
+                        end_idx = start_idx + output_dim
+                        log_slice = log_flat[:, start_idx:end_idx]
+                        tgt_digit = (tgt // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+                        if i == 0:
+                            l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
+                        else:
+                            l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
+                        start_idx = end_idx
+                else:
+                    l_b = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none')
                 
                 # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
                 transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
