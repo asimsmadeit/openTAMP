@@ -63,6 +63,26 @@ def linear_schedule(initial_value):
         return progress_remaining * initial_value
     return func
 
+def warmup_linear_schedule(initial_value, warmup_fraction=0.1):
+    """
+    Piecewise schedule:
+    - Warm up LR linearly from 0 -> initial_value over the first `warmup_fraction` of training
+    - Then decay LR linearly from initial_value -> 0 over the remaining steps
+    SB3 passes `progress_remaining` in [1.0 -> 0.0] across training.
+    """
+    if not (0.0 <= warmup_fraction < 1.0):
+        raise ValueError("warmup_fraction must be in [0.0, 1.0).")
+    def func(progress_remaining):
+        progress = 1.0 - progress_remaining  # 0.0 at start -> 1.0 at end
+        if progress < warmup_fraction:
+            # Linear warmup
+            return initial_value * (progress / max(warmup_fraction, 1e-8))
+        # Linear decay after warmup
+        remaining_portion = max(1.0 - warmup_fraction, 1e-8)
+        lr = initial_value * (1.0 - (progress - warmup_fraction) / remaining_portion)
+        return max(0.0, lr)
+    return func
+
 def save_gif(frames, filename='example_baseline.gif', duration=50):
     try:
         from matplotlib.animation import FuncAnimation
@@ -234,7 +254,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=128, optimizer_class=torch.optim.AdamW)]} 
+        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)]} 
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
@@ -246,7 +266,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'env': env,
             'verbose': hyperparams['verbose'],
             'batch_size': hyperparams['batch_size'],
-            'learning_rate': linear_schedule(hyperparams['lr']),
+            'learning_rate': warmup_linear_schedule(hyperparams['lr'], warmup_fraction=0.10),
             'ent_coef': hyperparams['ent_coef'],
             'policy_kwargs': policy_kwargs,
             'target_kl': 0.02,

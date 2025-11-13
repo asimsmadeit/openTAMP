@@ -227,6 +227,12 @@ class FloorplanEnvTworoom(gym.Env):
     def step(self, action):
         self.past_obs = self.compute_observation()
         
+        # Compute progression metric before applying action (for delta reward)
+        saved_active_idx = getattr(self, 'active_waypoint_idx', None)
+        progress_before = self.compute_reward_path_progression()
+        if saved_active_idx is not None:
+            self.active_waypoint_idx = saved_active_idx
+        
         # xy_action = rot_mat @ (action[:2] / ACTION_SCALE)
         xy_action = action / ACTION_SCALE
 
@@ -318,8 +324,10 @@ class FloorplanEnvTworoom(gym.Env):
         #     reward -= 50 # huge penalty for obstacle a@voidance, clearance around the obstacle
 
         # reward = self.compute_reward_coverage()
-
-        reward = self.compute_reward_path_progression()
+        
+        # Delta-based reward: after - before
+        progress_after = self.compute_reward_path_progression()
+        reward = progress_after - progress_before
         #if self.in_same_room(self.position, self.target):
         #    reward = -np.linalg.norm(self.position - self.target)
         #else:

@@ -281,32 +281,22 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
 
 class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
     """
-    CNN feature extractor that processes two images with the deeper CNN + fusion
-    architecture used in ImagePairVecFusion* models in minimal_tamp.model_utils,
-    then fuses both CNN embeddings with a 13-dim vector using a small MLP.
+    CNN feature extractor that processes two images using the same vision + fusion
+    feature pipeline as ImagePairVecFusionLSTMNetCrossEntropy in minimal_tamp.model_utils:
+      - Two deeper CNN encoders (no pooling inside the CNN stacks)
+      - AdaptiveAvgPool2d and AdaptiveMaxPool2d applied to each stream output
+      - Per-pool linear heads with LayerNorm to produce per-image latents
+      - Fusion MLP over [avg1, max1, avg2, max2] -> fused features
 
-    CNN for each image:
-      - Conv2d(3, 32, kernel_size=3, stride=1, padding=1), ReLU
-      - Conv2d(32, 64, kernel_size=3, stride=2, padding=1), ReLU
-      - Conv2d(64, 64, kernel_size=3, stride=1, padding=1), ReLU
-      - Conv2d(64, 96, kernel_size=3, stride=2, padding=1), ReLU
-      - Conv2d(96, 96, kernel_size=3, stride=1, padding=1), ReLU
-      - AdaptiveAvgPool2d((8, 8))
-      - Flatten
-
-    Fusion MLP:
-      - Linear(2 * features_dim + vec_dim -> features_dim), ReLU
-
-    Expects observations as a flattened vector containing two 64x64 RGB images
-    followed by a 13-dim vector: [2 * 3 * 64 * 64] + [13].
+    Output equals the "fused_features" used by that network (shape: 2 * features_dim).
+    Expects observations as a flattened vector containing two 64x64 RGB images.
     """
 
     def __init__(self, observation_space, features_dim: int = 128):
         super().__init__(observation_space, features_dim)
 
         channels, height, width = 3, 64, 64
-
-        # Deeper CNNs (mirroring ImagePairVecFusion* in model_utils)
+        # CNN encoders (no pooling inside, mirrors model_utils ImagePairVecFusionLSTMNetCrossEntropy)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
@@ -318,10 +308,7 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
-            nn.Flatten(),
         )
-
         self.cnn_conv2 = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
@@ -333,31 +320,48 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
-            nn.Flatten(),
         )
 
+        # Separate adaptive pooling heads (avg and max), matching model_utils
+        self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
+        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
+
+        # Compute flattened size after pooling
         with th.no_grad():
-            n_flat = self.cnn_conv1(th.zeros(1, channels, height, width)).shape[1]
+            dummy = th.zeros(1, channels, height, width)
+            conv_out = self.cnn_conv1(dummy)
+            n_flat = self.adaptive_avg_pool(conv_out).reshape(1, -1).shape[1]
 
-        # Project CNN outputs to latent dimension = features_dim
-        self.cnn_linear1 = nn.Sequential(
+        # Per-pool linear heads with LayerNorm (one set per stream)
+        self.cnn_avg_linear1 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, features_dim),
             nn.ReLU(inplace=True),
         )
-        self.cnn_linear2 = nn.Sequential(
+        self.cnn_max_linear1 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_avg_linear2 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, features_dim),
+            nn.ReLU(inplace=True),
+        )
+        self.cnn_max_linear2 = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
             nn.Linear(n_flat, features_dim),
             nn.ReLU(inplace=True),
         )
 
-        # Fusion MLP to combine both CNN features and the vector
+        # Fusion MLP: [avg1, max1, avg2, max2] -> fused_features
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * features_dim, 2 * features_dim),
+            nn.Linear(4 * features_dim, 2 * features_dim),
             nn.ReLU(inplace=True),
             nn.Linear(2 * features_dim, 2 * features_dim),
             nn.ReLU(inplace=True),
             nn.Linear(2 * features_dim, 2 * features_dim),
-            nn.LayerNorm(2 * features_dim, elementwise_affine=False),
+            nn.LayerNorm(2 * features_dim, elementwise_affine=True),
         )
 
         self._features_dim = features_dim * 2
@@ -365,7 +369,7 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
     def forward(self, observations: th.Tensor) -> th.Tensor:
         batch_size = observations.shape[0]
 
-        # Split flattened observation into images and vector
+        # Split flattened observation into images
         img_size = 2 * 3 * 64 * 64
         img_obs = observations[:, :img_size]
 
@@ -374,15 +378,25 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
         observations1 = img_obs[:, :3, :, :]
         observations2 = img_obs[:, 3:, :, :]
 
-        # CNN encoders + linear projections
-        x1 = self.cnn_conv1(observations1)
-        x2 = self.cnn_conv2(observations2)
-        x1 = self.cnn_linear1(x1)
-        x2 = self.cnn_linear2(x2)
+        # CNN encoders
+        feats1 = self.cnn_conv1(observations1)
+        feats2 = self.cnn_conv2(observations2)
 
-        # Fusion with vector
-        fused = th.cat([x1, x2], dim=-1)
-        fused = self.fusion_mlp(fused)
+        # Apply adaptive pooling heads
+        avg1 = self.adaptive_avg_pool(feats1).flatten(1)
+        max1 = self.adaptive_max_pool(feats1).flatten(1)
+        avg2 = self.adaptive_avg_pool(feats2).flatten(1)
+        max2 = self.adaptive_max_pool(feats2).flatten(1)
+
+        # Per-pool linear heads
+        lat_avg1 = self.cnn_avg_linear1(avg1)
+        lat_max1 = self.cnn_max_linear1(max1)
+        lat_avg2 = self.cnn_avg_linear2(avg2)
+        lat_max2 = self.cnn_max_linear2(max2)
+
+        # Fusion (matches fused_features in model_utils network)
+        fusion_input = th.cat([lat_avg1, lat_max1, lat_avg2, lat_max2], dim=-1)
+        fused = self.fusion_mlp(fusion_input)
         return fused
 
 class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
