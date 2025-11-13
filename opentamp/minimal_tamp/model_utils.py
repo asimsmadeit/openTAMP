@@ -3154,7 +3154,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             return loss
 
         else:
-            return 0.0 # for now, not figured out validation for HL
+            return torch.tensor(0.0, device=device) # for now, not figured out validation for HL
 
         # # Original single-step objective
         # logits = self.forward(x, is_sequential)
