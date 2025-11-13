@@ -2316,8 +2316,9 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 
+
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=64, guidance_lambda=None, vec_dropout_p=0.2):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.2):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2397,11 +2398,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.lstm = nn.LSTM(cnn_latent_dim*2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Cross-temporal attention: QUERY from fused embeddings, KEYS+VALUES from fused embeddings
+        # Cross-temporal attention over fused embeddings (history-only)
         self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Query from fused+vec
-        self.k_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Key from fused+vec
-        self.v_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)  # Value from fused+vec
+        self.q_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
 
         # RMS normalization layers for attention and hidden states (but NOT for fused embeddings)
         self.hidden_rms_norm = nn.RMSNorm(lstm_hidden_dim, elementwise_affine=True)
@@ -2543,16 +2544,16 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 lstm_out_post = lstm_out
             seq_hidden = lstm_out_post  # [B, T, H]
             
-            # Use fused embeddings directly for keys/values (no RMS norm since images are already layer-normed)
+            # Use fused embeddings directly for attention (no RMS norm since images are already layer-normed)
             fused_with_vec = lstm_input  # [B, T, F+V]
             
-            # Cross-temporal attention (causal, length-masked): QUERY from fused embeddings, KEYS+VALUES from fused embeddings
+            # Cross-temporal attention (causal, length-masked): attend over past fused embeddings only
             B, T, _ = fused_with_vec.shape
             A = self.attention_dim
             lengths_device = lengths.to(fused_with_vec.device).long()
-            Q = self.q_proj(fused_with_vec)  # [B, T, A] - Query from fused+vec
-            K = self.k_proj(fused_with_vec)  # [B, T, A] - Key from fused+vec
-            Vv = self.v_proj(fused_with_vec)  # [B, T, A] - Value from fused+vec
+            Q = self.q_proj(fused_with_vec)  # [B, T, A]
+            K = self.k_proj(fused_with_vec)  # [B, T, A]
+            Vv = self.v_proj(fused_with_vec)  # [B, T, A]
             scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, T, T]
             idx = torch.arange(T, device=fused_with_vec.device)
             key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)  # [B, T]
@@ -2681,19 +2682,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             B2, T2, _ = fused_with_vec.shape
             A = self.attention_dim
             lengths_device = lengths.to(fused_with_vec.device).long()
-            # For single-step prediction, use the last hidden state as query
-            last_hidden = x_out  # [B, H]
-            Q = self.q_proj(fused_with_vec)  # [B, 1, A] - Query from last hidden state
-            K = self.k_proj(fused_with_vec)  # [B, T, A] - Key from fused+vec
-            Vv = self.v_proj(fused_with_vec)  # [B, T, A] - Value from fused+vec
-            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, 1, T]
-            scores = scores.squeeze(1)  # [B, T]
+            Q = self.q_proj(fused_with_vec)
+            K = self.k_proj(fused_with_vec)
+            Vv = self.v_proj(fused_with_vec)
+            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)
             idx = torch.arange(T2, device=fused_with_vec.device)
             key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)
-            # For single-step, we can attend to all valid past timesteps (no causal constraint needed)
-            attn_mask = key_valid  # [B, T]
+            query_valid = key_valid
+            causal = torch.tril(torch.ones((T2, T2), dtype=torch.bool, device=fused_with_vec.device), diagonal=-1)
+            attn_mask = query_valid.unsqueeze(2) & key_valid.unsqueeze(1) & causal.unsqueeze(0)
             scores = scores.masked_fill(~attn_mask, -1e9)
-            # If previous rollout history is provided via hidden_cell_tuple, retrieve prior scores/keys/values
+            # If previous rollout scores/keys/values are provided via hidden_cell_tuple, prepend them
             prev_scores_hist = None
             prev_keys_hist = None
             prev_values_hist = None
@@ -2715,7 +2714,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     prev_scores_vec = None
             prev_keys_vec = None
             prev_values_vec = None
-            if prev_keys_hist is not None and prev_values_hist is not None:
+            if (prev_keys_hist is not None) and (prev_values_hist is not None):
                 try:
                     prev_keys_vec = prev_keys_hist[-1] if (isinstance(prev_keys_hist, list) and len(prev_keys_hist) > 0) else prev_keys_hist
                     prev_values_vec = prev_values_hist[-1] if (isinstance(prev_values_hist, list) and len(prev_values_hist) > 0) else prev_values_hist
@@ -2727,30 +2726,31 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             keys_hist_out = None
             values_hist_out = None
 
-            if (prev_keys_vec is not None) and (prev_values_vec is not None):
-                # Recompute scores against previous KEYS using current QUERY; then aggregate against combined VALUES
+            has_prev_kv = (prev_keys_vec is not None) and (prev_values_vec is not None)
+            if has_prev_kv:
+                # Use provided historical K/V to compute attention and context
+                Q_last = Q[batch_indices, last_valid_indices, :]  # [B, A]
                 prev_K_t = torch.as_tensor(prev_keys_vec, device=K.device, dtype=K.dtype)
                 prev_V_t = torch.as_tensor(prev_values_vec, device=Vv.device, dtype=Vv.dtype)
-                # Ensure [B, L_prev, A]
                 if prev_K_t.dim() == 2:
-                    prev_K_t = prev_K_t.unsqueeze(0).expand(B2, -1, -1)
+                    prev_K_t = prev_K_t.unsqueeze(0).expand(B2, -1, -1)  # [B, L_prev, A]
                 if prev_V_t.dim() == 2:
-                    prev_V_t = prev_V_t.unsqueeze(0).expand(B2, -1, -1)
-                # Combine historical with current
-                combined_K = torch.cat([prev_K_t, K], dim=1)  # [B, L_prev+T, A]
-                combined_V = torch.cat([prev_V_t, Vv], dim=1)  # [B, L_prev+T, A]
-                # Scores for last fused+vec over combined keys
-                combined_scores_row = torch.matmul(Q, combined_K.transpose(1, 2)).squeeze(1) * (A ** -0.5)  # [B, L_prev+T]
-                # Build mask: all previous are valid; current use attn_mask row-wise
+                    prev_V_t = prev_V_t.unsqueeze(0).expand(B2, -1, -1)  # [B, L_prev, A]
+                # Combine with current K/V
+                combined_K = torch.cat([prev_K_t, K], dim=1)  # [B, L_prev+T2, A]
+                combined_V = torch.cat([prev_V_t, Vv], dim=1)  # [B, L_prev+T2, A]
+                # Scores for last query over combined keys
+                combined_scores_row = torch.matmul(Q_last.unsqueeze(1), combined_K.transpose(1, 2)).squeeze(1) * (A ** -0.5)  # [B, L_prev+T2]
+                # Mask: all previous keys valid; current keys use existing last-row mask
                 ones_prev = torch.ones((B2, combined_K.shape[1] - T2), dtype=torch.bool, device=combined_K.device)
-                combined_mask_row = torch.cat([ones_prev, attn_mask], dim=-1)  # [B, L_prev+T]
+                mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
+                combined_mask_row = torch.cat([ones_prev, mask_row], dim=-1)  # [B, L_prev+T2]
                 combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
-                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T]
-                # Context over combined VALUES
+                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T2]
+                # Context over combined values
                 last_attn = torch.bmm(attn_weights_row.unsqueeze(1), combined_V).squeeze(1)  # [B, A]
-                # The most recent combined pre-softmax context logits (row for last valid timestep)
-                context_logits_last = combined_scores_row  # [B, L_prev+T]
-                # Persist combined K/V for next step
+                context_logits_last = combined_scores_row  # [B, L_prev+T2]
+                # Persist combined K/V for next call
                 try:
                     keys_hist_out = combined_K.detach().cpu().numpy()
                 except Exception:
@@ -2762,42 +2762,37 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             elif prev_scores_vec is not None:
                 prev_scores_t = torch.as_tensor(prev_scores_vec, device=scores.device, dtype=scores.dtype)
                 prev_len = int(prev_scores_t.shape[-1])
-                # Select last valid row from current scores/mask - use batch_indices and last_valid_indices
-                scores_last = scores[batch_indices, last_valid_indices]  # [B]
-                mask_row = attn_mask[batch_indices, last_valid_indices]  # [B]
+                # Select last valid row from current scores/mask
+                scores_last = scores[batch_indices, last_valid_indices, :]  # [B, T2]
+                mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
                 # Build combined last-row scores and mask
-                if prev_scores_t.dim() == 1:
-                    prev_scores_b = prev_scores_t.unsqueeze(0).expand(B2, -1)  # [B, L_prev]
-                else:
-                    prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev]
+                prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev] (broadcast if needed)
                 ones_prev = torch.ones_like(prev_scores_b, dtype=torch.bool, device=scores.device)  # [B, L_prev]
-                combined_scores_row = torch.cat([prev_scores_b, scores_last.unsqueeze(1)], dim=-1)  # [B, L_prev+1]
-                combined_mask_row = torch.cat([ones_prev, mask_row.unsqueeze(1)], dim=-1)  # [B, L_prev+1]
+                combined_scores_row = torch.cat([prev_scores_b, scores_last], dim=-1)  # [B, L_prev+T2]
+                combined_mask_row = torch.cat([ones_prev, mask_row], dim=-1)  # [B, L_prev+T2]
                 combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
-                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+1]
+                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T2]
                 # Use only weights over current keys to aggregate V
-                attn_weights_curr_row = attn_weights_row[..., prev_len:]  # [B, 1]
-                # Compute context for last valid timestep - need to select the right V values
-                last_v_values = Vv[batch_indices, last_valid_indices, :].unsqueeze(1)  # [B, 1, A]
-                last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), last_v_values).squeeze(1)  # [B, A]
+                attn_weights_curr_row = attn_weights_row[..., prev_len:]  # [B, T2]
+                # Compute context for last valid timestep
+                last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), Vv).squeeze(1)  # [B, A]
+                # Length normalization uses combined mask length (includes prefix)
+                valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(last_attn.dtype)  # [B, 1]
+                # Scale context vector by valid_count to emphasize when more has happened
+                last_attn = last_attn
                 # The most recent combined pre-softmax context logits (row for last valid timestep)
-                context_logits_last = combined_scores_row  # [B, L_prev+1]
+                context_logits_last = combined_scores_row  # [B, L_prev+T2]
             else:
-                # Select scores and mask for last valid timestep per batch
-                scores_last = scores[batch_indices, last_valid_indices]  # [B]
-                mask_last = attn_mask[batch_indices, last_valid_indices]  # [B]
-                scores_last = scores_last.masked_fill(~mask_last, -1e9)
-                attn_weights_last = torch.softmax(scores_last.unsqueeze(1), dim=-1) * mask_last.float().unsqueeze(1)  # [B, 1]
-                # Get the corresponding V values for last valid timestep
-                last_v_values = Vv[batch_indices, last_valid_indices, :].unsqueeze(1)  # [B, 1, A]
-                last_attn = torch.bmm(attn_weights_last.unsqueeze(1), last_v_values).squeeze(1)  # [B, A]
+                attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
+                attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
                 # Length normalization: divide by number of valid past keys per timestep (>=1)
-                valid_counts2 = mask_last.sum(dim=-1).clamp(min=1)  # [B]
-                last_counts = valid_counts2.unsqueeze(-1).to(last_attn.dtype)
+                valid_counts2 = attn_mask.sum(dim=-1).clamp(min=1)  # [B, T]
+                last_attn = attn_context[batch_indices, last_valid_indices, :]
+                last_counts = valid_counts2[batch_indices, last_valid_indices].unsqueeze(-1).to(last_attn.dtype)
                 # Scale context vector by valid_count to emphasize when more has happened
                 last_attn = last_attn
                 # The most recent pre-softmax context logits (row for last valid timestep)
-                context_logits_last = scores_last  # [B]
+                context_logits_last = scores[batch_indices, last_valid_indices, :]  # [B, T]
             # Append to any passed-in rollout scores in hidden tuple
             prev_scores_hist = None
             if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
@@ -2823,11 +2818,11 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 for b in range(B2):
                     batch_length = int(lengths_device[b].item())
                     # Get attention vectors for all valid timesteps for this batch element
-                    if prev_scores_vec is not None:
+                    if has_prev_kv or (prev_scores_vec is not None):
                         # In this case, we only have the last attention vector
                         batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
                     else:
-                        batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
+                        batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
                     all_attention_vectors.append(batch_attention_vectors)
             
             # Apply RMS normalization to attention context
@@ -2851,6 +2846,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             elif return_tuple:
                 return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
             return logits
+
     def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
             logits, extra = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
@@ -3128,6 +3124,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
         normalized = losses
         return normalized.mean()
+
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
         super().__init__()
