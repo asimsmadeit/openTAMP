@@ -2877,12 +2877,27 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 context_scores_hist, keys_hist_out, values_hist_out = None, None, None
         else:
             logits = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
-        _, predicted_class = torch.max(logits, dim=-1)
+        
+        # Check if this class has vararg_config
+        if hasattr(self, 'vararg_config') and self.vararg_config is not None:
+            # Get max per vararg_config[i] logit indices
+            predicted_classes = []
+            start_idx = 0
+            for i, num_classes in enumerate(self.vararg_config):
+                end_idx = start_idx + num_classes
+                logits_slice = logits[..., start_idx:end_idx]
+                _, predicted_class = torch.max(logits_slice, dim=-1)
+                predicted_classes.append(predicted_class)
+                start_idx = end_idx
+            predicted_class = predicted_classes
+        else:
+            _, predicted_class = torch.max(logits, dim=-1)
+        
         if return_tuple:
             return predicted_class, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
         else:
             return predicted_class
-
+    
     def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
         # Backward compatibility: some callers may pass timesteps as the 3rd positional arg
         if not isinstance(is_sequential, bool) and timesteps is None:
@@ -2956,7 +2971,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     # Combine both weighting schemes
                     combined_weights = transition_weights # * timestep_weights
         
-                    l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
+                    if hasattr(self, 'vararg_config'):
+                        l_b = torch.zeros_like(combined_weights, device=device)
+                        start_idx = 0
+                        for i, output_dim in enumerate(self.vararg_config):
+                            end_idx = start_idx + output_dim
+                            log_b_slice = log_b[:, start_idx:end_idx]
+                            tgt_b_digit = (tgt_b // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+                            l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
+                            start_idx = end_idx
+                    else:
+                        l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
                     l_b = l_b * combined_weights
                     all_losses.append(l_b)
                     total_timesteps += len(ts_list)

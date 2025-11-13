@@ -1,6 +1,6 @@
 import numpy as np
 import copy
-from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan
+from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
 from opentamp.minimal_tamp.rollout import ADD_NOOP, retime_trajectory
 
 MAX_SEQ_LEN = 10
@@ -109,7 +109,7 @@ class AbstractCustomRolloutLogic:
 
 class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     @staticmethod
-    def build_sample_entries(acts, obs_hist, task_idx, task_param, action, timesteps):
+    def build_sample_entries(acts, obs_hist, task_idx, task_param, action, task_object_select, timesteps):
         """
         Build sample dict entries for one or more timesteps using provided histories.
 
@@ -162,7 +162,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                         if np.linalg.norm(prev_task_param) < 0.5 and np.linalg.norm(curr_task_param - prev_task_param) > HL_PARAM_CHANGE_THRESH:
                             task_change = np.array([1])
 
-                out.setdefault('hl', []).append((hl_seq, np.concatenate([np.array([task_id]), task_change], dtype=np.int64), t))
+                out.setdefault('hl', []).append((hl_seq, np.concatenate([np.array([10 * task_id + int(task_object_select[k])]), task_change], dtype=np.int64), t))
 
                 tp = np.array(task_param[k])
                 out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
@@ -198,7 +198,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
-    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
+    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
         # Check if we have trajectory data with inputs for earliest fail event
         if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
             # Prepend the obs_hist_arr with the appropriate "inputs for earliest fail event"
@@ -212,7 +212,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepend_tasks_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_actions_history']
             prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
             prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
-
+            prepend_task_object_select_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_selected_objects_history']
             ts = list(range(env.trajectory['earliest_fail_idx'])) if env.trajectory['earliest_fail_idx'] is not None else list(range(len(prepend_tasks_arr)))
             built = FullobsNavCustomRolloutLogic.build_sample_entries(
                 acts,
@@ -220,6 +220,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 prepend_tasks_arr,
                 prepend_task_param_arr,
                 prepend_actions_arr,
+                prepend_task_object_select_arr,
                 ts
             )
             for k, vals in built.items():
@@ -236,6 +237,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 task_hist_arr,
                 task_param_hist_arr,
                 actions_hist_arr,
+                task_object_select_hist_arr,
                 ts2
             )
             for k, vals in built2.items():
@@ -295,7 +297,7 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
 
         plan.params['ml_targ'].value[:, 0] = belief_dict['rob'][0,:] # take an arbitrary element of target belief
         
-        new_env = NavEnv(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
+        new_env = NavEnvTworoom(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist)
 
         return new_env
 

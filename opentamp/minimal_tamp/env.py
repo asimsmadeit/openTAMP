@@ -313,6 +313,19 @@ class NavEnvTworoom(ParticleFilterEnv):
                     ]
                 )
 
+    def get_task_object_select(self, task):
+        if task.name == 'navigate_to_found_target':
+            return 0
+        elif task.name == 'navigate_to_unfound_target':
+            return 0
+        elif task.name == 'navigate_to_other_room':
+            if task.params[2].name == 'room1':
+                return 0
+            else:
+                return 1
+        else:
+            return 0
+
 class NavEnvFourroom(NavEnvTworoom):
     def populate_problem_file(self, problem_file, env):
         for obj in problem_file['init_objs']:

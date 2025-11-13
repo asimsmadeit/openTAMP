@@ -153,7 +153,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         obs_len = int(len(observation))
     except Exception:
         obs_len = int(np.asarray(observation).shape[0])
-    feat_dim = obs_len + acts_len + 2
+    feat_dim = obs_len + acts_len + 2 + 2
     state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
     buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
     buf_next = 0  # next write index (ring)
@@ -162,6 +162,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     hl_actions_per_ts = []
+    hl_selected_objects_per_ts = []
     past_acts_list_idx_onehot = np.zeros(len(acts), dtype=np.float32)
     hl_hidden_cell_tuple = None
     hl_param_hidden_cell_tuple = None
@@ -193,6 +194,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     last_hl_param_input = None
     last_ll_obs = None
     last_ll_policy_name = None
+    last_hl_selected_objects = None
 
     try:
         cond_dict = env.get_cond_dict()
@@ -217,6 +219,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     earliest_pending_ll = False
     earliest_hl_param_pred = None
     earliest_hl_action_name = None
+    earliest_hl_selected_objects = None
     action_change_history = []
     # Track precondition failures for current action
     current_action_start_pre_failed = False
@@ -229,7 +232,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
-        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param])
+        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        if last_hl_selected_objects is not None:
+            past_task_object_onehot[int(last_hl_selected_objects[0])] = 1.0
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
         # else:
@@ -300,7 +306,35 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 # Non-recurrent: pass only the final element of the sequence
                 hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
-            hl_action = hl_action.squeeze().detach().cpu().numpy()
+            # Handle possible list output: [action_idx, selected_obj_1, selected_obj_2, ...]
+            hl_selected_objects = []
+            try:
+                if isinstance(hl_action, (list, tuple)):
+                    flat = list(hl_action)
+                else:
+                    arr = np.asarray(hl_action)
+                    if arr.ndim == 0:
+                        flat = [arr.item()]
+                    else:
+                        flat = arr.flatten().tolist()
+                selected_action = flat[0]
+                hl_selected_objects = flat[1:] if len(flat) > 1 else []
+                try:
+                    hl_action = int(selected_action)
+                except Exception:
+                    hl_action = int(np.asarray(selected_action).item())
+            except Exception:
+                try:
+                    hl_action = int(np.asarray(hl_action).item())
+                except Exception:
+                    hl_action = int(hl_action)
+                hl_selected_objects = []
+            # Remember this step's HL-selected objects
+            try:
+                last_hl_selected_objects = list(hl_selected_objects)
+            except Exception:
+                last_hl_selected_objects = hl_selected_objects
+            
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
@@ -422,13 +456,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
                             earliest_hl_param_pred = last_snap.get('hl_param_pred')
                             earliest_hl_action_name = last_snap.get('action_name')
+                            earliest_hl_selected_objects = last_snap.get('hl_selected_objects')
                             earliest_event_observation = {
                                 'hl': earliest_hl_input,
                                 'hl_param': earliest_hl_param_input,
                                 'll': earliest_ll_input,
                                 'll_policy_name': earliest_ll_policy_name,
                                 'hl_param_pred': earliest_hl_param_pred,
-                                'hl_action_name': earliest_hl_action_name
+                                'hl_action_name': earliest_hl_action_name,
+                                'hl_selected_objects': earliest_hl_selected_objects
                             }
                             earliest_pending_ll = False
                         else:
@@ -442,6 +478,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             earliest_pending_ll = True
                             earliest_hl_param_pred = hl_param
                             earliest_hl_action_name = action_name
+                            earliest_hl_selected_objects = hl_selected_objects
                         earliest_event_reason = 'action_changed_prev_post_false'
 
             # (3) Action changed and new precond is False or precond failed at start and is still failing
@@ -464,6 +501,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         earliest_pending_ll = True
                         earliest_hl_param_pred = hl_param
                         earliest_hl_action_name = action_name
+                        earliest_hl_selected_objects = hl_selected_objects
             elif current_action_start_pre_failed and new_pre_ok is not None and (new_pre_ok):
                 current_action_start_pre_failed = False
                 current_action_start_timestep = None
@@ -494,6 +532,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             earliest_pending_ll = True
                             earliest_hl_param_pred = hl_param
                             earliest_hl_action_name = action_name
+                            earliest_hl_selected_objects = hl_selected_objects
 
             # Update trackers (note: we only reset count on action change per spec)
             prev_action_name = action_name
@@ -507,8 +546,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         # Track timesteps where incorrect task is detected
         if incorrect_task_detected:
             incorrect_task_timesteps.append(t)
-            
-        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]), hl_param, acts[hl_action])
+        
+        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot]), hl_param, acts[hl_action])
         curr_ll_input_raw = ll_obs
         try:
             last_ll_obs = ll_obs
@@ -526,7 +565,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     'll': earliest_ll_input,
                     'll_policy_name': earliest_ll_policy_name,
                     'hl_param_pred': earliest_hl_param_pred,
-                    'hl_action_name': earliest_hl_action_name
+                    'hl_action_name': earliest_hl_action_name,
+                    'hl_selected_objects': earliest_hl_selected_objects
                 }
             except Exception:
                 pass
@@ -558,7 +598,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     'll_action': action,
                     'action_name': ll_policy_name,
                     'll_policy_name': ll_policy_name,
-                    'hl_param_pred': hl_param
+                    'hl_param_pred': hl_param,
+                    'hl_selected_objects': hl_selected_objects
                 })
         except Exception:
             pass
@@ -593,6 +634,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         act_per_ts.append(acts[hl_action])
         hl_param_per_ts.append(hl_param)
         hl_actions_per_ts.append(int(hl_action))
+        hl_selected_objects_per_ts.append(hl_selected_objects)
         past_acts_list_idx_onehot.fill(0.0)
         try:
             past_acts_list_idx_onehot[int(hl_action)] = 1.0
@@ -630,13 +672,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
             earliest_hl_param_pred = last_snap.get('hl_param_pred')
             earliest_hl_action_name = last_snap.get('action_name')
+            earliest_hl_selected_objects = last_snap.get('hl_selected_objects')
             earliest_event_observation = {
                 'hl': earliest_hl_input,
                 'hl_param': earliest_hl_param_input,
                 'll': earliest_ll_input,
                 'll_policy_name': earliest_ll_policy_name,
                 'hl_param_pred': earliest_hl_param_pred,
-                'hl_action_name': earliest_hl_action_name
+                'hl_action_name': earliest_hl_action_name,
+                'hl_selected_objects': earliest_hl_selected_objects
             }
             earliest_pending_ll = False
         else:
@@ -650,6 +694,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             earliest_pending_ll = True
             earliest_hl_param_pred = hl_param
             earliest_hl_action_name = action_name
+            earliest_hl_selected_objects = hl_selected_objects
         earliest_event_reason = 'action_final_not_term'
 
     try:
@@ -661,6 +706,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             'hl_actions_history': hl_actions_per_ts[:earliest_event_idx+1],
             'hl_param_history': hl_param_per_ts[1:earliest_event_idx+2],
             'll_actions_history': actions[:earliest_event_idx+1],
+            'hl_selected_objects_history': hl_selected_objects_per_ts[:earliest_event_idx+1],
         }
     except Exception:
         pass
@@ -699,6 +745,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         stats_dict['hl_inputs_history'] = list(curr_hl_input_raw)
         stats_dict['hl_actions_history'] = list(hl_actions_per_ts)
         stats_dict['hl_param_history'] = list(hl_param_per_ts[1:])
+        stats_dict['hl_selected_objects_history'] = list(hl_selected_objects_per_ts)
     except Exception:
         pass
     

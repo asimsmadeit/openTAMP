@@ -1172,7 +1172,7 @@ class FloorplanEnvTworoom(gym.Env):
         return {
             'navigate_to_vantage_and_observe': {
                 'pre': lambda hl_param: np.min(np.linalg.norm(self.particles[~self.seen_particle_mask] - self.position - hl_param, axis=1)) < 0.3 if np.any(~self.seen_particle_mask) else False,
-                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - prev_hl_param - prev_state[:2]) < 0.5,
+                'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - prev_state[:2] - prev_hl_param) < 0.5,
             },
             'navigate_to_found_target': {
                 'pre': lambda hl_param: self.is_in_view(self.target) and self.in_same_room(self.position, self.target),
@@ -1183,7 +1183,7 @@ class FloorplanEnvTworoom(gym.Env):
                 'post': lambda prev_hl_param, prev_state, hl_param: np.linalg.norm(self.position - self.midpoint) < 0.5,
             },
             'navigate_to_other_room': {
-                'pre': lambda hl_param: True,
+                'pre': lambda hl_param: len([p for p in self.particles[~self.seen_particle_mask] if self.in_same_room(self.position, p)]) <= 0.1 * len([p for p in self.particles if self.in_same_room(self.position, p)]) or self.has_seen_target,
                 'post': lambda prev_hl_param, prev_state, hl_param: not self.in_same_room(self.position, prev_state[:2]) 
                             and (np.linalg.norm(self.position - np.array([6.0, 4.0])) < 0.5 if self.in_same_room(self.position, np.array([6.0, 4.0])) else np.linalg.norm(self.position - np.array([10.0, 4.0])) < 0.5),
             },

@@ -40,18 +40,10 @@ def retime_trajectory(plan, custom_rollout_logic, act_idx):
     retimed_actions.append(curr_action.copy() * 10)
     retimed_task_params.append(curr_task_param.copy())
 
-    # If this is the final action in the plan, add 5 timesteps of noop actions
-    if act_idx == len(plan.actions) - 1:
-        noop_action = np.array([0.0, 0.0])
-        noop_task_param = np.array([0.0, 0.0])
-        for _ in range(5):
-            retimed_actions.append(noop_action.copy())
-            retimed_task_params.append(noop_task_param.copy())
-
     return retimed_actions, retimed_task_params
 
 
-def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
+def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_object_select_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
     """
     Executes a single action from the plan.
     
@@ -81,6 +73,9 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     past_acts_list_idx_onehot = np.zeros(len(acts))
     if act_idx > 0 :
         past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
+    past_task_object_onehot = np.zeros(2, dtype=np.float32)
+    if task_object_select_hist_arr[-1] is not None:
+        past_task_object_onehot[int(task_object_select_hist_arr[-1][0])] = 1.0
     retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
 
     for idx in range(len(retimed_actions)):
@@ -90,7 +85,7 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         new_observation, reward, done, truncated, info = env.step(action)
         # trajectory retiming, to smoothen out trajectories
         actions.append(retimed_actions[idx])
-        observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
+        observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot]))
         past_action = action
         past_task_param = task_param
         past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
@@ -98,6 +93,8 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
         if save_frames and frames is not None:
             frames.append(env.render())
         task_hist_arr.append(acts_list_idx)
+        task_object_select = env.pln_ctx.get_task_object_select(plan.actions[act_idx])
+        task_object_select_hist_arr.append(task_object_select)
         observation = new_observation
     
     # add in no-ops
@@ -160,6 +157,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     
     obs_hist_arr = []
     task_hist_arr = []
+    task_object_select_hist_arr = []
     task_param_hist_arr = []
     frame_hist_arr = [] if save_frames else None
     actions_hist_arr = []
@@ -181,7 +179,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
                     print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
+            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
             
             env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
             if act_idx == len(plan.actions) - 1:
@@ -191,8 +189,8 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
 
         if plan_success:
             print('Execution monitoring rolled out successfully! (plan time: %.3fs)' % (_plan_elapsed,))
-            print(len(obs_hist_arr), len(task_hist_arr), len(task_param_hist_arr), len(actions_hist_arr))
-            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
+            print(len(obs_hist_arr), len(task_hist_arr), len(task_param_hist_arr), len(actions_hist_arr), len(task_object_select_hist_arr))
+            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
             return plan, env, sample_dict, frame_hist_arr
 
         else:
