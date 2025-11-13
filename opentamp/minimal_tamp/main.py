@@ -2596,6 +2596,7 @@ class RolloutServer():
                         'task_param': stats_dict.get('hl_param_history', [])[:cut],
                         'earliest_fail_idx': stats_dict.get('earliest_fail_idx', None),
                         'action': actions[:cut],
+                        'hl_selected_objects': stats_dict.get('hl_selected_objects_history', [])[:cut],
                         'timesteps': list(range(cut))
                     }
                     self.trajectory_dataset.add_success_trajectory(succ_payload)
