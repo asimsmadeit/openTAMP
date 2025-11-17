@@ -2364,25 +2364,25 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(512, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(512, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
         )
 
         # Small fusion MLP to combine both CNN features and vector
         # Input is now 2 * cnn_latent_dim (avg1 + avg2)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.LayerNorm(cnn_latent_dim * 2, elementwise_affine=True),
         )
