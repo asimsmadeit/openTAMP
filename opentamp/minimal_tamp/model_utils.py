@@ -2353,40 +2353,33 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(inplace=True),
         )
         
-        # Adaptive pooling layers for each CNN - output 8x8 grids
+        # Adaptive pooling layer for each CNN - output 8x8 grids (avg only)
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
-        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
         
         # Calculate the feature dimension after pooling
         # Each CNN outputs 96 channels, pooled to 8x8 = 96 * 8 * 8 = 6144 features per pooling type
         pooled_features_per_type = 96 * 8 * 8
         
-        # Networks for average and max pooling for each stream
+        # Projection networks for average-pooled features (deeper: 6144 -> 1024 -> cnn_latent_dim)
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.ReLU(inplace=True)
-        )
-        self.cnn_max_linear1 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.ReLU(inplace=True)
+            nn.Linear(pooled_features_per_type, 512),
+            nn.ReLU(inplace=True),
+            nn.Linear(512, cnn_latent_dim),
+            nn.ReLU(inplace=True),
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.ReLU(inplace=True)
-        )
-        self.cnn_max_linear2 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, cnn_latent_dim),
-            nn.ReLU(inplace=True)
+            nn.Linear(pooled_features_per_type, 512),
+            nn.ReLU(inplace=True),
+            nn.Linear(512, cnn_latent_dim),
+            nn.ReLU(inplace=True),
         )
 
         # Small fusion MLP to combine both CNN features and vector
-        # Input is now 4 * cnn_latent_dim (avg1 + max1 + avg2 + max2)
+        # Input is now 2 * cnn_latent_dim (avg1 + avg2)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 4, cnn_latent_dim * 2),
+            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.ReLU(inplace=True),
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
             nn.ReLU(inplace=True),
@@ -2503,26 +2496,20 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         img_feats1 = self.cnn_conv1(imgs1)  # [batch*seq, 96, H, W]
         img_feats2 = self.cnn_conv2(imgs2)  # [batch*seq, 96, H, W]
         
-        # Apply adaptive pooling to get 8x8 grids
+        # Apply adaptive avg pooling to get 8x8 grids
         avg_pooled1 = self.adaptive_avg_pool(img_feats1)  # [batch*seq, 96, 8, 8]
-        max_pooled1 = self.adaptive_max_pool(img_feats1)  # [batch*seq, 96, 8, 8]
         avg_pooled2 = self.adaptive_avg_pool(img_feats2)  # [batch*seq, 96, 8, 8]
-        max_pooled2 = self.adaptive_max_pool(img_feats2)  # [batch*seq, 96, 8, 8]
         
         # Flatten the pooled features
         avg_flat1 = avg_pooled1.flatten(1)  # [batch*seq, 96*8*8]
-        max_flat1 = max_pooled1.flatten(1)  # [batch*seq, 96*8*8]
         avg_flat2 = avg_pooled2.flatten(1)  # [batch*seq, 96*8*8]
-        max_flat2 = max_pooled2.flatten(1)  # [batch*seq, 96*8*8]
         
         # Pass through linear networks for each stream
         img_avg_latents1 = self.cnn_avg_linear1(avg_flat1).view(batch, seq, -1)
-        img_max_latents1 = self.cnn_max_linear1(max_flat1).view(batch, seq, -1)
         img_avg_latents2 = self.cnn_avg_linear2(avg_flat2).view(batch, seq, -1)
-        img_max_latents2 = self.cnn_max_linear2(max_flat2).view(batch, seq, -1)
 
         # Concatenate latent features
-        fusion_input = torch.cat([img_avg_latents1, img_max_latents1, img_avg_latents2, img_max_latents2], dim=-1)
+        fusion_input = torch.cat([img_avg_latents1, img_avg_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
