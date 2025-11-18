@@ -172,9 +172,14 @@
                 "active_timesteps": [0, 18]
             },
             {
+                "type": "AtRoomCenter",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [7, 7]
+            },
+            {
                 "type": "RobotInDoorway",
                 "args": ["?robot", "?door"],
-                "active_timesteps": [9, 9]
+                "active_timesteps": [10, 10]
             },
             {
                 "type": "RobotInRoom",
