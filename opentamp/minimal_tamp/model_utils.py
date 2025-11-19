@@ -1928,7 +1928,7 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -1966,6 +1966,37 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.Flatten(),
         )
 
+        # Parallel backbones using AdaptiveMaxPool in addition to AdaptiveAvgPool
+        self.cnn_conv1_max = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveMaxPool2d((8,8)),
+            nn.Flatten(),
+        )
+
+        self.cnn_conv2_max = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveMaxPool2d((8,8)),
+            nn.Flatten(),
+        )
+
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         
@@ -1985,13 +2016,27 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.SiLU(),
         )
 
-        # # Small fusion MLP to combine both CNN features and vector
+        # Linear heads for max-pooled branches
+        self.cnn_linear1_max = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
+        )
+
+        self.cnn_linear2_max = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
+        )
+
+        # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
+            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
             nn.SiLU(),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
         )
 
@@ -2077,10 +2122,20 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
-        img_feats1 = self.cnn_conv1(imgs1)
-        img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1).view(batch, seq, -1)
-        img_latents2 = self.cnn_linear2(img_feats2).view(batch, seq, -1)
+        # Average-pooled features
+        img_feats1_avg = self.cnn_conv1(imgs1)
+        img_feats2_avg = self.cnn_conv2(imgs2)
+        # Max-pooled features
+        img_feats1_max = self.cnn_conv1_max(imgs1)
+        img_feats2_max = self.cnn_conv2_max(imgs2)
+        # Project to latents
+        img_latents1_avg = self.cnn_linear1(img_feats1_avg).view(batch, seq, -1)
+        img_latents2_avg = self.cnn_linear2(img_feats2_avg).view(batch, seq, -1)
+        img_latents1_max = self.cnn_linear1_max(img_feats1_max).view(batch, seq, -1)
+        img_latents2_max = self.cnn_linear2_max(img_feats2_max).view(batch, seq, -1)
+        # Combine avg and max branches without changing downstream dims
+        img_latents1 = 0.5 * (img_latents1_avg + img_latents1_max)
+        img_latents2 = 0.5 * (img_latents2_avg + img_latents2_max)
         
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
@@ -2202,7 +2257,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, hidden_dim=128, vec_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256, vec_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2240,6 +2295,37 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.Flatten(),
         )
 
+        # Parallel backbones using AdaptiveMaxPool in addition to AdaptiveAvgPool
+        self.cnn_conv1_max = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveMaxPool2d((8,8)),
+            nn.Flatten(),
+        )
+
+        self.cnn_conv2_max = nn.Sequential(
+            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveMaxPool2d((8,8)),
+            nn.Flatten(),
+        )
+
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         
@@ -2258,13 +2344,26 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.SiLU(),
         )
 
-        # # Small fusion MLP to combine both CNN features and vector
+        # Linear heads for max-pooled branches
+        self.cnn_linear1_max = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
+        )
+        self.cnn_linear2_max = nn.Sequential(
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
+        )
+
+        # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
+            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
             nn.SiLU(),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(cnn_latent_dim, cnn_latent_dim),
             nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
         )
 
@@ -2315,10 +2414,20 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
-        img_feats1 = self.cnn_conv1(imgs1)
-        img_feats2 = self.cnn_conv2(imgs2)
-        img_latents1 = self.cnn_linear1(img_feats1)
-        img_latents2 = self.cnn_linear2(img_feats2)
+        # Average-pooled features
+        img_feats1_avg = self.cnn_conv1(imgs1)
+        img_feats2_avg = self.cnn_conv2(imgs2)
+        # Max-pooled features
+        img_feats1_max = self.cnn_conv1_max(imgs1)
+        img_feats2_max = self.cnn_conv2_max(imgs2)
+        # Project to latents
+        img_latents1_avg = self.cnn_linear1(img_feats1_avg)
+        img_latents2_avg = self.cnn_linear2(img_feats2_avg)
+        img_latents1_max = self.cnn_linear1_max(img_feats1_max)
+        img_latents2_max = self.cnn_linear2_max(img_feats2_max)
+        # Combine avg and max branches without changing downstream dims
+        img_latents1 = 0.5 * (img_latents1_avg + img_latents1_max)
+        img_latents2 = 0.5 * (img_latents2_avg + img_latents2_max)
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused = self.fusion_mlp(fusion_input)
@@ -2337,7 +2446,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.0, use_attention=False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.0, use_attention=False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2375,12 +2484,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         
         # Adaptive pooling layer for each CNN - output 8x8 grids (avg only)
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
+        # Additional AdaptiveMaxPool backbone
+        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
         
         # Calculate the feature dimension after pooling
         # Each CNN outputs 96 channels, pooled to 8x8 = 96 * 8 * 8 = 6144 features per pooling type
         pooled_features_per_type = 96 * 8 * 8
         
-        # Projection networks for average-pooled features (deeper: 6144 -> 1024 -> cnn_latent_dim)
+        # Projection networks for average-pooled features (deeper: 6144 -> 512 -> cnn_latent_dim)
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
@@ -2396,35 +2507,43 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.SiLU(),
         )
 
-        # Small fusion MLP to combine both CNN features and vector
-        # Input is now 2 * cnn_latent_dim (avg1 + avg2)
-        self.fusion_mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
+        # Projection networks for max-pooled features (same dims as avg path)
+        self.cnn_max_linear1 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
+            nn.Linear(pooled_features_per_type, 512),
             nn.SiLU(),
-            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
+            nn.Linear(512, cnn_latent_dim),
             nn.SiLU(),
-            nn.Linear(cnn_latent_dim * 2, cnn_latent_dim * 2),
-            nn.LayerNorm(cnn_latent_dim * 2, elementwise_affine=True),
+        )
+        self.cnn_max_linear2 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
+            nn.Linear(pooled_features_per_type, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
-        # LSTM over fused features concatenated with vec
-        self.lstm = nn.LSTM(cnn_latent_dim*2 + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        # Small fusion MLP to combine both CNN features (simplified)
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+        )
+
+        # LSTM over fused features concatenated with vec (adjusted dims for simplified fusion)
+        self.lstm = nn.LSTM(cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
         # Cross-temporal attention over fused embeddings (history-only)
         self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
-        self.k_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
-        self.v_proj = nn.Linear(cnn_latent_dim*2 + vec_dim, attention_dim, bias=False)
-
-        # RMS normalization layers for attention and hidden states (but NOT for fused embeddings)
-        self.hidden_rms_norm = nn.RMSNorm(lstm_hidden_dim, elementwise_affine=True)
-        self.attention_rms_norm = nn.RMSNorm(attention_dim, elementwise_affine=True)
+        self.q_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
 
         # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
         if self.use_attention:
             self.output_head = nn.Sequential(
-                nn.Linear(cnn_latent_dim * 2 + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.Linear(cnn_latent_dim + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
@@ -2432,7 +2551,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             )
         else:
             self.output_head = nn.Sequential(
-                nn.Linear(cnn_latent_dim * 2 + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.Linear(cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
@@ -2519,17 +2638,28 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # Apply adaptive avg pooling to get 8x8 grids
         avg_pooled1 = self.adaptive_avg_pool(img_feats1)  # [batch*seq, 96, 8, 8]
         avg_pooled2 = self.adaptive_avg_pool(img_feats2)  # [batch*seq, 96, 8, 8]
+        # Apply adaptive max pooling to get 8x8 grids
+        max_pooled1 = self.adaptive_max_pool(img_feats1)  # [batch*seq, 96, 8, 8]
+        max_pooled2 = self.adaptive_max_pool(img_feats2)  # [batch*seq, 96, 8, 8]
         
         # Flatten the pooled features
         avg_flat1 = avg_pooled1.flatten(1)  # [batch*seq, 96*8*8]
         avg_flat2 = avg_pooled2.flatten(1)  # [batch*seq, 96*8*8]
+        max_flat1 = max_pooled1.flatten(1)  # [batch*seq, 96*8*8]
+        max_flat2 = max_pooled2.flatten(1)  # [batch*seq, 96*8*8]
         
         # Pass through linear networks for each stream
         img_avg_latents1 = self.cnn_avg_linear1(avg_flat1).view(batch, seq, -1)
         img_avg_latents2 = self.cnn_avg_linear2(avg_flat2).view(batch, seq, -1)
+        img_max_latents1 = self.cnn_max_linear1(max_flat1).view(batch, seq, -1)
+        img_max_latents2 = self.cnn_max_linear2(max_flat2).view(batch, seq, -1)
+
+        # Combine avg and max branches per stream without changing downstream dims
+        img_latents1 = 0.5 * (img_avg_latents1 + img_max_latents1)
+        img_latents2 = 0.5 * (img_avg_latents2 + img_max_latents2)
 
         # Concatenate latent features
-        fusion_input = torch.cat([img_avg_latents1, img_avg_latents2], dim=-1)
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
@@ -2656,11 +2786,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_weights[b, :batch_length, :]  # [valid_T, T]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            # Apply RMS normalization to attention context
-            attn_context_norm = self.attention_rms_norm(attn_context)  # [B, T, A]
-            
-            # Apply RMS normalization to hidden states
-            seq_hidden_norm = self.hidden_rms_norm(seq_hidden)  # [B, T, H]
+            # Without RMS normalization: use raw attention context and hidden states
+            attn_context_norm = attn_context  # [B, T, A]
+            seq_hidden_norm = seq_hidden  # [B, T, H]
             
             if self.use_attention:
                 head_in_seq = torch.cat([attn_context_norm, fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, A + F + V + H]
@@ -2844,11 +2972,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
                     all_attention_vectors.append(batch_attention_vectors)
             
-            # Apply RMS normalization to attention context
-            last_attn_norm = self.attention_rms_norm(last_attn)  # [B, A]
-            
-            # Apply RMS normalization to hidden state
-            x_out_norm = self.hidden_rms_norm(x_out)  # [B, H]
+            # Without RMS normalization: use raw attention context and hidden state
+            last_attn_norm = last_attn  # [B, A]
+            x_out_norm = x_out  # [B, H]
             
             if self.use_attention:
                 x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec, x_out_norm], dim=-1)
