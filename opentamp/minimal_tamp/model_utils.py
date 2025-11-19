@@ -597,17 +597,23 @@ class ImagePairVecFusionTransformerNetMSE(nn.Module):
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
         self.cnn_linear2 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
         )
 
         self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, self.d_model))
@@ -754,17 +760,23 @@ class ImagePairVecFusionTransformerNetCrossEntropy(nn.Module):
         with torch.no_grad():
             n_flat = self.cnn_conv1(torch.zeros(1, img_shape[0], img_shape[1], img_shape[2])).shape[1]
         self.cnn_linear1 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
         self.cnn_linear2 = nn.Sequential(
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.LayerNorm(n_flat, elementwise_affine=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2 + vec_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
         )
 
         self.register_buffer("positional_encoding", self._create_positional_encoding(max_seq_len, self.d_model))
@@ -1959,24 +1971,28 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         
         self.cnn_linear1 = nn.Sequential(
             nn.LayerNorm(n_flat, elementwise_affine=True),
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
         self.cnn_linear2 = nn.Sequential(
             nn.LayerNorm(n_flat, elementwise_affine=True),
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
         )
 
         # LSTM over fused features concatenated with vec
@@ -2229,23 +2245,27 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         
         self.cnn_linear1 = nn.Sequential(
             nn.LayerNorm(n_flat, elementwise_affine=True),
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
         self.cnn_linear2 = nn.Sequential(
             nn.LayerNorm(n_flat, elementwise_affine=True),
-            nn.Linear(n_flat, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.Linear(n_flat, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim),
+            nn.SiLU(),
         )
 
         # # Small fusion MLP to combine both CNN features and vector
         self.fusion_mlp = nn.Sequential(
             nn.Linear(cnn_latent_dim * 2, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
             nn.Linear(cnn_latent_dim, cnn_latent_dim),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=False),
+            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
         )
 
         # Final MLP on fused features
