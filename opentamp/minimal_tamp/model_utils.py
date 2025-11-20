@@ -1957,10 +1957,9 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.ReLU(inplace=True),
         )
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
-        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
         # 96 channels pooled to 8x8
         pooled_features_per_type = 96 * 8 * 8
-        # Projection networks for avg and max pooled features
+        # Projection networks for avg-pooled features
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
@@ -1975,38 +1974,17 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.Linear(512, cnn_latent_dim),
             nn.SiLU(),
         )
-        self.cnn_max_linear1 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
-            nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
-            nn.SiLU(),
-        )
-        self.cnn_max_linear2 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
-            nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
-            nn.SiLU(),
-        )
 
     def forward(self, imgs1, imgs2):
         # imgs1/imgs2: [N, C, H, W]
         f1 = self.cnn_conv1(imgs1)
         f2 = self.cnn_conv2(imgs2)
-        # avg/max pool
+        # avg pool only
         avg1 = self.adaptive_avg_pool(f1).flatten(1)
         avg2 = self.adaptive_avg_pool(f2).flatten(1)
-        max1 = self.adaptive_max_pool(f1).flatten(1)
-        max2 = self.adaptive_max_pool(f2).flatten(1)
         # project
-        lat_avg1 = self.cnn_avg_linear1(avg1)
-        lat_avg2 = self.cnn_avg_linear2(avg2)
-        lat_max1 = self.cnn_max_linear1(max1)
-        lat_max2 = self.cnn_max_linear2(max2)
-        # combine branches
-        lat1 = 0.5 * (lat_avg1 + lat_max1)
-        lat2 = 0.5 * (lat_avg2 + lat_max2)
+        lat1 = self.cnn_avg_linear1(avg1)
+        lat2 = self.cnn_avg_linear2(avg2)
         return lat1, lat2
 
 
@@ -2437,7 +2415,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         
-        # Extract latents via shared backbone (avg+max pooled)
+        # Extract latents via shared backbone (avg pooled)
         lat1, lat2 = self.backbone(imgs1, imgs2)  # [batch*seq, F], [batch*seq, F]
         img_latents1 = lat1.view(batch, seq, -1)
         img_latents2 = lat2.view(batch, seq, -1)
