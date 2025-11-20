@@ -100,6 +100,16 @@ class FloorplanEnvTworoom(gym.Env):
         self._gl_vao_lines = None
         self._gl_vbo_points = None
         self._gl_vbo_lines = None
+        # Precompute noninteractive objects (grid spacing 2 in each room interior)
+        # Left room: x in {1,3,5,7}, y in {1,3,5,7}
+        # Right room: x in {9,11,13,15}, y in {1,3,5,7}
+        self.noninteractive_objects = []
+        for xi in [2.0, 4.0, 6.0]:
+            for yi in [2.0, 4.0, 6.0]:
+                self.noninteractive_objects.append(np.array([xi, yi], dtype=float))
+        for xi in [10.0, 12.0, 14.0]:
+            for yi in [2.0, 4.0, 6.0]:
+                self.noninteractive_objects.append(np.array([xi, yi], dtype=float))
 
     def compute_observation(self):
         # obs_arr = [self.position]
@@ -709,6 +719,7 @@ class FloorplanEnvTworoom(gym.Env):
         blue = (0, 0, 255)
         orange = (255, 165, 0)
         yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
+        gray = (120, 120, 120)
 
         # Fill background
         # Draw circles
@@ -732,7 +743,7 @@ class FloorplanEnvTworoom(gym.Env):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 2)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 6)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
         
@@ -809,6 +820,16 @@ class FloorplanEnvTworoom(gym.Env):
         # Blit the particle surface onto the main screen
         screen.blit(particle_surface, (0, 0))
 
+        # Draw noninteractive grid objects (egocentric view only)
+        if is_egocentric and hasattr(self, 'noninteractive_objects'):
+            obj_radius = 3
+            center_pos_left = np.array([4.0, 4.0], dtype=float)
+            center_pos_right = np.array([12.0, 4.0], dtype=float)
+            center_color = (0, 255, 255)  # cyan to distinguish center objects
+            for obj_pos in self.noninteractive_objects:
+                pixel_obj = tuple(self.get_pixel_position(obj_pos, sq_height, edge_width, is_egocentric))
+                color = center_color if (np.allclose(obj_pos, center_pos_left) or np.allclose(obj_pos, center_pos_right)) else gray
+                pygame.draw.circle(screen, color, pixel_obj, obj_radius)
 
         # grip_endpoints = self.get_gripper_endpoints()
         # pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)
@@ -992,6 +1013,10 @@ class FloorplanEnvTworoom(gym.Env):
                 x1, y1 = self._to_ndc_from_pixel(p1x, p1y, width, height)
                 wall_pts.extend([x0, y0, x1, y1])
             if len(wall_pts) > 0:
+                try:
+                    ctx.line_width = 3.0 if is_egocentric else 1.0
+                except Exception:
+                    pass
                 vbo_lines = ctx.buffer(np.asarray(wall_pts, dtype='f4').tobytes())
                 vao_lines = ctx.simple_vertex_array(self._gl_prog_lines, vbo_lines, 'in_pos')
                 self._gl_prog_lines['u_color'].value = (0.0, 0.0, 0.0, 1.0)
@@ -1020,6 +1045,22 @@ class FloorplanEnvTworoom(gym.Env):
                     vao_pts.render(mode=moderngl.POINTS)
                     vao_pts.release()
                     vbo_pts.release()
+
+            # 2b) Draw noninteractive grid objects (egocentric view only)
+            if is_egocentric and hasattr(self, 'noninteractive_objects') and self.noninteractive_objects:
+                static_positions_ndc = []
+                for obj_pos in self.noninteractive_objects:
+                    px, py = world_to_pixel(obj_pos)
+                    x, y = self._to_ndc_from_pixel(px, py, width, height)
+                    static_positions_ndc.extend([x, y])
+                if len(static_positions_ndc) > 0:
+                    vbo_stat = ctx.buffer(np.asarray(static_positions_ndc, dtype='f4').tobytes())
+                    vao_stat = ctx.simple_vertex_array(self._gl_prog_points, vbo_stat, 'in_pos')
+                    self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                    self._gl_prog_points['u_color'].value = (0.47, 0.47, 0.47, 1.0)  # gray
+                    vao_stat.render(mode=moderngl.POINTS)
+                    vao_stat.release()
+                    vbo_stat.release()
 
             # 3) Translucent view circle centered at agent (yellow, alpha=0.5)
             if is_egocentric or (not getattr(self, 'hide_position_in_fullview', False)):
@@ -1774,6 +1815,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         blue = (0, 0, 255)
         orange = (255, 165, 0)
         yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
+        gray = (120, 120, 120)
 
         # Fill background
         # Draw circles
@@ -1797,7 +1839,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         for wall in self.walls:
             interior = sq_height - 2 * edge_width
             if is_egocentric:
-                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 2 if sq_height == 64 else 4)
+                pygame.draw.line(screen, black, tuple((wall[0] - self.position + np.array([2., 2.])) * interior/4 + edge_width), tuple((wall[1] - self.position + np.array([2., 2.])) * interior/4 + edge_width), 6 if sq_height == 64 else 12)
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2 if sq_height == 64 else 4)
 
@@ -1831,6 +1873,12 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         # Blit the particle surface onto the main screen
         screen.blit(particle_surface, (0, 0))
 
+        # Draw noninteractive grid objects (egocentric view only)
+        if is_egocentric and hasattr(self, 'noninteractive_objects'):
+            obj_radius = 3 if sq_height == 64 else 5
+            for obj_pos in self.noninteractive_objects:
+                pixel_obj = tuple(self.get_pixel_position(obj_pos, sq_height, edge_width, is_egocentric))
+                pygame.draw.circle(screen, gray, pixel_obj, obj_radius)
 
         # grip_endpoints = self.get_gripper_endpoints()
         # pygame.draw.line(screen, black, circle_positions["blue"], circle_positions["blue"] + grip_endpoints[0] * (232/5), 2)

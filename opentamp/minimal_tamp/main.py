@@ -37,7 +37,7 @@ CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 30 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.8
 PROB_FAILURE_FEEDBACK = 0.5
-NO_NORM_VEC = True
+NO_NORM_VEC = False
 
 # min vs max value for training
 MIN_TRAIN_UPDATES_PER_MIN = 25
@@ -2073,11 +2073,17 @@ class ThreadSafeDataset(Dataset):
                 if len(s.shape) > 1:
                     # More sophisticated data augmentation for sequences
                     augmented_s = s.clone()
+                    # Add Gaussian noise with sigma=0.1
+                    noise = torch.normal(0, 0.1, size=augmented_s.shape)
+                    augmented_s = augmented_s + noise
                     
                     sequence_lengths.append(s.shape[0])
                 else:
                     # More sophisticated data augmentation for single states
                     augmented_s = s.clone()
+                    # Add Gaussian noise with sigma=0.1
+                    noise = torch.normal(0, 0.1, size=augmented_s.shape)
+                    augmented_s = augmented_s + noise
                     
                     # Convert to sequence of length 1
                     augmented_s = augmented_s.unsqueeze(0)
@@ -2134,7 +2140,10 @@ class ThreadSafeDataset(Dataset):
             # Add noise to non-sequential states
             noisy_states = []
             for s in selected_states:
-                noisy_states.append(s)
+                # Add Gaussian noise with sigma=0.1
+                noise = torch.normal(0, 0.1, size=s.shape)
+                noisy_s = s + noise
+                noisy_states.append(noisy_s)
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
 class ThreadSafeTrajectoryDataset:
