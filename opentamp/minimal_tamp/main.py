@@ -2074,16 +2074,16 @@ class ThreadSafeDataset(Dataset):
                     # More sophisticated data augmentation for sequences
                     augmented_s = s.clone()
                     # Add Gaussian noise with sigma=0.1
-                    noise = torch.normal(0, 0.1, size=augmented_s.shape)
-                    augmented_s = augmented_s + noise
+                    # noise = torch.normal(0, 0.0a, size=augmented_s.shape)
+                    # augmented_s = augmented_s + noise
                     
                     sequence_lengths.append(s.shape[0])
                 else:
                     # More sophisticated data augmentation for single states
                     augmented_s = s.clone()
                     # Add Gaussian noise with sigma=0.1
-                    noise = torch.normal(0, 0.1, size=augmented_s.shape)
-                    augmented_s = augmented_s + noise
+                    # noise = torch.normal(0, 0.0, size=augmented_s.shape)
+                    # augmented_s = augmented_s + noise
                     
                     # Convert to sequence of length 1
                     augmented_s = augmented_s.unsqueeze(0)
@@ -2141,8 +2141,8 @@ class ThreadSafeDataset(Dataset):
             noisy_states = []
             for s in selected_states:
                 # Add Gaussian noise with sigma=0.1
-                noise = torch.normal(0, 0.1, size=s.shape)
-                noisy_s = s + noise
+                # noise = torch.normal(0, 0.0, size=s.shape)
+                noisy_s = s
                 noisy_states.append(noisy_s)
             return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
 
