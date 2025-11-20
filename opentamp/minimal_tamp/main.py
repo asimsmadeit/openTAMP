@@ -3044,7 +3044,7 @@ class TrainServer():
                             if is_recurrent_model(self.model):
                                 if use_scaler:
                                     scaler.unscale_(optimizer)
-                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
+                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                             if use_scaler:
                                 scaler.step(optimizer)
                                 scaler.update()
