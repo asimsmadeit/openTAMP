@@ -1926,7 +1926,6 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
         return normalized.mean()
 
 
-
 class PairCNNBackboneDualPool(nn.Module):
     def __init__(self, img_shape, cnn_latent_dim):
         super().__init__()
@@ -1957,6 +1956,7 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.ReLU(inplace=True),
         )
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
+        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
         # 96 channels pooled to 8x8
         pooled_features_per_type = 96 * 8 * 8
         # Projection networks for avg-pooled features
@@ -1964,14 +1964,29 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(512, cnn_latent_dim // 2),
             nn.SiLU(),
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
             nn.Linear(pooled_features_per_type, 512),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(512, cnn_latent_dim // 2),
+            nn.SiLU(),
+        )
+        # Projection networks for max-pooled features
+        self.cnn_max_linear1 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
+            nn.Linear(pooled_features_per_type, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim // 2),
+            nn.SiLU(),
+        )
+        self.cnn_max_linear2 = nn.Sequential(
+            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
+            nn.Linear(pooled_features_per_type, 512),
+            nn.SiLU(),
+            nn.Linear(512, cnn_latent_dim // 2),
             nn.SiLU(),
         )
 
@@ -1979,12 +1994,19 @@ class PairCNNBackboneDualPool(nn.Module):
         # imgs1/imgs2: [N, C, H, W]
         f1 = self.cnn_conv1(imgs1)
         f2 = self.cnn_conv2(imgs2)
-        # avg pool only
+        # avg and max pool
         avg1 = self.adaptive_avg_pool(f1).flatten(1)
         avg2 = self.adaptive_avg_pool(f2).flatten(1)
+        max1 = self.adaptive_max_pool(f1).flatten(1)
+        max2 = self.adaptive_max_pool(f2).flatten(1)
         # project
-        lat1 = self.cnn_avg_linear1(avg1)
-        lat2 = self.cnn_avg_linear2(avg2)
+        lat_avg1 = self.cnn_avg_linear1(avg1)
+        lat_avg2 = self.cnn_avg_linear2(avg2)
+        lat_max1 = self.cnn_max_linear1(max1)
+        lat_max2 = self.cnn_max_linear2(max2)
+        # concatenate avg and max features for each image
+        lat1 = torch.cat([lat_avg1, lat_max1], dim=-1)
+        lat2 = torch.cat([lat_avg2, lat_max2], dim=-1)
         return lat1, lat2
 
 
