@@ -2250,18 +2250,18 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
-            nn.SiLU(),
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 *cnn_latent_dim, elementwise_affine=True),
         )
 
         # Final MLP on fused features
         self.mlp = nn.Sequential(
-            nn.Linear(cnn_latent_dim + vec_dim, hidden_dim),
+            nn.Linear(2 * cnn_latent_dim + vec_dim, hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(hidden_dim, hidden_dim),
             nn.ReLU(inplace=True),
