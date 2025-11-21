@@ -1989,7 +1989,7 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2001,18 +2001,22 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.Linear(2 * cnn_latent_dim, 2* cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
         # LSTM over fused features concatenated with vec
-        self.lstm = nn.LSTM(cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
         # Output head consumes [seq_hidden, fused, vec]
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.ReLU(inplace=True),
@@ -2226,6 +2230,10 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
             nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
             nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
         )
 
@@ -2295,7 +2303,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.0, use_attention=False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.0, use_attention=False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2309,25 +2317,29 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         # Small fusion MLP to combine both CNN features (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim, cnn_latent_dim),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
-            nn.LayerNorm(cnn_latent_dim, elementwise_affine=True),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
         # LSTM over fused features concatenated with vec (adjusted dims for simplified fusion)
-        self.lstm = nn.LSTM(cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
         # Cross-temporal attention over fused embeddings (history-only)
         self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
-        self.k_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
-        self.v_proj = nn.Linear(cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.q_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
 
         # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
         if self.use_attention:
             self.output_head = nn.Sequential(
-                nn.Linear(cnn_latent_dim + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.Linear(2 * cnn_latent_dim + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
@@ -2335,7 +2347,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             )
         else:
             self.output_head = nn.Sequential(
-                nn.Linear(cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.Linear(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
                 nn.ReLU(inplace=True),
