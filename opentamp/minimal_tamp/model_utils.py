@@ -2200,7 +2200,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     padded = c.unsqueeze(0)
                 padded_chunks.append(padded)
             chunk_batch = torch.cat(padded_chunks, dim=0)
-            chunk_len_t = torch.tensor(chunk_lengths, device=lstm_in.device, dtype=torch.long)
+            chunk_len_t = torch.tensor(chunk_lengths, dtype=torch.long)  # CPU as required by pack_padded_sequence
             chunk_packed = pack_padded_sequence(chunk_batch, torch.clamp(chunk_len_t, min=1), batch_first=True, enforce_sorted=False)
             if (h_chunks_in is not None) and (c_chunks_in is not None):
                 try:
@@ -2624,7 +2624,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     padded = c.unsqueeze(0)
                 padded_chunks.append(padded)
             chunk_batch = torch.cat(padded_chunks, dim=0)
-            chunk_len_t = torch.tensor(chunk_lengths, device=lstm_input.device, dtype=torch.long)
+            chunk_len_t = torch.tensor(chunk_lengths, dtype=torch.long)  # CPU as required by pack_padded_sequence
             chunk_packed = pack_padded_sequence(chunk_batch, torch.clamp(chunk_len_t, min=1), batch_first=True, enforce_sorted=False)
             if (h_chunks_in is not None) and (c_chunks_in is not None):
                 try:
