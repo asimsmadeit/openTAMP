@@ -300,11 +300,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         hl_context_logits_history = context_scores_hist
                         keys_hist = hl_hidden_cell_tuple[3] if len(hl_hidden_cell_tuple) >= 4 else None
                         values_hist = hl_hidden_cell_tuple[4] if len(hl_hidden_cell_tuple) >= 5 else None
-                        # Preserve any extras returned by the model (e.g., chunk LSTM hidden, recent/segment buffers)
-                        if len(hl_hidden_cell_tuple) > 5:
-                            hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history, keys_hist, values_hist) + tuple(hl_hidden_cell_tuple[5:])
-                        else:
-                            hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history, keys_hist, values_hist)
+                        hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history, keys_hist, values_hist)
                 except Exception:
                     pass
             else:

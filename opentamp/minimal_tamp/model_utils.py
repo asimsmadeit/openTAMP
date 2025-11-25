@@ -2021,32 +2021,24 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # Shared backbone (avg + max pool over common conv features)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
 
-        # # Small fusion MLP to combine CNN features and vector (vec included in fusion)
+        # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim + vec_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(2 * cnn_latent_dim, 2* cnn_latent_dim),
-            nn.SiLU(),
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
-        # Dual LSTMs:
-        # - recent: fixed buffer over last 20 timesteps (no chunking)
-        # - chunks: average pool over 10-timestep chunks from full history, excluding current chunk
-        self.lstm_recent = nn.LSTM(2 * cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.lstm_chunks = nn.LSTM(2 * cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        # Back-compat attribute so external code can detect "recurrent"
-        self.lstm = self.lstm_recent
+        # LSTM over fused features concatenated with vec
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Output head consumes [recent_hidden, chunk_hidden, fused]
+        # Output head consumes [seq_hidden, fused, vec]
         self.output_head = nn.Sequential(
-            nn.Linear((2 * lstm_hidden_dim) + (2 * cnn_latent_dim), lstm_hidden_dim),
-            nn.ReLU(inplace=True),
+            nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Dropout(p=0.2),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
+            nn.Dropout(p=0.2),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
         self.lr = 3e-4
@@ -2122,113 +2114,33 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         lat1, lat2 = self.backbone(imgs1, imgs2)
         img_latents1 = lat1.view(batch, seq, -1)
         img_latents2 = lat2.view(batch, seq, -1)
-        # Fusion includes vec
-        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        
+
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
-        lstm_in = self.lstm_input_dropout(fused_features)
+        # Build LSTM input from concatenated fused features and vec
+        lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        # --- recent path ---
-        if sequence_predict:
-            # Use entire fused sequence during training for efficiency
-            if packed:
-                recent_packed = pack_padded_sequence(lstm_in, lengths, batch_first=True, enforce_sorted=False)
-                recent_out, (h_recent, c_recent) = self.lstm_recent(recent_packed)
-                recent_out_post, _ = pad_packed_sequence(recent_out, batch_first=True)
+        if packed:
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
             else:
-                recent_out_post, (h_recent, c_recent) = self.lstm_recent(lstm_in)
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
         else:
-            # Single-step: restrict to last 20 valid timesteps
-            batch_indices = torch.arange(batch, device=x_unpacked.device)
-            last_valid_indices = lengths - 1
-            h_recent, c_recent = None, None
-            # Initialize placeholder for per-step output (only last matters)
-            recent_last_hidden = []
-            for b in range(batch):
-                L = int(lengths[b].item())
-                start = max(0, L - 20)
-                seg = lstm_in[b:b+1, start:L, :]
-                if seg.shape[1] == 0:
-                    h_b = torch.zeros((self.lstm_recent.num_layers, 1, self.lstm_recent.hidden_size), device=seg.device, dtype=seg.dtype)
-                    c_b = torch.zeros_like(h_b)
-                    recent_last_hidden.append(h_b[-1].clone())
-                    h_recent = h_b if h_recent is None else h_recent
-                    c_recent = c_b if c_recent is None else c_recent
-                    continue
-                out_b, (h_b, c_b) = self.lstm_recent(seg)
-                recent_last_hidden.append(h_b[-1].clone())
-                h_recent = h_b if h_recent is None else h_recent
-                c_recent = c_b if c_recent is None else c_recent
-            recent_out_post = None  # not needed in single-step branch
-
-        # --- chunks path ---
-        # average-pool over 10-step chunks from full history, excluding current chunk
-        h_chunks_in, c_chunks_in = None, None
-        if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 4:
-            try:
-                h_chunks_in = hidden_cell_tuple[-4]
-                c_chunks_in = hidden_cell_tuple[-3]
-            except Exception:
-                h_chunks_in, c_chunks_in = None, None
-        chunk_seqs = []
-        chunk_lengths = []
-        for b in range(batch):
-            L = int(lengths[b].item())
-            n_prev_chunks = max(0, (L - 1) // 10)
-            if n_prev_chunks == 0:
-                chunk_seqs.append(lstm_in.new_zeros((1, lstm_in.shape[-1])))
-                chunk_lengths.append(0)
-                continue
-            means = []
-            for k in range(n_prev_chunks):
-                s = k * 10
-                e = s + 10
-                means.append(lstm_in[b, s:e, :].mean(dim=0, keepdim=True))
-            chunk_seqs.append(torch.cat(means, dim=0).unsqueeze(0))
-            chunk_lengths.append(n_prev_chunks)
-        max_chunks = max([int(c) for c in chunk_lengths]) if len(chunk_lengths) > 0 else 0
-        if max_chunks > 0:
-            padded_chunks = []
-            for i, cs in enumerate(chunk_seqs):
-                if chunk_lengths[i] == 0:
-                    padded = lstm_in.new_zeros((1, max_chunks, lstm_in.shape[-1]))
-                else:
-                    c = cs.squeeze(0)
-                    pad_len = max_chunks - c.shape[0]
-                    if pad_len > 0:
-                        pad = lstm_in.new_zeros((pad_len, lstm_in.shape[-1]))
-                        c = torch.cat([c, pad], dim=0)
-                    padded = c.unsqueeze(0)
-                padded_chunks.append(padded)
-            chunk_batch = torch.cat(padded_chunks, dim=0)
-            chunk_len_t = torch.tensor(chunk_lengths, dtype=torch.long)  # CPU as required by pack_padded_sequence
-            chunk_packed = pack_padded_sequence(chunk_batch, torch.clamp(chunk_len_t, min=1), batch_first=True, enforce_sorted=False)
-            if (h_chunks_in is not None) and (c_chunks_in is not None):
-                try:
-                    chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed, (h_chunks_in, c_chunks_in))
-                except Exception:
-                    chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed)
+            if hidden_cell_tuple is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
             else:
-                chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed)
-            chunk_out_post, _ = pad_packed_sequence(chunk_out, batch_first=True, total_length=max_chunks)
-        else:
-            h_chunks = torch.zeros((self.lstm_chunks.num_layers, batch, self.lstm_chunks.hidden_size), device=lstm_in.device, dtype=lstm_in.dtype)
-            c_chunks = torch.zeros_like(h_chunks)
-            chunk_out_post = lstm_in.new_zeros((batch, 1, self.lstm_chunks.hidden_size))
-            chunk_len_t = torch.zeros((batch,), dtype=torch.long, device=lstm_in.device)
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
 
         if sequence_predict:
             # Produce per-timestep outputs [B, T, output_dim]
-            # Map chunk states to each timestep: for timestep t use chunk index (t//10 - 1)
-            recent_seq = recent_out_post  # [B, T, H]
-            chunk_timestep = lstm_in.new_zeros((batch, seq, self.lstm_chunks.hidden_size))
-            for b in range(batch):
-                L = int(lengths[b].item())
-                for t in range(L):
-                    prev_chunk_idx = (t // 10) - 1
-                    if prev_chunk_idx >= 0 and prev_chunk_idx < int(chunk_len_t[b].item()):
-                        chunk_timestep[b, t, :] = chunk_out_post[b, prev_chunk_idx, :]
-            seq_hidden_combined = torch.cat([recent_seq, chunk_timestep], dim=-1)  # [B, T, 2H]
-            head_in_seq = torch.cat([seq_hidden_combined, fused_features], dim=-1)  # [B, T, 2H + F]
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            seq_hidden = lstm_out_post  # [B, T, H]
+            head_in_seq = torch.cat([seq_hidden, fused_features, vec], dim=-1)  # [B, T, H + F + V]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2236,55 +2148,26 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if added_batch_dim:
                 out_seq = out_seq.squeeze(0)
             if return_tuple:
-                # Build buffers to persist
-                recent_buf = []
-                curr_chunk_buf = []
-                for b in range(batch):
-                    L = int(lengths[b].item())
-                    start_recent = max(0, L - 20)
-                    recent_buf.append(lstm_in[b, start_recent:L, :].detach().cpu().numpy())
-                    # current (incomplete) chunk content
-                    curr_idx = (L // 10)
-                    s = curr_idx * 10
-                    if s < L:
-                        curr_chunk_buf.append(lstm_in[b, s:L, :].detach().cpu().numpy())
-                    else:
-                        curr_chunk_buf.append(lstm_in.new_zeros((0, lstm_in.shape[-1])).detach().cpu().numpy())
-                return out_seq, (h_recent, c_recent, h_chunks, c_chunks, recent_buf, curr_chunk_buf)
+                return out_seq, (h_n, c_n)
             return out_seq
         else:
             # Original single-step output using last hidden and last fused features
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            x_out = lstm_out_post
+            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1
-            # recent: last step hidden captured in recent_last_hidden
-            x_recent = torch.stack(recent_last_hidden, dim=0)
-            # chunk: use prev chunk index
-            x_chunk = torch.zeros((batch, self.lstm_chunks.hidden_size), device=x_unpacked.device, dtype=lstm_in.dtype)
-            for b in range(batch):
-                L = int(lengths[b].item())
-                prev_chunk_idx = (L - 1) // 10 - 1
-                if max_chunks > 0 and prev_chunk_idx >= 0 and prev_chunk_idx < int(chunk_len_t[b].item()):
-                    x_chunk[b, :] = chunk_out_post[b, prev_chunk_idx, :]
             last_fused = fused_features[batch_indices, last_valid_indices, :]
-            x_out_with_skip = torch.cat([x_recent, x_chunk, last_fused], dim=-1)
+            last_vec = vec[batch_indices, last_valid_indices, :]
+            x_out_with_skip = torch.cat([x_out, last_fused, last_vec], dim=-1)
             output = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 output = output.squeeze(0)
             if return_tuple:
-                # Build buffers to persist
-                recent_buf = []
-                curr_chunk_buf = []
-                for b in range(batch):
-                    L = int(lengths[b].item())
-                    start_recent = max(0, L - 20)
-                    recent_buf.append(lstm_in[b, start_recent:L, :].detach().cpu().numpy())
-                    curr_idx = (L // 10)
-                    s = curr_idx * 10
-                    if s < L:
-                        curr_chunk_buf.append(lstm_in[b, s:L, :].detach().cpu().numpy())
-                    else:
-                        curr_chunk_buf.append(lstm_in.new_zeros((0, lstm_in.shape[-1])).detach().cpu().numpy())
-                return output, (h_recent, c_recent, h_chunks, c_chunks, recent_buf, curr_chunk_buf)
+                return output, (h_n, c_n)
             return output
 
     def predict_as_discrete(self, x, is_sequential=True):
@@ -2365,20 +2248,17 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
-            nn.LayerNorm(2 *cnn_latent_dim, elementwise_affine=True),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
         # Final MLP on fused features
         self.mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim + vec_dim, hidden_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
+            nn.Dropout(p=0.2),
             nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(inplace=True),
+            nn.SiLU(),
+            nn.Dropout(p=0.2),
             nn.Linear(hidden_dim, output_dim)
         )
         self.lr = 3e-4
@@ -2451,47 +2331,41 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # Shared backbone (avg + max pool over common conv features)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
 
-        # Small fusion MLP to combine CNN features and vec (vec included in fusion)
+        # Small fusion MLP to combine both CNN features (simplified)
         self.fusion_mlp = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim + vec_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
-            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.SiLU(),
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
-        # Dual LSTMs:
-        # - recent: fixed buffer over last 20 timesteps (no chunking)
-        # - chunks: average pool over 10-timestep chunks from full history, excluding current chunk
-        self.lstm_recent = nn.LSTM(2 * cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.lstm_chunks = nn.LSTM(2 * cnn_latent_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        # Back-compat attribute so external code can detect "recurrent"
-        self.lstm = self.lstm_recent
+        # LSTM over fused features concatenated with vec (adjusted dims for simplified fusion)
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
         # Cross-temporal attention over fused embeddings (history-only)
         self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(2 * cnn_latent_dim, attention_dim, bias=False)
-        self.k_proj = nn.Linear(2 * cnn_latent_dim, attention_dim, bias=False)
-        self.v_proj = nn.Linear(2 * cnn_latent_dim, attention_dim, bias=False)
+        self.q_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.k_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
+        self.v_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
 
-        # Output head consumes [fused, (attention), recent_hidden, chunk_hidden]
+        # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
         if self.use_attention:
             self.output_head = nn.Sequential(
-                nn.Linear(2 * cnn_latent_dim + attention_dim + (2 * lstm_hidden_dim), lstm_hidden_dim),
-                nn.ReLU(inplace=True),
+                nn.Linear(2 * cnn_latent_dim + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.SiLU(),
+                nn.Dropout(p=0.2),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-                nn.ReLU(inplace=True),
+                nn.SiLU(),
+                nn.Dropout(p=0.2),
                 nn.Linear(lstm_hidden_dim, output_dim)
             )
         else:
             self.output_head = nn.Sequential(
-                nn.Linear(2 * cnn_latent_dim + (2 * lstm_hidden_dim), lstm_hidden_dim),
-                nn.ReLU(inplace=True),
+                nn.Linear(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+                nn.SiLU(),
+                nn.Dropout(p=0.2),
                 nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-                nn.ReLU(inplace=True),
+                nn.SiLU(),
+                nn.Dropout(p=0.2),
                 nn.Linear(lstm_hidden_dim, output_dim)
         )
         self.lr = 3e-4
@@ -2572,89 +2446,39 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         lat1, lat2 = self.backbone(imgs1, imgs2)  # [batch*seq, F], [batch*seq, F]
         img_latents1 = lat1.view(batch, seq, -1)
         img_latents2 = lat2.view(batch, seq, -1)
-        fusion_input = torch.cat([img_latents1, img_latents2, vec], dim=-1)
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused_features = self.fusion_mlp(fusion_input)
-        lstm_input = self.lstm_input_dropout(fused_features)
+        lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        # Hidden states (use only chunk hidden as persistent; recent uses explicit buffer)
-        recent_hidden = None  # do not consume hidden state for recent path
-        if packed:
-            recent_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            recent_out, (h_recent, c_recent) = self.lstm_recent(recent_packed)
-            recent_out_post, _ = pad_packed_sequence(recent_out, batch_first=True)
-        else:
-            recent_out_post, (h_recent, c_recent) = self.lstm_recent(lstm_input)
-
-        # chunks path: compute chunk means excluding current chunk
-        h_chunks_in, c_chunks_in = None, None
-        if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 4:
-            try:
-                h_chunks_in = hidden_cell_tuple[-4]
-                c_chunks_in = hidden_cell_tuple[-3]
-            except Exception:
-                h_chunks_in, c_chunks_in = None, None
-        chunk_seqs = []
-        chunk_lengths = []
-        for b in range(batch):
-            L = int(lengths[b].item())
-            n_prev_chunks = max(0, (L - 1) // 10)
-            if n_prev_chunks == 0:
-                chunk_seqs.append(lstm_input.new_zeros((1, lstm_input.shape[-1])))
-                chunk_lengths.append(0)
-                continue
-            means = []
-            for k in range(n_prev_chunks):
-                s = k * 10
-                e = s + 10
-                means.append(lstm_input[b, s:e, :].mean(dim=0, keepdim=True))
-            chunk_seqs.append(torch.cat(means, dim=0).unsqueeze(0))
-            chunk_lengths.append(n_prev_chunks)
-        max_chunks = max([int(c) for c in chunk_lengths]) if len(chunk_lengths) > 0 else 0
-        if max_chunks > 0:
-            padded_chunks = []
-            for i, cs in enumerate(chunk_seqs):
-                if chunk_lengths[i] == 0:
-                    padded = lstm_input.new_zeros((1, max_chunks, lstm_input.shape[-1]))
-                else:
-                    c = cs.squeeze(0)
-                    pad_len = max_chunks - c.shape[0]
-                    if pad_len > 0:
-                        pad = lstm_input.new_zeros((pad_len, lstm_input.shape[-1]))
-                        c = torch.cat([c, pad], dim=0)
-                    padded = c.unsqueeze(0)
-                padded_chunks.append(padded)
-            chunk_batch = torch.cat(padded_chunks, dim=0)
-            chunk_len_t = torch.tensor(chunk_lengths, dtype=torch.long)  # CPU as required by pack_padded_sequence
-            chunk_packed = pack_padded_sequence(chunk_batch, torch.clamp(chunk_len_t, min=1), batch_first=True, enforce_sorted=False)
-            if (h_chunks_in is not None) and (c_chunks_in is not None):
-                try:
-                    chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed, (h_chunks_in, c_chunks_in))
-                except Exception:
-                    chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed)
+        # Allow hidden_cell_tuple to optionally include a third element (e.g., context history)
+        lstm_hidden = None
+        if hidden_cell_tuple is not None:
+            if isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 2:
+                lstm_hidden = (hidden_cell_tuple[0], hidden_cell_tuple[1])
             else:
-                chunk_out, (h_chunks, c_chunks) = self.lstm_chunks(chunk_packed)
-            chunk_out_post, _ = pad_packed_sequence(chunk_out, batch_first=True, total_length=max_chunks)
+                lstm_hidden = hidden_cell_tuple
+        if packed:
+            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
+            if lstm_hidden is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, lstm_hidden)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
         else:
-            h_chunks = torch.zeros((self.lstm_chunks.num_layers, batch, self.lstm_chunks.hidden_size), device=lstm_input.device, dtype=lstm_input.dtype)
-            c_chunks = torch.zeros_like(h_chunks)
-            chunk_out_post = lstm_input.new_zeros((batch, 1, self.lstm_chunks.hidden_size))
-            chunk_len_t = torch.zeros((batch,), dtype=torch.long, device=lstm_input.device)
+            if lstm_hidden is not None:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input, lstm_hidden)
+            else:
+                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
 
         if sequence_predict:
             # Produce per-timestep logits [B, T, C]
-            seq_hidden_recent = recent_out_post  # [B, T, H]
-            # Map chunk hidden to timesteps
-            chunk_timestep = lstm_input.new_zeros((batch, seq, self.lstm_chunks.hidden_size))
-            for b in range(batch):
-                L = int(lengths[b].item())
-                for t in range(L):
-                    prev_chunk_idx = (t // 10) - 1
-                    if prev_chunk_idx >= 0 and prev_chunk_idx < int(chunk_len_t[b].item()):
-                        chunk_timestep[b, t, :] = chunk_out_post[b, prev_chunk_idx, :]
-            seq_hidden = torch.cat([seq_hidden_recent, chunk_timestep], dim=-1)  # [B, T, 2H]
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            seq_hidden = lstm_out_post  # [B, T, H]
             
-            # Use fused embeddings directly for attention (already layer-normed inside fusion)
-            fused_with_vec = lstm_input  # [B, T, F]
+            # Use fused embeddings directly for attention (no RMS norm since images are already layer-normed)
+            fused_with_vec = lstm_input  # [B, T, F+V]
             
             # Cross-temporal attention (causal, length-masked): attend over past fused embeddings only
             B, T, _ = fused_with_vec.shape
@@ -2751,12 +2575,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             # Without RMS normalization: use raw attention context and hidden states
             attn_context_norm = attn_context  # [B, T, A]
-            seq_hidden_norm = seq_hidden  # [B, T, 2H]
+            seq_hidden_norm = seq_hidden  # [B, T, H]
             
             if self.use_attention:
-                head_in_seq = torch.cat([attn_context_norm, fused_features, seq_hidden_norm], dim=-1)  # [B, T, A + F + 2H]
+                head_in_seq = torch.cat([attn_context_norm, fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, A + F + V + H]
             else:
-                head_in_seq = torch.cat([fused_features, seq_hidden_norm], dim=-1)  # [B, T, F + 2H]
+                head_in_seq = torch.cat([fused_features, vec, seq_hidden_norm], dim=-1)  # [B, T, F + V + H]
             B, T, D = head_in_seq.shape
             head_in_flat = head_in_seq.reshape(B * T, D)
             out_flat = self.output_head(head_in_flat)
@@ -2768,52 +2592,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             if return_last_attention:
                 if return_tuple:
-                    # Persist buffers
-                    recent_buf = []
-                    curr_chunk_buf = []
-                    for b in range(batch):
-                        L = int(lengths[b].item())
-                        start_recent = max(0, L - 20)
-                        recent_buf.append(lstm_input[b, start_recent:L, :].detach().cpu().numpy())
-                        curr_idx = (L // 10)
-                        s = curr_idx * 10
-                        if s < L:
-                            curr_chunk_buf.append(lstm_input[b, s:L, :].detach().cpu().numpy())
-                        else:
-                            curr_chunk_buf.append(lstm_input.new_zeros((0, lstm_input.shape[-1])).detach().cpu().numpy())
-                    return logits_seq, (h_recent, c_recent, context_scores_hist, None, None, h_chunks, c_chunks, recent_buf, curr_chunk_buf), all_attention_vectors
+                    return logits_seq, (h_n, c_n, context_scores_hist), all_attention_vectors
                 else:
                     return logits_seq, all_attention_vectors
             elif return_tuple:
-                recent_buf = []
-                curr_chunk_buf = []
-                for b in range(batch):
-                    L = int(lengths[b].item())
-                    start_recent = max(0, L - 20)
-                    recent_buf.append(lstm_input[b, start_recent:L, :].detach().cpu().numpy())
-                    curr_idx = (L // 10)
-                    s = curr_idx * 10
-                    if s < L:
-                        curr_chunk_buf.append(lstm_input[b, s:L, :].detach().cpu().numpy())
-                    else:
-                        curr_chunk_buf.append(lstm_input.new_zeros((0, lstm_input.shape[-1])).detach().cpu().numpy())
-                return logits_seq, (h_recent, c_recent, context_scores_hist, None, None, h_chunks, c_chunks, recent_buf, curr_chunk_buf)
+                return logits_seq, (h_n, c_n, context_scores_hist)
             return logits_seq
         else:
             # Original single-step logits using last hidden and last fused features
-            x_recent = h_recent[-1] if hasattr(h_recent, 'shape') else recent_out_post[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)]
+            if packed:
+                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
+            else:
+                lstm_out_post = lstm_out
+            x_out = lstm_out_post
+            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
             batch_indices = torch.arange(batch, device=x_unpacked.device)
             last_valid_indices = lengths - 1
-            last_fused = fused_features[batch_indices, last_valid_indices, :]  # [B, F]
-            # chunk feature for last timestep: use previous chunk index
-            x_chunk = torch.zeros((batch, self.lstm_chunks.hidden_size), device=x_unpacked.device, dtype=lstm_input.dtype)
-            for b in range(batch):
-                L = int(lengths[b].item())
-                prev_chunk_idx = (L - 1) // 10 - 1
-                if prev_chunk_idx >= 0 and max_chunks > 0 and prev_chunk_idx < int(chunk_len_t[b].item()):
-                    x_chunk[b, :] = chunk_out_post[b, prev_chunk_idx, :]
+            last_fused = fused_features[batch_indices, last_valid_indices, :]
+            last_vec = vec[batch_indices, last_valid_indices, :]
             # Compute attention context for the final valid timestep per sequence
-            fused_with_vec = lstm_input  # [B, T, F]
+            fused_with_vec = lstm_input  # [B, T, F+V]
             
             B2, T2, _ = fused_with_vec.shape
             A = self.attention_dim
@@ -2963,12 +2761,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             # Without RMS normalization: use raw attention context and hidden state
             last_attn_norm = last_attn  # [B, A]
-            x_out_recent = x_recent  # [B, H]
+            x_out_norm = x_out  # [B, H]
             
             if self.use_attention:
-                x_out_with_skip = torch.cat([last_attn_norm, last_fused, x_chunk, x_out_recent], dim=-1)
+                x_out_with_skip = torch.cat([last_attn_norm, last_fused, last_vec, x_out_norm], dim=-1)
             else:
-                x_out_with_skip = torch.cat([last_fused, x_chunk, x_out_recent], dim=-1)
+                x_out_with_skip = torch.cat([last_fused, last_vec, x_out_norm], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
@@ -2977,41 +2775,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             
             if return_last_attention:
                 if return_tuple:
-                    # Persist buffers
-                    recent_buf = []
-                    curr_chunk_buf = []
-                    for b in range(batch):
-                        L = int(lengths[b].item())
-                        start_recent = max(0, L - 20)
-                        recent_buf.append(lstm_input[b, start_recent:L, :].detach().cpu().numpy())
-                        curr_idx = (L // 10)
-                        s = curr_idx * 10
-                        if s < L:
-                            curr_chunk_buf.append(lstm_input[b, s:L, :].detach().cpu().numpy())
-                        else:
-                            curr_chunk_buf.append(lstm_input.new_zeros((0, lstm_input.shape[-1])).detach().cpu().numpy())
-                    return logits, (h_recent, c_recent, context_scores_hist, keys_hist_out, values_hist_out, h_chunks, c_chunks, recent_buf, curr_chunk_buf), all_attention_vectors
+                    return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out), all_attention_vectors
                 else:
                     return logits, all_attention_vectors
             elif return_tuple:
-                recent_buf = []
-                curr_chunk_buf = []
-                for b in range(batch):
-                    L = int(lengths[b].item())
-                    start_recent = max(0, L - 20)
-                    recent_buf.append(lstm_input[b, start_recent:L, :].detach().cpu().numpy())
-                    curr_idx = (L // 10)
-                    s = curr_idx * 10
-                    if s < L:
-                        curr_chunk_buf.append(lstm_input[b, s:L, :].detach().cpu().numpy())
-                    else:
-                        curr_chunk_buf.append(lstm_input.new_zeros((0, lstm_input.shape[-1])).detach().cpu().numpy())
-                return logits, (h_recent, c_recent, context_scores_hist, keys_hist_out, values_hist_out, h_chunks, c_chunks, recent_buf, curr_chunk_buf)
+                return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
             return logits
 
     def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
             logits, extra = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
+            # extra may be (h_n, c_n, context_scores_hist[, keys_hist, values_hist])
+            if isinstance(extra, (list, tuple)):
+                h_n = extra[0]
+                c_n = extra[1]
+                context_scores_hist = extra[2] if len(extra) > 2 else None
+                keys_hist_out = extra[3] if len(extra) > 3 else None
+                values_hist_out = extra[4] if len(extra) > 4 else None
+            else:
+                h_n, c_n = None, None
+                context_scores_hist, keys_hist_out, values_hist_out = None, None, None
         else:
             logits = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
         
@@ -3031,7 +2814,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             _, predicted_class = torch.max(logits, dim=-1)
         
         if return_tuple:
-            return predicted_class, extra
+            return predicted_class, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
         else:
             return predicted_class
     
