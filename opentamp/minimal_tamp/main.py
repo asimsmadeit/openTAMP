@@ -580,6 +580,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             if not hasattr(rollout_policy_hlrepredict, "_ll_hidden_states"):
                 rollout_policy_hlrepredict._ll_hidden_states = {}
             ll_hidden = rollout_policy_hlrepredict._ll_hidden_states.get(ll_policy_name, None)
+            if ll_hidden is not None:
+                try:
+                    ll_hidden = tuple(t.to(ll_obs_tensor.device) for t in ll_hidden)
+                except Exception:
+                    ll_hidden = None
             should_pass_hidden_up = False
             task_changed = (prev_action_name is not None and action_name != prev_action_name)
             param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))

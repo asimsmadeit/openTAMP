@@ -2091,6 +2091,10 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             high_c = torch.zeros_like(high_h)
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
+            low_h = low_h.to(device)
+            low_c = low_c.to(device)
+            high_h = high_h.to(device)
+            high_c = high_c.to(device)
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
@@ -2120,6 +2124,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             added_batch_dim = False
             if lengths is None:
                 lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0], device=x_unpacked.device)
+        lengths = lengths.to(x_unpacked.device)
 
         batch, seq, total_dim = x_unpacked.shape
         img_dim = int(np.prod(self.img_shape))
@@ -2424,6 +2429,10 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             high_c = torch.zeros_like(high_h)
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
+            low_h = low_h.to(device)
+            low_c = low_c.to(device)
+            high_h = high_h.to(device)
+            high_c = high_c.to(device)
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
