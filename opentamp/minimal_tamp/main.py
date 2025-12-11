@@ -1,4 +1,5 @@
 import torch
+import sys
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
 import threading
@@ -3172,7 +3173,7 @@ class TrainServer():
                             except Exception as e:
                                 print(f"Error saving training losses: {e}")
                                 import traceback
-                                traceback.print_exc()
+                                traceback.print_exc(file=sys.stdout)
 
                     gc.collect()                
                 
