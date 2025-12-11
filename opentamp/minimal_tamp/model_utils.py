@@ -2106,8 +2106,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :], high_c[:, b, :]))
                 high_h[:, b, :] = hh
                 high_c[:, b, :] = hc
-                low_h[:, b, :].zero_()
-                low_c[:, b, :].zero_()
+                low_h[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
+                low_c[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)        
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
@@ -2447,8 +2447,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :], high_c[:, b, :]))
                 high_h[:, b, :] = hh
                 high_c[:, b, :] = hc
-                low_h[:, b, :].zero_()
-                low_c[:, b, :].zero_()
+                low_h[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
+                low_c[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=False):
