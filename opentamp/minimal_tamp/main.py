@@ -1358,7 +1358,7 @@ class ThreadSafeDataset(Dataset):
         feat_dim = img_dim + vec_dim if (img_dim + vec_dim) > 0 else (self._feat_start if self._feat_start > 0 else 1)
 
         # Sequence detection and length
-        if hasattr(model, 'lstm') or hasattr(model, 'transformer'):
+        if any(isinstance(module, (torch.nn.LSTM, torch.nn.Transformer)) for module in model.modules()):
             self.is_sequence.value = True
             self._max_seq_len = MAX_POLICY_TIMESTEP
 
