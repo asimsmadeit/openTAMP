@@ -2104,8 +2104,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             if mask[b]:
                 ll_state = low_h[-1, b, :].unsqueeze(0).unsqueeze(1)  # [1, 1, hidden_size]
                 _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :].unsqueeze(1), high_c[:, b, :].unsqueeze(1)))
-                high_h[:, b, :] = hh.squeeze(1)
-                high_c[:, b, :] = hc.squeeze(1)
+                high_h[:, b, :] = hh
+                high_c[:, b, :] = hc
                 low_h[:, b, :].zero_()
                 low_c[:, b, :].zero_()
         return low_h, low_c, high_h, high_c
@@ -2446,8 +2446,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             if mask[b]:
                 ll_state = low_h[-1, b, :].unsqueeze(0).unsqueeze(1)  # [1, 1, hidden_size]
                 _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :].unsqueeze(1), high_c[:, b, :].unsqueeze(1)))
-                high_h[:, b, :] = hh.squeeze(1)
-                high_c[:, b, :] = hc.squeeze(1)
+                high_h[:, b, :] = hh
+                high_c[:, b, :] = hc
                 low_h[:, b, :].zero_()
                 low_c[:, b, :].zero_()
         return low_h, low_c, high_h, high_c
