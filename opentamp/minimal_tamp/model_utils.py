@@ -2034,7 +2034,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.pre_head_dropout = nn.Dropout(p=0.2)
 
         self.output_head = nn.Sequential(
-            nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.Linear(2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.SiLU(),
@@ -2167,13 +2167,12 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 changed = active & (task_ids[:, t] != task_ids[:, t - 1])
                 low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
 
-            ll_in = torch.cat([fused_features[:, t], vec[:, t]], dim=-1).unsqueeze(1)
+            ll_in = torch.cat([fused_features[:, t, :], vec[:, t, :]], dim=-1).unsqueeze(1)
             ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
-            seq_hidden = ll_out.squeeze(1)
 
-            drop_in = torch.cat([seq_hidden, fused_features[:, t]], dim=-1)
+            drop_in = torch.cat([low_h[-1, :, :], high_h[-1, :, :], fused_features[:, t, :]], dim=-1)
             drop_in = self.pre_head_dropout(drop_in)
-            head_in = torch.cat([drop_in, vec[:, t]], dim=-1)
+            head_in = torch.cat([drop_in, vec[:, t, :]], dim=-1)
             outputs.append(self.output_head(head_in))
 
         outputs = torch.stack(outputs, dim=1)
@@ -2377,7 +2376,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.pre_head_dropout = nn.Dropout(p=0.2)
 
         self.output_head = nn.Sequential(
-            nn.Linear(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+            nn.Linear(2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.SiLU(),
@@ -2509,13 +2508,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 changed = active & (task_ids[:, t] != task_ids[:, t - 1])
                 low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
 
-            ll_in = torch.cat([fused_features[:, t], vec[:, t]], dim=-1).unsqueeze(1)
+            ll_in = torch.cat([fused_features[:, t, :], vec[:, t, :]], dim=-1).unsqueeze(1)
             ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
-            seq_hidden = ll_out.squeeze(1)
 
-            drop_in = torch.cat([seq_hidden, fused_features[:, t]], dim=-1)
+            drop_in = torch.cat([low_h[-1, :, :], high_h[-1, :, :], fused_features[:, t, :]], dim=-1)
             drop_in = self.pre_head_dropout(drop_in)
-            head_in = torch.cat([drop_in, vec[:, t]], dim=-1)
+            head_in = torch.cat([drop_in, vec[:, t, :]], dim=-1)
             outputs.append(self.output_head(head_in))
 
         outputs = torch.stack(outputs, dim=1)

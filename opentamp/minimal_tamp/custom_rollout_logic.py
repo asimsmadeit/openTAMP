@@ -140,7 +140,10 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 hl_seq = np.array(obs_hist[:t+1])
 
                 # HL_PARAM uses single element for certain tasks, else sequence up to t
-                hl_param_state = np.array(obs_hist[:t+1])
+                if task_name in ['navigate_to_found_target', 'navigate_to_unfound_target']:
+                    hl_param_state = np.array(obs_hist[t])
+                else:
+                    hl_param_state = np.array(obs_hist[:t+1])
 
                 # Check if task change occurred (task idx changed or task_param was discontinuous)
                 task_change = np.array([0])
