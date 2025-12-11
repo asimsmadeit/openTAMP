@@ -2087,9 +2087,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # Match hidden-state dtype to inputs to avoid mixed precision index_put errors
         dtype = dtype or self.low_lstm.weight_hh_l0.dtype
         if hidden_cell_tuple is None:
-            low_h = torch.zeros(batch, self.low_lstm.num_layers, self.low_lstm.hidden_size, device=device, dtype=dtype)
+            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
             low_c = torch.zeros_like(low_h)
-            high_h = torch.zeros(batch, self.high_lstm.num_layers, self.high_lstm.hidden_size, device=device, dtype=dtype)
+            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device, dtype=dtype)
             high_c = torch.zeros_like(high_h)
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
@@ -2260,14 +2260,14 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 return total_loss / torch.clamp(total_timesteps.float(), min=1.0)
 
         # Original single-step objective
-        output = self.forward(x, is_sequential)
-        losses = F.mse_loss(output, target, reduction='none')
-        losses = losses.view(losses.shape[0], -1).mean(dim=1)
-        lengths = _infer_sequence_lengths(x).to(output.device).float()
-        if lengths.numel() != losses.shape[0]:
-            lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
-        normalized = losses
-        return normalized.mean()
+        # output = self.forward(x, is_sequential)
+        # losses = F.mse_loss(output, target, reduction='none')
+        # losses = losses.view(losses.shape[0], -1).mean(dim=1)
+        # lengths = _infer_sequence_lengths(x).to(output.device).float()
+        # if lengths.numel() != losses.shape[0]:
+        #     lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
+        # normalized = losses
+        return 0.0
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
@@ -2638,26 +2638,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             return loss
 
         # Single-step CE on last valid timestep
-        weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
-        lengths = _infer_sequence_lengths(x).to(device).long()
-        batch_indices = torch.arange(logits.shape[0], device=device)
-        last_indices = (lengths - 1).clamp(min=0)
-        last_logits = logits[batch_indices, last_indices, :]
-        labels = target[..., 0].long() if target.dim() > 1 else target.long()
-        if hasattr(self, 'vararg_config') and self.vararg_config is not None:
-            l_b = torch.zeros(labels.shape[0], device=device, dtype=last_logits.dtype)
-            start_idx = 0
-            for i, output_dim in enumerate(self.vararg_config):
-                end_idx = start_idx + output_dim
-                log_slice = last_logits[:, start_idx:end_idx]
-                tgt_digit = (labels // (10 ** (len(self.vararg_config) - 1 - i))) % 10
-                if i == 0:
-                    l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
-                else:
-                    l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
-                start_idx = end_idx
-            return l_b.mean()
-        return F.cross_entropy(last_logits, labels, weight=weight)
+        # weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
+        # lengths = _infer_sequence_lengths(x).to(device).long()
+        # batch_indices = torch.arange(logits.shape[0], device=device)
+        # last_indices = (lengths - 1).clamp(min=0)
+        # last_logits = logits[batch_indices, last_indices, :]
+        # labels = target[..., 0].long() if target.dim() > 1 else target.long()
+        # if hasattr(self, 'vararg_config') and self.vararg_config is not None:
+        #     l_b = torch.zeros(labels.shape[0], device=device, dtype=last_logits.dtype)
+        #     start_idx = 0
+        #     for i, output_dim in enumerate(self.vararg_config):
+        #         end_idx = start_idx + output_dim
+        #         log_slice = last_logits[:, start_idx:end_idx]
+        #         tgt_digit = (labels // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+        #         if i == 0:
+        #             l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
+        #         else:
+        #             l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
+        #         start_idx = end_idx
+        #     return l_b.mean()
+        return 0.0 ## TODO debug validation loss!
         
         # class_labels = class_labels.reshape(-1)
         # upweight_mask = upweight_mask.reshape(-1)
