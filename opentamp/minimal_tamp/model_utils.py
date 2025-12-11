@@ -2011,12 +2011,13 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
         self.vec_dropout_p = vec_dropout_p
+        self.action_count = action_count if action_count is not None else vec_dim
 
         # Shared backbone (avg + max pool over common conv features)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
@@ -2027,12 +2028,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
-        # LSTM over fused features concatenated with vec
-        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.high_lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.pre_head_dropout = nn.Dropout(p=0.2)
 
-        # Output head consumes [seq_hidden, fused, vec]
         self.output_head = nn.Sequential(
             nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
             nn.SiLU(),
@@ -2083,7 +2083,27 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         else:
             return vec
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
+    def _init_hidden(self, batch, device, hidden_cell_tuple):
+        if hidden_cell_tuple is None:
+            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device)
+            low_c = torch.zeros_like(low_h)
+            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device)
+            high_c = torch.zeros_like(high_h)
+        else:
+            low_h, low_c, high_h, high_c = hidden_cell_tuple
+        return low_h, low_c, high_h, high_c
+
+    def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
+        if mask.any():
+            ll_state = low_h[-1, mask, :].unsqueeze(1)
+            _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
+            high_h[:, mask, :] = hh
+            high_c[:, mask, :] = hc
+            low_h[:, mask, :] = 0
+            low_c[:, mask, :] = 0
+        return low_h, low_c, high_h, high_c
+
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2095,11 +2115,11 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             x_unpacked = x_unpacked.unsqueeze(0)
             added_batch_dim = True
             if lengths is None:
-                lengths = torch.tensor([x_unpacked.shape[1]])
+                lengths = torch.tensor([x_unpacked.shape[1]], device=x_unpacked.device)
         else:
             added_batch_dim = False
             if lengths is None:
-                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0], device=x_unpacked.device)
 
         batch, seq, total_dim = x_unpacked.shape
         img_dim = int(np.prod(self.img_shape))
@@ -2120,61 +2140,66 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # Build LSTM input from concatenated fused features and vec
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        if packed:
-            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            if hidden_cell_tuple is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
-            else:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, hidden_cell_tuple)
-        else:
-            if hidden_cell_tuple is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_cell_tuple)
-            else:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple)
+
+        if should_pass_hidden_up:
+            active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
+            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active[:, 0])
+
+        task_slice = vec[..., : self.action_count]
+        task_ids = task_slice.argmax(dim=-1)
+
+        outputs = []
+        max_len = int(lengths.max().item())
+        for t in range(max_len):
+            active = torch.arange(batch, device=x_unpacked.device) < lengths
+            if not active.any():
+                break
+            if t > 0:
+                changed = active & (task_ids[:, t] != task_ids[:, t - 1])
+                low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
+
+            ll_in = torch.cat([fused_features[:, t], vec[:, t]], dim=-1).unsqueeze(1)
+            ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
+            seq_hidden = ll_out.squeeze(1)
+
+            drop_in = torch.cat([seq_hidden, fused_features[:, t]], dim=-1)
+            drop_in = self.pre_head_dropout(drop_in)
+            head_in = torch.cat([drop_in, vec[:, t]], dim=-1)
+            outputs.append(self.output_head(head_in))
+
+        outputs = torch.stack(outputs, dim=1)
+        h_n, c_n = low_h, low_c
 
         if sequence_predict:
-            # Produce per-timestep outputs [B, T, output_dim]
-            if packed:
-                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
-            else:
-                lstm_out_post = lstm_out
-            seq_hidden = lstm_out_post  # [B, T, H]
-            drop_in_seq = torch.cat([seq_hidden, fused_features], dim=-1)  # [B, T, H + F]
-            drop_in_seq = self.pre_head_dropout(drop_in_seq)
-            head_in_seq = torch.cat([drop_in_seq, vec], dim=-1)  # [B, T, (H+F) + V]
-            B, T, D = head_in_seq.shape
-            head_in_flat = head_in_seq.reshape(B * T, D)
-            out_flat = self.output_head(head_in_flat)
-            out_seq = out_flat.reshape(B, T, -1)
+            out_seq = outputs
             if added_batch_dim:
                 out_seq = out_seq.squeeze(0)
             if return_tuple:
-                return out_seq, (h_n, c_n)
+                return out_seq, (h_n, c_n, high_h, high_c)
             return out_seq
         else:
-            # Original single-step output using last hidden and last fused features
-            if packed:
-                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
-            else:
-                lstm_out_post = lstm_out
-            x_out = lstm_out_post
-            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
+            last_idx = (lengths - 1).clamp(min=0)
             batch_indices = torch.arange(batch, device=x_unpacked.device)
-            last_valid_indices = lengths - 1
-            last_fused = fused_features[batch_indices, last_valid_indices, :]
-            last_vec = vec[batch_indices, last_valid_indices, :]
-            drop_in = torch.cat([x_out, last_fused], dim=-1)
+            last_out = outputs[batch_indices, last_idx, :]
+            last_fused = fused_features[batch_indices, last_idx, :]
+            last_vec = vec[batch_indices, last_idx, :]
+            drop_in = torch.cat([last_out, last_fused], dim=-1)
             drop_in = self.pre_head_dropout(drop_in)
             x_out_with_skip = torch.cat([drop_in, last_vec], dim=-1)
             output = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 output = output.squeeze(0)
             if return_tuple:
-                return output, (h_n, c_n)
+                return output, (h_n, c_n, high_h, high_c)
             return output
 
-    def predict_as_discrete(self, x, is_sequential=True):
-        output = self.forward(x, is_sequential)
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
+        if return_tuple:
+            output, hidden = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=should_pass_hidden_up)
+            _, predicted_class = torch.max(output, dim=-1)
+            return predicted_class, hidden
+        output = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, should_pass_hidden_up=should_pass_hidden_up)
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
 
@@ -2322,56 +2347,35 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, attention_dim=128, guidance_lambda=None, vec_dropout_p=0.0, use_attention=False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
-        self.guidance_lambda = guidance_lambda # WARNING: buggy! Guidance drops out when the target isn't shaped for...
         self.vec_dropout_p = vec_dropout_p
-        self.use_attention = use_attention
+        self.use_class_weights = False
+        self.class_weights = None
+        self.action_count = action_count if action_count is not None else vec_dim
 
-        # Shared backbone (avg + max pool over common conv features)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
-
-        # Small fusion MLP to combine both CNN features (simplified)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
-        # LSTM over fused features concatenated with vec (adjusted dims for simplified fusion)
         self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.pre_head_dropout = nn.Dropout(p=0.2)
 
-        # Cross-temporal attention over fused embeddings (history-only)
-        self.attention_dim = attention_dim
-        self.q_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
-        self.k_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
-        self.v_proj = nn.Linear(2 * cnn_latent_dim + vec_dim, attention_dim, bias=False)
-
-        # Output head consumes [fused, vec, attention, hidden] - includes hidden state!
-        if self.use_attention:
-            self.output_head = nn.Sequential(
-                nn.Linear(2 * cnn_latent_dim + vec_dim + attention_dim + lstm_hidden_dim, lstm_hidden_dim),
-                nn.SiLU(),
-                nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-                nn.SiLU(),
-                nn.Linear(lstm_hidden_dim, output_dim)
-            )
-        else:
-            self.output_head = nn.Sequential(
-                nn.Linear(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
-                nn.SiLU(),
-                nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-                nn.SiLU(),
-                nn.Linear(lstm_hidden_dim, output_dim)
-            )
+        self.output_head = nn.Sequential(
+            nn.Linear(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
         self.lr = 3e-4
         self.apply(self.init_weights)
-        self.use_class_weights = False
-        self.class_weights = None
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
@@ -2412,6 +2416,26 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         else:
             return vec
 
+    def _init_hidden(self, batch, device, hidden_cell_tuple):
+        if hidden_cell_tuple is None:
+            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device)
+            low_c = torch.zeros_like(low_h)
+            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device)
+            high_c = torch.zeros_like(high_h)
+        else:
+            low_h, low_c, high_h, high_c = hidden_cell_tuple
+        return low_h, low_c, high_h, high_c
+
+    def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
+        if mask.any():
+            ll_state = low_h[-1, mask, :].unsqueeze(1)
+            _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
+            high_h[:, mask, :] = hh
+            high_c[:, mask, :] = hc
+            low_h[:, mask, :] = 0
+            low_c[:, mask, :] = 0
+        return low_h, low_c, high_h, high_c
+
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
@@ -2442,7 +2466,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         imgs1 = img1_flat.reshape(-1, *self.img_shape)
         imgs2 = img2_flat.reshape(-1, *self.img_shape)
         
-        # Extract latents via shared backbone (avg pooled)
         lat1, lat2 = self.backbone(imgs1, imgs2)  # [batch*seq, F], [batch*seq, F]
         img_latents1 = lat1.view(batch, seq, -1)
         img_latents2 = lat2.view(batch, seq, -1)
@@ -2450,368 +2473,85 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         fused_features = self.fusion_mlp(fusion_input)
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        # Allow hidden_cell_tuple to optionally include a third element (e.g., context history)
-        lstm_hidden = None
-        if hidden_cell_tuple is not None:
-            if isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 2:
-                lstm_hidden = (hidden_cell_tuple[0], hidden_cell_tuple[1])
-            else:
-                lstm_hidden = hidden_cell_tuple
-        if packed:
-            lstm_input_packed = pack_padded_sequence(lstm_input, lengths, batch_first=True, enforce_sorted=False)
-            if lstm_hidden is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed, lstm_hidden)
-            else:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input_packed)
-        else:
-            if lstm_hidden is not None:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input, lstm_hidden)
-            else:
-                lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple)
+
+        if should_pass_hidden_up:
+            active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
+            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active[:, 0])
+
+        task_slice = vec[..., : self.action_count]
+        task_ids = task_slice.argmax(dim=-1)
+
+        outputs = []
+        max_len = int(lengths.max().item())
+        for t in range(max_len):
+            active = torch.arange(batch, device=x_unpacked.device) < lengths
+            if not active.any():
+                break
+            if t > 0:
+                changed = active & (task_ids[:, t] != task_ids[:, t - 1])
+                low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
+
+            ll_in = torch.cat([fused_features[:, t], vec[:, t]], dim=-1).unsqueeze(1)
+            ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
+            seq_hidden = ll_out.squeeze(1)
+
+            drop_in = torch.cat([seq_hidden, fused_features[:, t]], dim=-1)
+            drop_in = self.pre_head_dropout(drop_in)
+            head_in = torch.cat([drop_in, vec[:, t]], dim=-1)
+            outputs.append(self.output_head(head_in))
+
+        outputs = torch.stack(outputs, dim=1)
+        h_n, c_n = low_h, low_c
 
         if sequence_predict:
-            # Produce per-timestep logits [B, T, C]
-            if packed:
-                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
-            else:
-                lstm_out_post = lstm_out
-            seq_hidden = lstm_out_post  # [B, T, H]
-            
-            # Use fused embeddings directly for attention (no RMS norm since images are already layer-normed)
-            fused_with_vec = lstm_input  # [B, T, F+V]
-            
-            # Cross-temporal attention (causal, length-masked): attend over past fused embeddings only
-            B, T, _ = fused_with_vec.shape
-            A = self.attention_dim
-            lengths_device = lengths.to(fused_with_vec.device).long()
-            Q = self.q_proj(fused_with_vec)  # [B, T, A]
-            K = self.k_proj(fused_with_vec)  # [B, T, A]
-            Vv = self.v_proj(fused_with_vec)  # [B, T, A]
-            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)  # [B, T, T]
-            idx = torch.arange(T, device=fused_with_vec.device)
-            key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)  # [B, T]
-            query_valid = key_valid  # same construction
-            causal = torch.tril(torch.ones((T, T), dtype=torch.bool, device=fused_with_vec.device), diagonal=-1)
-            attn_mask = query_valid.unsqueeze(2) & key_valid.unsqueeze(1) & causal.unsqueeze(0)  # [B, T, T]
-            scores = scores.masked_fill(~attn_mask, -1e9)
-            # If previous rollout scores are provided via hidden_cell_tuple[2], prepend them to current scores
-            prev_scores_hist = None
-            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
-                prev_scores_hist = hidden_cell_tuple[2]
-            prev_scores_vec = None
-            if prev_scores_hist is not None:
-                try:
-                    # If a list, use the latest row as the prefix (represents full prior timeline)
-                    if isinstance(prev_scores_hist, list) and len(prev_scores_hist) > 0:
-                        prev_scores_vec = prev_scores_hist[-1]
-                    else:
-                        prev_scores_vec = prev_scores_hist
-                except Exception:
-                    prev_scores_vec = None
-
-            if prev_scores_vec is not None:
-                prev_scores_t = torch.as_tensor(prev_scores_vec, device=scores.device, dtype=scores.dtype)
-                prev_len = int(prev_scores_t.shape[-1])
-                # Expand prefix scores across all query timesteps
-                prev_expand = prev_scores_t.view(1, 1, -1).expand(B, T, -1)  # [B, T, L_prev]
-                combined_scores = torch.cat([prev_expand, scores], dim=-1)  # [B, T, L_prev+T]
-                # Build combined causal/length mask: previous keys are always before current timesteps
-                mask_prev = (torch.ones((B, T, prev_len), dtype=torch.bool, device=scores.device) & query_valid.unsqueeze(2))
-                combined_mask = torch.cat([mask_prev, attn_mask], dim=-1)  # [B, T, L_prev+T]
-                combined_scores = combined_scores.masked_fill(~combined_mask, -1e9)
-                attn_weights_combined = torch.softmax(combined_scores, dim=-1) * combined_mask.float()
-                # Use only weights over current keys for context aggregation; prefix affects normalization/mass
-                attn_weights_curr = attn_weights_combined[..., prev_len:]
-                attn_context = torch.matmul(attn_weights_curr, Vv)  # [B, T, A]
-                # Length normalization uses combined mask length (includes prefix)
-                valid_counts = combined_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
-                # Scale context vector by valid_count to emphasize when more has happened
-                attn_context = attn_context
-                # Latest combined pre-softmax scores row (per batch)
-                batch_indices_ctx = torch.arange(B, device=fused_with_vec.device)
-                last_valid = (lengths_device - 1).clamp(min=0)
-                context_logits_last = combined_scores[batch_indices_ctx, last_valid, :]  # [B, L_prev+T]
-            else:
-                attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
-                attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
-                # Length normalization: divide by number of valid past keys per timestep (>=1)
-                valid_counts = attn_mask.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(attn_context.dtype)
-                # Scale context vector by valid_count to emphasize when more has happened
-                attn_context = attn_context
-                # Extract latest pre-softmax context logits (one row per batch element)
-                batch_indices_ctx = torch.arange(B, device=fused_with_vec.device)
-                last_valid = (lengths_device - 1).clamp(min=0)
-                context_logits_last = scores[batch_indices_ctx, last_valid, :]  # [B, T]
-            # Append to any passed-in rollout scores in hidden tuple
-            prev_scores_hist = None
-            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
-                prev_scores_hist = hidden_cell_tuple[2]
-            try:
-                ctx_np = context_logits_last.detach().cpu().numpy()
-            except Exception:
-                ctx_np = context_logits_last
-            if isinstance(prev_scores_hist, list):
-                context_scores_hist = prev_scores_hist + [ctx_np]
-            elif prev_scores_hist is None:
-                context_scores_hist = [ctx_np]
-            else:
-                try:
-                    context_scores_hist = list(prev_scores_hist) + [ctx_np]
-                except Exception:
-                    context_scores_hist = [ctx_np]
-            
-            # Extract attention vectors for all valid timesteps if requested
-            all_attention_vectors = None
-            if return_last_attention:
-                all_attention_vectors = []
-                for b in range(B):
-                    batch_length = int(lengths_device[b].item())
-                    # Get attention vectors for all valid timesteps for this batch element
-                    if 'attn_weights_combined' in locals():
-                        batch_attention_vectors = attn_weights_combined[b, :batch_length, :]  # [valid_T, L_prev+T]
-                    else:
-                        batch_attention_vectors = attn_weights[b, :batch_length, :]  # [valid_T, T]
-                    all_attention_vectors.append(batch_attention_vectors)
-            
-            # Without RMS normalization: use raw attention context and hidden states
-            attn_context_norm = attn_context  # [B, T, A]
-            seq_hidden_norm = seq_hidden  # [B, T, H]
-            
-            if self.use_attention:
-                drop_in_seq = torch.cat([seq_hidden_norm, fused_features], dim=-1)  # [B, T, H + F]
-                drop_in_seq = self.pre_head_dropout(drop_in_seq)
-                head_in_seq = torch.cat([attn_context_norm, drop_in_seq, vec], dim=-1)  # [B, T, A + (H+F) + V]
-            else:
-                drop_in_seq = torch.cat([seq_hidden_norm, fused_features], dim=-1)  # [B, T, H + F]
-                drop_in_seq = self.pre_head_dropout(drop_in_seq)
-                head_in_seq = torch.cat([drop_in_seq, vec], dim=-1)  # [B, T, (H+F) + V]
-            B, T, D = head_in_seq.shape
-            head_in_flat = head_in_seq.reshape(B * T, D)
-            out_flat = self.output_head(head_in_flat)
-            logits_seq = out_flat.reshape(B, T, -1)
+            logits_seq = outputs
             if added_batch_dim:
                 logits_seq = logits_seq.squeeze(0)
-                if all_attention_vectors is not None and len(all_attention_vectors) > 0:
-                    all_attention_vectors = all_attention_vectors[0]
-            
-            if return_last_attention:
-                if return_tuple:
-                    return logits_seq, (h_n, c_n, context_scores_hist), all_attention_vectors
-                else:
-                    return logits_seq, all_attention_vectors
-            elif return_tuple:
-                return logits_seq, (h_n, c_n, context_scores_hist)
+            if return_tuple:
+                return logits_seq, (h_n, c_n, high_h, high_c)
             return logits_seq
         else:
-            # Original single-step logits using last hidden and last fused features
-            if packed:
-                lstm_out_post, _ = pad_packed_sequence(lstm_out, batch_first=True)
-            else:
-                lstm_out_post = lstm_out
-            x_out = lstm_out_post
-            x_out = x_out[torch.arange(batch, device=x_unpacked.device), (lengths - 1).to(x_unpacked.device)] if (not hasattr(h_n, 'shape')) else h_n[-1]
+            last_idx = (lengths - 1).clamp(min=0)
             batch_indices = torch.arange(batch, device=x_unpacked.device)
-            last_valid_indices = lengths - 1
-            last_fused = fused_features[batch_indices, last_valid_indices, :]
-            last_vec = vec[batch_indices, last_valid_indices, :]
-            # Compute attention context for the final valid timestep per sequence
-            fused_with_vec = lstm_input  # [B, T, F+V]
-            
-            B2, T2, _ = fused_with_vec.shape
-            A = self.attention_dim
-            lengths_device = lengths.to(fused_with_vec.device).long()
-            Q = self.q_proj(fused_with_vec)
-            K = self.k_proj(fused_with_vec)
-            Vv = self.v_proj(fused_with_vec)
-            scores = torch.matmul(Q, K.transpose(1, 2)) * (A ** -0.5)
-            idx = torch.arange(T2, device=fused_with_vec.device)
-            key_valid = idx.unsqueeze(0) < lengths_device.unsqueeze(1)
-            query_valid = key_valid
-            causal = torch.tril(torch.ones((T2, T2), dtype=torch.bool, device=fused_with_vec.device), diagonal=-1)
-            attn_mask = query_valid.unsqueeze(2) & key_valid.unsqueeze(1) & causal.unsqueeze(0)
-            scores = scores.masked_fill(~attn_mask, -1e9)
-            # If previous rollout scores/keys/values are provided via hidden_cell_tuple, prepend them
-            prev_scores_hist = None
-            prev_keys_hist = None
-            prev_values_hist = None
-            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)):
-                if len(hidden_cell_tuple) >= 3:
-                    prev_scores_hist = hidden_cell_tuple[2]
-                if len(hidden_cell_tuple) >= 4:
-                    prev_keys_hist = hidden_cell_tuple[3]
-                if len(hidden_cell_tuple) >= 5:
-                    prev_values_hist = hidden_cell_tuple[4]
-            prev_scores_vec = None
-            if prev_scores_hist is not None:
-                try:
-                    if isinstance(prev_scores_hist, list) and len(prev_scores_hist) > 0:
-                        prev_scores_vec = prev_scores_hist[-1]
-                    else:
-                        prev_scores_vec = prev_scores_hist
-                except Exception:
-                    prev_scores_vec = None
-            prev_keys_vec = None
-            prev_values_vec = None
-            if (prev_keys_hist is not None) and (prev_values_hist is not None):
-                try:
-                    prev_keys_vec = prev_keys_hist[-1] if (isinstance(prev_keys_hist, list) and len(prev_keys_hist) > 0) else prev_keys_hist
-                    prev_values_vec = prev_values_hist[-1] if (isinstance(prev_values_hist, list) and len(prev_values_hist) > 0) else prev_values_hist
-                except Exception:
-                    prev_keys_vec = prev_keys_hist
-                    prev_values_vec = prev_values_hist
-
-            # Defaults for histories to be returned
-            keys_hist_out = None
-            values_hist_out = None
-
-            has_prev_kv = (prev_keys_vec is not None) and (prev_values_vec is not None)
-            if has_prev_kv:
-                # Use provided historical K/V to compute attention and context
-                Q_last = Q[batch_indices, last_valid_indices, :]  # [B, A]
-                prev_K_t = torch.as_tensor(prev_keys_vec, device=K.device, dtype=K.dtype)
-                prev_V_t = torch.as_tensor(prev_values_vec, device=Vv.device, dtype=Vv.dtype)
-                if prev_K_t.dim() == 2:
-                    prev_K_t = prev_K_t.unsqueeze(0).expand(B2, -1, -1)  # [B, L_prev, A]
-                if prev_V_t.dim() == 2:
-                    prev_V_t = prev_V_t.unsqueeze(0).expand(B2, -1, -1)  # [B, L_prev, A]
-                # Combine with current K/V
-                combined_K = torch.cat([prev_K_t, K], dim=1)  # [B, L_prev+T2, A]
-                combined_V = torch.cat([prev_V_t, Vv], dim=1)  # [B, L_prev+T2, A]
-                # Scores for last query over combined keys
-                combined_scores_row = torch.matmul(Q_last.unsqueeze(1), combined_K.transpose(1, 2)).squeeze(1) * (A ** -0.5)  # [B, L_prev+T2]
-                # Mask: all previous keys valid; current keys use existing last-row mask
-                ones_prev = torch.ones((B2, combined_K.shape[1] - T2), dtype=torch.bool, device=combined_K.device)
-                mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
-                combined_mask_row = torch.cat([ones_prev, mask_row], dim=-1)  # [B, L_prev+T2]
-                combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
-                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T2]
-                # Context over combined values
-                last_attn = torch.bmm(attn_weights_row.unsqueeze(1), combined_V).squeeze(1)  # [B, A]
-                context_logits_last = combined_scores_row  # [B, L_prev+T2]
-                # Persist combined K/V for next call
-                try:
-                    keys_hist_out = combined_K.detach().cpu().numpy()
-                except Exception:
-                    keys_hist_out = combined_K
-                try:
-                    values_hist_out = combined_V.detach().cpu().numpy()
-                except Exception:
-                    values_hist_out = combined_V
-            elif prev_scores_vec is not None:
-                prev_scores_t = torch.as_tensor(prev_scores_vec, device=scores.device, dtype=scores.dtype)
-                prev_len = int(prev_scores_t.shape[-1])
-                # Select last valid row from current scores/mask
-                scores_last = scores[batch_indices, last_valid_indices, :]  # [B, T2]
-                mask_row = attn_mask[batch_indices, last_valid_indices, :]  # [B, T2]
-                # Build combined last-row scores and mask
-                prev_scores_b = prev_scores_t.view(B2, -1)  # [B, L_prev] (broadcast if needed)
-                ones_prev = torch.ones_like(prev_scores_b, dtype=torch.bool, device=scores.device)  # [B, L_prev]
-                combined_scores_row = torch.cat([prev_scores_b, scores_last], dim=-1)  # [B, L_prev+T2]
-                combined_mask_row = torch.cat([ones_prev, mask_row], dim=-1)  # [B, L_prev+T2]
-                combined_scores_row = combined_scores_row.masked_fill(~combined_mask_row, -1e9)
-                attn_weights_row = torch.softmax(combined_scores_row, dim=-1) * combined_mask_row.float()  # [B, L_prev+T2]
-                # Use only weights over current keys to aggregate V
-                attn_weights_curr_row = attn_weights_row[..., prev_len:]  # [B, T2]
-                # Compute context for last valid timestep
-                last_attn = torch.bmm(attn_weights_curr_row.unsqueeze(1), Vv).squeeze(1)  # [B, A]
-                # Length normalization uses combined mask length (includes prefix)
-                valid_counts2 = combined_mask_row.sum(dim=-1).clamp(min=1).unsqueeze(-1).to(last_attn.dtype)  # [B, 1]
-                # Scale context vector by valid_count to emphasize when more has happened
-                last_attn = last_attn
-                # The most recent combined pre-softmax context logits (row for last valid timestep)
-                context_logits_last = combined_scores_row  # [B, L_prev+T2]
-            else:
-                attn_weights = torch.softmax(scores, dim=-1) * attn_mask.float()
-                attn_context = torch.matmul(attn_weights, Vv)  # [B, T, A]
-                # Length normalization: divide by number of valid past keys per timestep (>=1)
-                valid_counts2 = attn_mask.sum(dim=-1).clamp(min=1)  # [B, T]
-                last_attn = attn_context[batch_indices, last_valid_indices, :]
-                last_counts = valid_counts2[batch_indices, last_valid_indices].unsqueeze(-1).to(last_attn.dtype)
-                # Scale context vector by valid_count to emphasize when more has happened
-                last_attn = last_attn
-                # The most recent pre-softmax context logits (row for last valid timestep)
-                context_logits_last = scores[batch_indices, last_valid_indices, :]  # [B, T]
-            # Append to any passed-in rollout scores in hidden tuple
-            prev_scores_hist = None
-            if hidden_cell_tuple is not None and isinstance(hidden_cell_tuple, (list, tuple)) and len(hidden_cell_tuple) >= 3:
-                prev_scores_hist = hidden_cell_tuple[2]
-            try:
-                ctx_np = context_logits_last.detach().cpu().numpy()
-            except Exception:
-                ctx_np = context_logits_last
-            if isinstance(prev_scores_hist, list):
-                context_scores_hist = prev_scores_hist + [ctx_np]
-            elif prev_scores_hist is None:
-                context_scores_hist = [ctx_np]
-            else:
-                try:
-                    context_scores_hist = list(prev_scores_hist) + [ctx_np]
-                except Exception:
-                    context_scores_hist = [ctx_np]
-            
-            # Extract attention vectors for all valid timesteps if requested
-            all_attention_vectors = None
-            if return_last_attention:
-                all_attention_vectors = []
-                for b in range(B2):
-                    batch_length = int(lengths_device[b].item())
-                    # Get attention vectors for all valid timesteps for this batch element
-                    if has_prev_kv or (prev_scores_vec is not None):
-                        # In this case, we only have the last attention vector
-                        batch_attention_vectors = last_attn[b:b+1, :]  # [1, A]
-                    else:
-                        batch_attention_vectors = attn_context[b, :batch_length, :]  # [valid_T, A]
-                    all_attention_vectors.append(batch_attention_vectors)
-            
-            # Without RMS normalization: use raw attention context and hidden state
-            last_attn_norm = last_attn  # [B, A]
-            x_out_norm = x_out  # [B, H]
-            
-            if self.use_attention:
-                drop_in = torch.cat([x_out_norm, last_fused], dim=-1)  # [B, H + F]
-                drop_in = self.pre_head_dropout(drop_in)
-                x_out_with_skip = torch.cat([last_attn_norm, drop_in, last_vec], dim=-1)
-            else:
-                drop_in = torch.cat([x_out_norm, last_fused], dim=-1)  # [B, H + F]
-                drop_in = self.pre_head_dropout(drop_in)
-                x_out_with_skip = torch.cat([drop_in, last_vec], dim=-1)
+            last_out = outputs[batch_indices, last_idx, :]
+            last_fused = fused_features[batch_indices, last_idx, :]
+            last_vec = vec[batch_indices, last_idx, :]
+            drop_in = torch.cat([last_out, last_fused], dim=-1)
+            drop_in = self.pre_head_dropout(drop_in)
+            x_out_with_skip = torch.cat([drop_in, last_vec], dim=-1)
             logits = self.output_head(x_out_with_skip)
             if added_batch_dim:
                 logits = logits.squeeze(0)
-                if all_attention_vectors is not None and len(all_attention_vectors) > 0:
-                    all_attention_vectors = all_attention_vectors[0]
-            
             if return_last_attention:
-                if return_tuple:
-                    return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out), all_attention_vectors
-                else:
-                    return logits, all_attention_vectors
-            elif return_tuple:
-                return logits, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
+                return logits, None
+            if return_tuple:
+                return logits, (h_n, c_n, high_h, high_c)
             return logits
 
-    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
         if return_tuple:
-            logits, extra = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
-            # extra may be (h_n, c_n, context_scores_hist[, keys_hist, values_hist])
-            if isinstance(extra, (list, tuple)):
-                h_n = extra[0]
-                c_n = extra[1]
-                context_scores_hist = extra[2] if len(extra) > 2 else None
-                keys_hist_out = extra[3] if len(extra) > 3 else None
-                values_hist_out = extra[4] if len(extra) > 4 else None
-            else:
-                h_n, c_n = None, None
-                context_scores_hist, keys_hist_out, values_hist_out = None, None, None
+            logits, (h_n, c_n, high_h, high_c) = self.forward(
+                x,
+                is_sequential,
+                hidden_cell_tuple=hidden_cell_tuple,
+                return_tuple=True,
+                should_pass_hidden_up=should_pass_hidden_up,
+            )
         else:
-            logits = self.forward(x, is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple)
-        
-        # Check if this class has vararg_config
+            logits = self.forward(
+                x,
+                is_sequential,
+                hidden_cell_tuple=hidden_cell_tuple,
+                return_tuple=False,
+                should_pass_hidden_up=should_pass_hidden_up,
+            )
+            h_n = c_n = high_h = high_c = None
+
         if hasattr(self, 'vararg_config') and self.vararg_config is not None:
-            # Get max per vararg_config[i] logit indices
             predicted_classes = []
             start_idx = 0
-            for i, num_classes in enumerate(self.vararg_config):
+            for num_classes in self.vararg_config:
                 end_idx = start_idx + num_classes
                 logits_slice = logits[..., start_idx:end_idx]
                 _, predicted_class = torch.max(logits_slice, dim=-1)
@@ -2820,14 +2560,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             predicted_class = predicted_classes
         else:
             _, predicted_class = torch.max(logits, dim=-1)
-        
+
         if return_tuple:
-            return predicted_class, (h_n, c_n, context_scores_hist, keys_hist_out, values_hist_out)
-        else:
-            return predicted_class
+            return predicted_class, (h_n, c_n, high_h, high_c)
+        return predicted_class
     
     def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
-        # Backward compatibility: some callers may pass timesteps as the 3rd positional arg
         if not isinstance(is_sequential, bool) and timesteps is None:
             timesteps = is_sequential
             is_sequential = True
@@ -2836,266 +2574,73 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         device = logits.device
 
         if sequence_predict:
-            logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
-            # Extract class labels and upweight mask from target
-            if target.dim() == 3:  # [B, T, 2]
-                class_labels = target[..., 0].long()
-                upweight_mask = target[..., 1].bool()
-            else:  # [B, 2] - single timestep
-                class_labels = target[..., 0].long()
-                upweight_mask = target[..., 1].bool()
-
+            class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
+
+            def _vararg_ce(log_b, tgt_b):
+                if not hasattr(self, 'vararg_config') or self.vararg_config is None:
+                    return F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
+                l_b = torch.zeros(tgt_b.shape[0], device=log_b.device, dtype=log_b.dtype)
+                start_idx = 0
+                for i, output_dim in enumerate(self.vararg_config):
+                    end_idx = start_idx + output_dim
+                    log_slice = log_b[:, start_idx:end_idx]
+                    tgt_digit = (tgt_b // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+                    if i == 0:
+                        l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
+                    else:
+                        l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
+                    start_idx = end_idx
+                return l_b
 
             if timesteps is not None:
                 all_losses = []
                 total_timesteps = 0
                 B, T, C = logits.shape
                 for b in range(B):
-                    if isinstance(timesteps, torch.Tensor):
-                        ts_b = timesteps[b]
-                        if ts_b.ndim == 0:
-                            ts_list = [int(ts_b.item())]
-                        else:
-                            ts_list = ts_b.flatten().tolist()
-                    else:
-                        ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
-                    max_valid = int(lengths[b].item())
-                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
+                    ts_list = timesteps[b] if isinstance(timesteps, (list, tuple)) else timesteps[b].tolist()
+                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < int(lengths[b].item())]
                     if len(ts_list) == 0:
                         continue
                     log_b = logits[b, ts_list, :]
                     tgt_b = class_labels[b, ts_list]
-                    upweight_b = upweight_mask[b, ts_list]
-                    
-                    # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
-                    transition_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
-                    
-                    # Upweight first step by 10
-                    if tgt_b.numel() > 0:
-                        transition_weights[0] = 10.0
-                    
-                    if tgt_b.numel() > 1:
-                        # Find changes in target
-                        target_changes = upweight_b[1:]
-                        change_indices = torch.nonzero(target_changes, as_tuple=False).squeeze(-1)
-                        
-                        if change_indices.numel() > 0:
-                            # Upweight the transition step itself by 10
-                            change_positions = change_indices + 1  # Convert to actual positions
-                            ts_list_tensor = torch.tensor(ts_list, dtype=torch.float32, device=device)
-                            transition_weights[change_positions] = 10.0
-                            
-                            # # Upweight the 3 timesteps BEFORE each transition by 3
-                            # pre_transition_pos = change_positions - 3 # TODO address noncontinuous indices
-                            # pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                            # transition_weights[pre_transition_pos] = 3.0
-                                                            
-                    # Apply timestep weighting: multiply by square root of timestep
-                    # timestep_weights = torch.ones_like(tgt_b, dtype=torch.float32, device=device)
-                    # for i, ts in enumerate(ts_list):
-                    #     timestep_weights[i] = torch.sqrt(torch.tensor(ts + 1, dtype=torch.float32, device=device))
-                    
-                    # Combine both weighting schemes
-                    combined_weights = transition_weights # * timestep_weights
-        
-                    if hasattr(self, 'vararg_config'):
-                        l_b = torch.zeros_like(combined_weights, device=device)
-                        start_idx = 0
-                        task_indices = (tgt_b // (10 ** (len(self.vararg_config) - 1))) % 10
-                        for i, output_dim in enumerate(self.vararg_config):
-                            end_idx = start_idx + output_dim
-                            log_b_slice = log_b[:, start_idx:end_idx]
-                            tgt_b_digit = (tgt_b // (10 ** (len(self.vararg_config) - 1 - i))) % 10
-                            if i == 0:
-                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, weight=weight, reduction='none')
-                            else:
-                                l_b += F.cross_entropy(log_b_slice, tgt_b_digit, reduction='none') * weight[task_indices]
-                            start_idx = end_idx
-                    else:
-                        l_b = F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
-                    l_b = l_b * combined_weights
+                    l_b = _vararg_ce(log_b, tgt_b)
                     all_losses.append(l_b)
                     total_timesteps += len(ts_list)
-                if len(all_losses) == 0:
+                if total_timesteps == 0:
                     return torch.tensor(0.0, device=device)
                 loss = torch.cat(all_losses).sum() / total_timesteps
             else:
-                # Average over valid timesteps per sequence
                 B, T, C = logits.shape
-                # Flatten for CE with reduction='none'
                 log_flat = logits.reshape(B * T, C)
                 tgt = class_labels.reshape(B * T)
-                ce = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none').reshape(B, T)
-                if hasattr(self, 'vararg_config'):
-                    l_b = torch.zeros_like(tgt, device=device)
-                    start_idx = 0
-                    for i, output_dim in enumerate(self.vararg_config):
-                        end_idx = start_idx + output_dim
-                        log_slice = log_flat[:, start_idx:end_idx]
-                        tgt_digit = (tgt // (10 ** (len(self.vararg_config) - 1 - i))) % 10
-                        if i == 0:
-                            l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
-                        else:
-                            l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
-                        start_idx = end_idx
-                else:
-                    l_b = F.cross_entropy(log_flat, tgt, weight=weight, reduction='none')
-                
-                # Create transition weight mask: upweight first step and transition steps by 10, pre-transition by 3
-                transition_weights = torch.ones_like(ce, dtype=torch.float32, device=device)
-                valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1))
-                
-                # Upweight first step by 10
-                transition_weights[:, 0] = 10.0
-                
-                if T > 1:
-                    # Find changes in target for all sequences at once
-                    target_changes = (class_labels[:, 1:] != class_labels[:, :-1])  # [B, T-1]
-                    
-                    # Get change positions for each sequence
-                    batch_indices, change_indices = torch.nonzero(target_changes, as_tuple=True)
-                    
-                    if len(change_indices) > 0:
-                        # Convert to actual positions (add 1 because change_indices is relative to target[:, 1:])
-                        change_positions = change_indices + 1
-                        
-                        # Upweight the transition step itself by 10
-                        for i in range(len(batch_indices)):
-                            b_idx = batch_indices[i]
-                            change_pos = change_positions[i]
-                            transition_weights[b_idx, change_pos] = 10.0
-                            
-                            # Upweight the 3 timesteps BEFORE each transition by 3
-                            # pre_transition_pos = change_pos - 3
-                            # pre_transition_pos = torch.clamp(pre_transition_pos, min=0)
-                            # transition_weights[b_idx, pre_transition_pos] = 3.0
-                
-                # Apply upweight mask: multiply by 10 where mask is True
-                # upweight_multiplier = torch.where(upweight_mask, 10.0, 1.0)
-                transition_weights = transition_weights * upweight_multiplier
-                
-                # Apply timestep weighting: multiply by square root of timestep
-                # timestep_indices = torch.arange(T, device=device).unsqueeze(0).expand(B, -1)
-                # timestep_weights = torch.sqrt((timestep_indices + 1).float())
-                
-                # Combine both weighting schemes
-                combined_weights = transition_weights # * timestep_weights
-                
-                mask = valid_mask.float()
-                ce = ce * combined_weights
-                # Sum all valid losses and divide by total number of valid timesteps
-                total_valid_timesteps = torch.sum(mask)
-                loss = (ce * mask).sum() / total_valid_timesteps
-
-            # Add guidance reward if lambda is specified
-            if self.guidance_lambda is not None:
-                # Get attention vectors for guidance reward calculation
-                _, attention_vectors = self.forward(x, is_sequential, sequence_predict=sequence_predict, return_last_attention=True)
-                
-                guidance_reward = 0.0
-                total_guidance_timesteps = 0
-                
-                if timesteps is not None:
-                    # For specific timesteps case
-                    for b in range(B):
-                        if isinstance(timesteps, torch.Tensor):
-                            ts_b = timesteps[b]
-                            if ts_b.ndim == 0:
-                                ts_list = [int(ts_b.item())]
-                            else:
-                                ts_list = ts_b.flatten().tolist()
-                        else:
-                            ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
-                        max_valid = int(lengths[b].item())
-                        ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
-                        
-                        if len(ts_list) == 0:
-                            continue
-                            
-                        # Get upweight mask for this batch
-                        upweight_b = upweight_mask[b, ts_list]
-                        
-                        # For each timestep with upweight_mask=1, reward attention to previous upweighted timesteps
-                        for i, ts in enumerate(ts_list):
-                            if upweight_b[i]:  # Current timestep is upweighted
-                                # Find previous timesteps that were upweighted
-                                prev_upweight_timesteps = []
-                                for prev_ts in range(ts):
-                                    if prev_ts < upweight_mask.shape[1] and upweight_mask[b, prev_ts]:
-                                        prev_upweight_timesteps.append(prev_ts)
-                                
-                                if len(prev_upweight_timesteps) > 0:
-                                    # Get attention vector for current timestep
-                                    if isinstance(attention_vectors, list):
-                                        attn_vec = attention_vectors[b]  # [valid_T, A] or [1, A]
-                                        if attn_vec.shape[0] == 1:  # Only last attention
-                                            if i == len(ts_list) - 1:  # This is the last timestep
-                                                current_attn = attn_vec[0]  # [A]
-                                            else:
-                                                continue  # Skip if not the last timestep
-                                        else:
-                                            current_attn = attn_vec[i]  # [A]
-                                    else:
-                                        current_attn = attention_vectors[b, i]  # [A]
-                                    
-                                    # Sum attention scores for previous upweighted timesteps
-                                    for prev_ts in prev_upweight_timesteps:
-                                        if prev_ts < current_attn.shape[0]:
-                                            guidance_reward += current_attn[prev_ts]
-                                            total_guidance_timesteps += 1
-                else:
-                    # For all timesteps case
-                    for b in range(B):
-                        max_valid = int(lengths[b].item())
-                        upweight_b = upweight_mask[b, :max_valid]
-                        
-                        # For each timestep with upweight_mask=1, reward attention to previous upweighted timesteps
-                        for ts in range(max_valid):
-                            if upweight_b[ts]:  # Current timestep is upweighted
-                                # Find previous timesteps that were upweighted
-                                prev_upweight_timesteps = []
-                                for prev_ts in range(ts):
-                                    if upweight_b[prev_ts]:
-                                        prev_upweight_timesteps.append(prev_ts)
-                                
-                                if len(prev_upweight_timesteps) > 0:
-                                    # Get attention vector for current timestep
-                                    if isinstance(attention_vectors, list):
-                                        attn_vec = attention_vectors[b]  # [valid_T, A]
-                                        current_attn = attn_vec[ts]  # [A]
-                                    else:
-                                        current_attn = attention_vectors[b, ts]  # [A]
-                                    
-                                    # Sum attention scores for previous upweighted timesteps
-                                    for prev_ts in prev_upweight_timesteps:
-                                        if prev_ts < current_attn.shape[0]:
-                                            guidance_reward += current_attn[prev_ts]
-                                            total_guidance_timesteps += 1
-                
-                # Normalize guidance reward by number of guidance timesteps
-                if total_guidance_timesteps > 0:
-                    guidance_reward = guidance_reward / total_guidance_timesteps
-
-                # Apply guidance: loss - lambda * guidance_reward
-                loss = loss - self.guidance_lambda * guidance_reward
-            
+                ce = _vararg_ce(log_flat, tgt).reshape(B, T)
+                mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
+                loss = (ce * mask).sum() / mask.sum().clamp(min=1)
             return loss
 
-        else:
-            return torch.tensor(0.0, device=device) # for now, not figured out validation for HL
-
-        # # Original single-step objective
-        # logits = self.forward(x, is_sequential)
-        
-        # # Extract class labels and upweight mask from target
-        # if target.dim() == 2:  # [B, 2]
-        #     class_labels = target[:, 0].long()
-        #     upweight_mask = target[:, 1].bool()
-        # else:  # [B] - backward compatibility
-        #     class_labels = target.long()
-        #     upweight_mask = torch.zeros_like(class_labels, dtype=torch.bool)
+        # Single-step CE on last valid timestep
+        weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
+        lengths = _infer_sequence_lengths(x).to(device).long()
+        batch_indices = torch.arange(logits.shape[0], device=device)
+        last_indices = (lengths - 1).clamp(min=0)
+        last_logits = logits[batch_indices, last_indices, :]
+        labels = target[..., 0].long() if target.dim() > 1 else target.long()
+        if hasattr(self, 'vararg_config') and self.vararg_config is not None:
+            l_b = torch.zeros(labels.shape[0], device=device, dtype=last_logits.dtype)
+            start_idx = 0
+            for i, output_dim in enumerate(self.vararg_config):
+                end_idx = start_idx + output_dim
+                log_slice = last_logits[:, start_idx:end_idx]
+                tgt_digit = (labels // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+                if i == 0:
+                    l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
+                else:
+                    l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
+                start_idx = end_idx
+            return l_b.mean()
+        return F.cross_entropy(last_logits, labels, weight=weight)
         
         # class_labels = class_labels.reshape(-1)
         # upweight_mask = upweight_mask.reshape(-1)

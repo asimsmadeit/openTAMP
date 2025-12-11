@@ -36,7 +36,7 @@ DEBUG = False
 CYCLE_MIN_LENGTH = 10
 TIME_TO_WARMUP = 30 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.8
-PROB_FAILURE_FEEDBACK = 0.5
+PROB_FAILURE_FEEDBACK = 1.0
 NO_NORM_VEC = False
 
 # min vs max value for training
@@ -166,6 +166,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     past_acts_list_idx_onehot = np.zeros(len(acts), dtype=np.float32)
     hl_hidden_cell_tuple = None
     hl_param_hidden_cell_tuple = None
+    prev_hl_action_idx = None
+    last_hl_action_change = False
     # Buffer to store history of HL attention pre-softmax context logits (per-step rows)
     hl_context_logits_history = []
     # Track timesteps where incorrect task is detected
@@ -289,20 +291,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # Choose recurrent vs non-recurrent invocation
             if is_recurrent_model(loaded_models['hl']):
-                # Preserve original [-1:] + hidden_cell_tuple logic for recurrent models
-                hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True)
-                # Adopt model-returned accumulated context history; feed it back (preserving keys/values histories if present)
-                try:
-                    if isinstance(hl_hidden_cell_tuple, (list, tuple)) and len(hl_hidden_cell_tuple) >= 3:
-                        h_n = hl_hidden_cell_tuple[0]
-                        c_n = hl_hidden_cell_tuple[1]
-                        context_scores_hist = hl_hidden_cell_tuple[2]
-                        hl_context_logits_history = context_scores_hist
-                        keys_hist = hl_hidden_cell_tuple[3] if len(hl_hidden_cell_tuple) >= 4 else None
-                        values_hist = hl_hidden_cell_tuple[4] if len(hl_hidden_cell_tuple) >= 5 else None
-                        hl_hidden_cell_tuple = (h_n, c_n, hl_context_logits_history, keys_hist, values_hist)
-                except Exception:
-                    pass
+                hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(
+                    hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change
+                )
             else:
                 # Non-recurrent: pass only the final element of the sequence
                 hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
@@ -318,6 +309,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     flat = arr.flatten().tolist()
             selected_action = flat[0]
             hl_selected_objects_raw = flat[1:] if len(flat) > 1 else []
+            action_change_from_prev = (prev_hl_action_idx is not None and int(selected_action) != int(prev_hl_action_idx))
+            prev_hl_action_idx = int(selected_action)
             
             # Convert selected_action to int
             try:
@@ -361,10 +354,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     # Recurrent vs non-recurrent hl_param policy
                     if is_recurrent_model(loaded_models[hl_param_policy_name]):
                         if task_changed:
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
                         else:
                             # Use last step with a time dimension and hidden state
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
                         hl_param = hl_param.squeeze().detach().cpu().numpy()
                     else:
                         # Non-recurrent: just use the last element
@@ -392,7 +385,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     hl_param_last = stacked_states[-1]
                 if is_recurrent_model(loaded_models['hl_param']):
                     # Recurrent: use last step with a time dimension and maintain hidden
-                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
                     hl_param = hl_param.squeeze().detach().cpu().numpy()
                 else:
                     hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
@@ -539,6 +532,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
             # Update trackers (note: we only reset count on action change per spec)
             prev_action_name = action_name
+            last_hl_action_change = action_change_from_prev
             try:
                 prev_hl_param = np.array(hl_param, dtype=float)
             except Exception:
@@ -581,8 +575,26 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
         
         with torch.no_grad():
-            action = loaded_models[acts[hl_action]](ll_obs_tensor).squeeze().detach().cpu().numpy()
-            # De-normalize low-level action if norms available
+            ll_model = loaded_models[acts[hl_action]]
+            ll_hidden = None
+            if not hasattr(rollout_policy_hlrepredict, "_ll_hidden_states"):
+                rollout_policy_hlrepredict._ll_hidden_states = {}
+            ll_hidden = rollout_policy_hlrepredict._ll_hidden_states.get(ll_policy_name, None)
+            should_pass_hidden_up = False
+            task_changed = (prev_action_name is not None and action_name != prev_action_name)
+            param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
+            action_changed = task_changed or param_changed or t == 0
+            should_pass_hidden_up = action_changed
+
+            try:
+                if is_recurrent_model(ll_model):
+                    action, ll_hidden = ll_model(ll_obs_tensor, hidden_cell_tuple=ll_hidden, return_tuple=True, should_pass_hidden_up=should_pass_hidden_up)
+                else:
+                    action = ll_model(ll_obs_tensor)
+            except TypeError:
+                action = ll_model(ll_obs_tensor)
+            rollout_policy_hlrepredict._ll_hidden_states[ll_policy_name] = ll_hidden
+            action = action.squeeze().detach().cpu().numpy()
             if ll_policy_name in act_means and ll_policy_name in act_stds:
                 try:
                     action = action * act_stds[ll_policy_name] + act_means[ll_policy_name]
