@@ -2981,7 +2981,7 @@ class TrainServer():
             optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.learning_rate, betas=(0.9, 0.98), eps=1e-5, weight_decay=1e-5)
         # GradScaler (enabled only for fp16; bfloat16 doesn't need scaling)
         amp_dtype = torch.bfloat16
-        use_scaler = (self.device.type == 'cuda') and (amp_dtype == torch.float16)
+        use_scaler = False
         scaler = torch.cuda.amp.GradScaler(enabled=use_scaler)
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
