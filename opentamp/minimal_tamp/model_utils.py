@@ -2267,7 +2267,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # if lengths.numel() != losses.shape[0]:
         #     lengths = torch.ones_like(losses, dtype=torch.float32, device=output.device)
         # normalized = losses
-        return 0.0
+        return torch.tensor(0.0, device=x.device)
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
@@ -2657,7 +2657,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         #             l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
         #         start_idx = end_idx
         #     return l_b.mean()
-        return 0.0 ## TODO debug validation loss!
+        return torch.tensor(0.0, device=x.device) ## TODO debug validation loss!
         
         # class_labels = class_labels.reshape(-1)
         # upweight_mask = upweight_mask.reshape(-1)
