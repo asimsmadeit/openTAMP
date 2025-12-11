@@ -2912,13 +2912,16 @@ class TrainServer():
         Returns:
             float: Average validation loss, or None if no validation data available
         """
-        val_states, val_actions = self.shared_dataset.get_validation_subset()
+        if is_recurrent_model(self.model):
+            val_states, val_actions, val_ts = self.shared_dataset.get_validation_subset()
+        else:
+            val_states, val_actions = self.shared_dataset.get_validation_subset()
         val_states = val_states.to(self.device)
         val_actions = val_actions.to(self.device)
         if self.policy_name == 'hl':
             val_actions = val_actions.long().squeeze()
 
-        if val_states is None or val_actions is None:
+        if val_states is None or val_actions is None or (is_recurrent_model(self.model) and val_ts is None):
             return None
         
         with torch.no_grad():
