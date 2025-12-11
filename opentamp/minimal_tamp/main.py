@@ -1884,39 +1884,28 @@ class ThreadSafeDataset(Dataset):
         if filled == 0:
             return None, None
         # map to ring
-        start = (int(self._w_val.value) - filled) % (cap * 2)
         selected_states = []
         selected_actions = []
         selected_ts = []
         batch_size = min(self.batch_size, filled)
         for _ in range(batch_size):
-            # Generate random index within filled range, resampling until it's not the current write position
             i = np.random.randint(0, filled)
-            # Calculate write position in the ring buffer
             write_pos = self._w_val.value % cap
-            
-            # Avoid selecting from the next 10% of the dataset ahead of write position
             exclusion_size = max(1, filled // 10)  # At least 1 sample to exclude
-            
-            # Calculate exclusion range accounting for ring buffer wraparound
             exclusion_start = write_pos
             exclusion_end = (write_pos + exclusion_size) % cap
-            
-            # Check if actual_idx falls in exclusion zone
             if exclusion_start <= exclusion_end:
-                # No wraparound case
                 in_exclusion = exclusion_start <= i < exclusion_end
             else:
-                # Wraparound case
                 in_exclusion = i >= exclusion_start or i < exclusion_end
-            
+
             while in_exclusion:
                 i = np.random.randint(0, filled)
                 if exclusion_start <= exclusion_end:
                     in_exclusion = exclusion_start <= i < exclusion_end
                 else:
                     in_exclusion = i >= exclusion_start or i < exclusion_end
-            
+
             s = self._v_state_arr[i].copy()
             a = self._v_action_arr[i].copy()
             t = self.validation_ts[i]
@@ -1925,44 +1914,70 @@ class ThreadSafeDataset(Dataset):
             selected_ts.append(t)
 
         if self.is_sequence.value:
-            random_indices = [np.random.randint(0, len(ts)) for ts in selected_ts]
+            random_indices = [len(ts) - 1 for ts in selected_ts]
             selected_states = [s[:selected_ts[i][random_indices[i]]+1] for i, s in enumerate(selected_states)]
-            selected_actions = [a[selected_ts[i][random_indices[i]]] for i, a in enumerate(selected_actions)]
+            selected_actions = [a[:selected_ts[i][random_indices[i]]+1] for i, a in enumerate(selected_actions)]
+            selected_ts = [ts[:random_indices[i]+1] for i, ts in enumerate(selected_ts)]
 
-        # Convert actions to long tensor if needed
-        if self.policy_name == 'hl':
-           selected_actions = [a.long() for a in selected_actions]
-
-        # If states are sequences, handle them appropriately
-        if self.is_sequence.value:                
-            # Get sequence lengths
             sequence_lengths = []
-            
+            noisy_states = []
+
             for s in selected_states:
                 if len(s.shape) > 1:
+                    augmented_s = s.clone()
                     sequence_lengths.append(s.shape[0])
                 else:
+                    augmented_s = s.clone()
+                    augmented_s = augmented_s.unsqueeze(0)
                     sequence_lengths.append(1)
-                    # Reshape to add sequence dimension
-                    s = s.unsqueeze(0)
-            
-            # Pad sequences to same length
-            padded_sequences = pad_sequence(selected_states, batch_first=True, padding_value=0.0)
-            
-            # Pack padded sequences
+
+                noisy_states.append(augmented_s)
+
+            padded_sequences = pad_sequence(noisy_states, batch_first=True, padding_value=0.0)
+
             packed_sequences = pack_padded_sequence(
                 padded_sequences, 
                 sequence_lengths, 
                 batch_first=True, 
                 enforce_sorted=False
             )
-            
-            if selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
-                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+
+            if self.policy_name == 'hl':
+                padded_actions = []
+                max_action_len = max(len(a) for a in selected_actions)
+                for a in selected_actions:
+                    if len(a) < max_action_len:
+                        padding = torch.full((max_action_len - len(a), 2), -1, dtype=a.dtype)
+                        padded_a = torch.cat([a, padding])
+                    else:
+                        padded_a = a
+                    padded_actions.append(padded_a)
+                selected_actions = padded_actions
             else:
-                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device)
+                padded_actions = []
+                max_action_len = max(len(a) for a in selected_actions)
+                for a in selected_actions:
+                    if len(a) < max_action_len:
+                        if len(a.shape) > 1:
+                            padding_shape = (max_action_len - len(a), a.shape[1])
+                        else:
+                            padding_shape = (max_action_len - len(a),)
+                        padding = torch.zeros(padding_shape, dtype=a.dtype)
+                        padded_a = torch.cat([a, padding])
+                    else:
+                        padded_a = a
+                    padded_actions.append(padded_a)
+                selected_actions = padded_actions
+
+            if selected_actions and selected_actions[0].dtype in [torch.LongTensor, torch.IntTensor]:
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device), selected_ts
+            else:
+                return packed_sequences.to(self.device), torch.stack(selected_actions).to(self.device), selected_ts
         else:
-            return torch.stack(selected_states).to(self.device), torch.stack(selected_actions).to(self.device)
+            noisy_states = []
+            for s in selected_states:
+                noisy_states.append(s)
+            return torch.stack(noisy_states).to(self.device), torch.stack(selected_actions).to(self.device)
     
     def get_dataloader(self, shuffle=True):
         self.load_normalization()
