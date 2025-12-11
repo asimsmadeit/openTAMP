@@ -895,8 +895,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                         hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                     else:
                         hl_param_input = concat_vec
-                    with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
-                        hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                    # with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
+                    hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
             else:
                 hl_param_policy_name = 'hl_param'
                 if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
@@ -904,8 +904,8 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
                     hl_param_input = (hl_param_input - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name] + 1e-8)
                 else:
                     hl_param_input = concat_vec_norm
-                with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
-                    hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                # with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=(torch.cuda.is_available() and device.type=='cuda')):
+                hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_input).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
         
         if hl_action == len(acts):
             print("Predicted Termination Action")
@@ -2923,8 +2923,8 @@ class TrainServer():
         with torch.no_grad():
             self.model.eval()
             use_amp = (self.device.type == 'cuda') if hasattr(self, 'device') else torch.cuda.is_available()
-            with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                val_loss = self.model.loss_function(val_states, val_actions)
+            # with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
+            val_loss = self.model.loss_function(val_states, val_actions)
             self.model.train()
         
         return val_loss.item()
@@ -3061,11 +3061,11 @@ class TrainServer():
                                 print(f"Warning: failed to update HL class weights: {e}")
                         
                         use_amp = (self.device.type == 'cuda')
-                        with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-                            if is_recurrent_model(self.model):
-                                loss = self.model.loss_function(states, actions, timesteps=ts, sequence_predict=True)
-                            else:
-                                loss = self.model.loss_function(states, actions)
+                        # with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
+                        if is_recurrent_model(self.model):
+                            loss = self.model.loss_function(states, actions, timesteps=ts, sequence_predict=True)
+                        else:
+                            loss = self.model.loss_function(states, actions)
 
                         accumulation_steps = 1 if is_recurrent_model(self.model) else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0

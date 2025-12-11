@@ -2450,7 +2450,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             low_c[:, mask, :].zero_()
         return low_h, low_c, high_h, high_c
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
