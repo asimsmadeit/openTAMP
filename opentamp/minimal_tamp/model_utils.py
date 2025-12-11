@@ -2083,18 +2083,20 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         else:
             return vec
 
-    def _init_hidden(self, batch, device, hidden_cell_tuple):
+    def _init_hidden(self, batch, device, hidden_cell_tuple, dtype=None):
+        # Match hidden-state dtype to inputs to avoid mixed precision index_put errors
+        dtype = dtype or self.low_lstm.weight_hh_l0.dtype
         if hidden_cell_tuple is None:
-            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device)
+            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
             low_c = torch.zeros_like(low_h)
-            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device)
+            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device, dtype=dtype)
             high_c = torch.zeros_like(high_h)
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
-            low_h = low_h.to(device)
-            low_c = low_c.to(device)
-            high_h = high_h.to(device)
-            high_c = high_c.to(device)
+            low_h = low_h.to(device=device, dtype=dtype)
+            low_c = low_c.to(device=device, dtype=dtype)
+            high_h = high_h.to(device=device, dtype=dtype)
+            high_c = high_c.to(device=device, dtype=dtype)
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
@@ -2145,7 +2147,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # Build LSTM input from concatenated fused features and vec
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple)
+        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
             active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
@@ -2368,7 +2370,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
 
-        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.high_lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
         self.pre_head_dropout = nn.Dropout(p=0.2)
 
@@ -2421,18 +2424,20 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         else:
             return vec
 
-    def _init_hidden(self, batch, device, hidden_cell_tuple):
+    def _init_hidden(self, batch, device, hidden_cell_tuple, dtype=None):
+        # Match hidden-state dtype to inputs to avoid mixed precision index_put errors
+        dtype = dtype or self.low_lstm.weight_hh_l0.dtype
         if hidden_cell_tuple is None:
-            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device)
+            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
             low_c = torch.zeros_like(low_h)
-            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device)
+            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device, dtype=dtype)
             high_c = torch.zeros_like(high_h)
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
-            low_h = low_h.to(device)
-            low_c = low_c.to(device)
-            high_h = high_h.to(device)
-            high_c = high_c.to(device)
+            low_h = low_h.to(device=device, dtype=dtype)
+            low_c = low_c.to(device=device, dtype=dtype)
+            high_h = high_h.to(device=device, dtype=dtype)
+            high_c = high_c.to(device=device, dtype=dtype)
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
@@ -2482,7 +2487,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         fused_features = self.fusion_mlp(fusion_input)
         lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
 
-        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple)
+        low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
             active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
