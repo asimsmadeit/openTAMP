@@ -3170,7 +3170,9 @@ class TrainServer():
                                     print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
                                     
                             except Exception as e:
-                                print(f"Error saving training losses: {e}")    
+                                print(f"Error saving training losses: {e}")
+                                import traceback
+                                traceback.print_exc()
 
                     gc.collect()                
                 
