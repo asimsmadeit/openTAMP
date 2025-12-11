@@ -2100,13 +2100,14 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
-        if mask.any():
-            ll_state = low_h[-1, mask, :].unsqueeze(1)
-            _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
-            high_h[:, mask, :] = hh
-            high_c[:, mask, :] = hc
-            low_h[:, mask, :].zero_()
-            low_c[:, mask, :].zero_()
+        for b in range(mask.shape[0]):
+            if mask[b]:
+                ll_state = low_h[-1, b, :].unsqueeze(0).unsqueeze(1)  # [1, 1, hidden_size]
+                _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :].unsqueeze(1), high_c[:, b, :].unsqueeze(1)))
+                high_h[:, b, :] = hh.squeeze(1)
+                high_c[:, b, :] = hc.squeeze(1)
+                low_h[:, b, :].zero_()
+                low_c[:, b, :].zero_()
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
@@ -2150,8 +2151,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
-            active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
-            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active[:, 0])
+            active = np.ones((batch,), dtype=bool)
+            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active)
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2159,7 +2160,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         outputs = []
         max_len = int(lengths.max().item())
         for t in range(max_len):
-            active = torch.arange(batch, device=x_unpacked.device) < lengths
+            active = t  < lengths
             if not active.any():
                 break
             if t > 0:
@@ -2441,13 +2442,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         return low_h, low_c, high_h, high_c
 
     def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
-        if mask.any():
-            ll_state = low_h[-1, mask, :].unsqueeze(1)
-            _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
-            high_h[:, mask, :] = hh
-            high_c[:, mask, :] = hc
-            low_h[:, mask, :].zero_()
-            low_c[:, mask, :].zero_()
+        for b in range(mask.shape[0]):
+            if mask[b]:
+                ll_state = low_h[-1, b, :].unsqueeze(0).unsqueeze(1)  # [1, 1, hidden_size]
+                _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :].unsqueeze(1), high_c[:, b, :].unsqueeze(1)))
+                high_h[:, b, :] = hh.squeeze(1)
+                high_c[:, b, :] = hc.squeeze(1)
+                low_h[:, b, :].zero_()
+                low_c[:, b, :].zero_()
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=False):
@@ -2467,6 +2469,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             added_batch_dim = False
             if lengths is None:
                 lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0])
+        lengths = lengths.to(x_unpacked.device)
 
         batch, seq, total_dim = x_unpacked.shape
         img_dim = int(np.prod(self.img_shape))
@@ -2490,8 +2493,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
-            active = torch.arange(seq, device=x_unpacked.device) < lengths.unsqueeze(1)
-            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active[:, 0])
+            active = np.ones((batch,), dtype=bool)
+            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active)
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2499,7 +2502,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         outputs = []
         max_len = int(lengths.max().item())
         for t in range(max_len):
-            active = torch.arange(batch, device=x_unpacked.device) < lengths
+            active = t < lengths
             if not active.any():
                 break
             if t > 0:
