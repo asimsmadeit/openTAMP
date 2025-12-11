@@ -2103,8 +2103,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
             high_h[:, mask, :] = hh
             high_c[:, mask, :] = hc
-            low_h[:, mask, :] = 0
-            low_c[:, mask, :] = 0
+            low_h[:, mask, :].zero_()
+            low_c[:, mask, :].zero_()
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
@@ -2441,8 +2441,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, mask, :], high_c[:, mask, :]))
             high_h[:, mask, :] = hh
             high_c[:, mask, :] = hc
-            low_h[:, mask, :] = 0
-            low_c[:, mask, :] = 0
+            low_h[:, mask, :].zero_()
+            low_c[:, mask, :].zero_()
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
