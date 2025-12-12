@@ -103,13 +103,7 @@ class FloorplanEnvTworoom(gym.Env):
         # Precompute noninteractive objects (grid spacing 2 in each room interior)
         # Left room: x in {1,3,5,7}, y in {1,3,5,7}
         # Right room: x in {9,11,13,15}, y in {1,3,5,7}
-        self.noninteractive_objects = []
-        for xi in [2.0, 4.0, 6.0]:
-            for yi in [2.0, 4.0, 6.0]:
-                self.noninteractive_objects.append(np.array([xi, yi], dtype=float))
-        for xi in [10.0, 12.0, 14.0]:
-            for yi in [2.0, 4.0, 6.0]:
-                self.noninteractive_objects.append(np.array([xi, yi], dtype=float))
+        self.noninteractive_objects = [np.array([4.0, 4.0], dtype=float), np.array([12.0, 4.0], dtype=float)]
 
     def compute_observation(self):
         # obs_arr = [self.position]

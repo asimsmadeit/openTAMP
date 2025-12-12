@@ -2599,6 +2599,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         if sequence_predict:
             class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
+            is_task_change = target[..., 1].float() if target.dim() == 3 else None
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
@@ -2629,7 +2630,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         continue
                     log_b = logits[b, ts_list, :]
                     tgt_b = class_labels[b, ts_list]
+                    task_change_b = is_task_change[b, ts_list]
                     l_b = _vararg_ce(log_b, tgt_b)
+                    l_b = l_b + 9 * l_b * task_change_b
                     all_losses.append(l_b)
                     total_timesteps += len(ts_list)
                 if total_timesteps == 0:
