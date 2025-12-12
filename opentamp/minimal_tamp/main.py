@@ -3189,14 +3189,16 @@ class TrainServer():
 
                 except Exception as e:
                     print(f"Error during training: {e}")
+                    import traceback
+                    traceback.print_exc(file=sys.stdout)
                     print(f'Error in model: {self.policy_name}')
-                    if "out of memory" in str(e).lower():
-                        # clear gradients and cache
-                        for p in self.model.parameters(): 
-                            p.grad = None
-                            optimizer.zero_grad(set_to_none=True)
-                            torch.cuda.empty_cache()
-
+                    
+                    # clear gradients and cache, if failed
+                    for p in self.model.parameters(): 
+                        p.grad = None
+                        optimizer.zero_grad(set_to_none=True)
+                        torch.cuda.empty_cache()
+                    
                     continue
             
                 # Save model weights and sample datapoints periodically in a thread-safe way
