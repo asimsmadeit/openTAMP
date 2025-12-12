@@ -2200,15 +2200,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 return out_seq, (h_n, c_n, high_h, high_c)
             return out_seq
         else:
-            last_idx = (lengths - 1).clamp(min=0)
-            batch_indices = torch.arange(batch, device=x_unpacked.device)
-            last_out = outputs[batch_indices, last_idx, :]
-            last_fused = fused_features[batch_indices, last_idx, :]
-            last_vec = vec[batch_indices, last_idx, :]
-            drop_in = torch.cat([last_out, last_fused], dim=-1)
-            drop_in = self.pre_head_dropout(drop_in)
-            x_out_with_skip = torch.cat([drop_in, last_vec], dim=-1)
-            output = self.output_head(x_out_with_skip)
+            output = outputs[:, -1, :]
             if added_batch_dim:
                 output = output.squeeze(0)
             if return_tuple:
