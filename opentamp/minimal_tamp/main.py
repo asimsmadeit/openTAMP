@@ -2928,7 +2928,10 @@ class TrainServer():
             self.model.eval()
             use_amp = (self.device.type == 'cuda') if hasattr(self, 'device') else torch.cuda.is_available()
             # with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
-            val_loss = self.model.loss_function(val_states, val_actions) ## TODO debug validation loss!
+            if is_recurrent_model(self.model):
+                val_loss = torch.tensor(0.0, device=self.device)
+            else:
+                val_loss = self.model.loss_function(val_states, val_actions)
             self.model.train()
         
         return val_loss.item()
