@@ -2087,27 +2087,25 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # Match hidden-state dtype to inputs to avoid mixed precision index_put errors
         dtype = dtype or self.low_lstm.weight_hh_l0.dtype
         if hidden_cell_tuple is None:
-            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
-            low_c = torch.zeros_like(low_h)
-            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device, dtype=dtype)
-            high_c = torch.zeros_like(high_h)
+            low_h = [torch.zeros(self.low_lstm.num_layers, self.low_lstm.hidden_size, device=device, dtype=dtype) for _ in range(batch)]
+            low_c = [torch.zeros_like(low_h[i]) for i in range(batch)]
+            high_h = [torch.zeros(self.high_lstm.num_layers, self.high_lstm.hidden_size, device=device, dtype=dtype) for _ in range(batch)]
+            high_c = [torch.zeros_like(high_h[i]) for i in range(batch)]
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
-            low_h = low_h.to(device=device, dtype=dtype)
-            low_c = low_c.to(device=device, dtype=dtype)
-            high_h = high_h.to(device=device, dtype=dtype)
-            high_c = high_c.to(device=device, dtype=dtype)
+            low_h = [low_h[:, b,:].to(device=device, dtype=dtype) for b in range(batch)]
+            low_c = [low_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
+            high_h = [high_h[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
+            high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
-        for b in range(mask.shape[0]):
-            if mask[b]:
-                ll_state = low_h[-1, b, :].unsqueeze(0)  # [1, hidden_size]
-                _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :], high_c[:, b, :]))
-                high_h[:, b, :] = hh
-                high_c[:, b, :] = hc
-                low_h[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
-                low_c[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)        
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
+        ll_state = low_h  # [1, hidden_size]
+        _, (hh, hc) = self.high_lstm(ll_state, (high_h, high_c))
+        high_h = hh
+        high_c = hc
+        low_h = torch.zeros_like(low_h)
+        low_c = torch.zeros_like(low_c)        
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
@@ -2151,31 +2149,47 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
-            active = np.ones((batch,), dtype=bool)
-            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active)
+            for b in range(batch):
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
 
-        outputs = []
-        max_len = int(lengths.max().item())
-        for t in range(max_len):
-            active = t  < lengths
-            if not active.any():
-                break
-            if t > 0:
-                changed = active & (task_ids[:, t] != task_ids[:, t - 1])
-                low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
+        outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
+        
+        for b in range(batch):
+            active = True
+            t = 0
+            while active:
+                active = t  < lengths[b]
+                if not active:
+                    break
+                
+                if t > 0:
+                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
-            ll_in = torch.cat([fused_features[:, t, :], vec[:, t, :]], dim=-1).unsqueeze(1)
-            ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
+                # Find next_t: first entry after t which is either a task swap or lengths[b]
+                next_t = lengths[b]  # Default to end of sequence
+                for future_t in range(max(t + 1, 2), int(lengths[b].item())):
+                    if task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                        next_t = future_t
+                        break
 
-            drop_in = torch.cat([low_h[-1, :, :], high_h[-1, :, :], fused_features[:, t, :]], dim=-1)
-            drop_in = self.pre_head_dropout(drop_in)
-            head_in = torch.cat([drop_in, vec[:, t, :]], dim=-1)
-            outputs.append(self.output_head(head_in))
+                ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
+                ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
 
-        outputs = torch.stack(outputs, dim=1)
+                drop_in = torch.cat([ll_out, torch.tile(high_h[b], (ll_out.shape[0], 1)), fused_features[b, t:next_t, :]], dim=-1)
+                drop_in = self.pre_head_dropout(drop_in)
+                head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
+                outputs[b, t:next_t, :] = self.output_head(head_in)
+
+                t = next_t
+
+        low_h = torch.stack(low_h, dim=1)
+        low_c = torch.stack(low_c, dim=1)
+        high_h = torch.stack(high_h, dim=1)
+        high_c = torch.stack(high_c, dim=1)
+
         h_n, c_n = low_h, low_c
 
         if sequence_predict:
@@ -2428,27 +2442,25 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # Match hidden-state dtype to inputs to avoid mixed precision index_put errors
         dtype = dtype or self.low_lstm.weight_hh_l0.dtype
         if hidden_cell_tuple is None:
-            low_h = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
-            low_c = torch.zeros_like(low_h)
-            high_h = torch.zeros(self.high_lstm.num_layers, batch, self.high_lstm.hidden_size, device=device, dtype=dtype)
-            high_c = torch.zeros_like(high_h)
+            low_h = [torch.zeros(self.low_lstm.num_layers, self.low_lstm.hidden_size, device=device, dtype=dtype) for _ in range(batch)]
+            low_c = [torch.zeros_like(low_h[i]) for i in range(batch)]
+            high_h = [torch.zeros(self.high_lstm.num_layers, self.high_lstm.hidden_size, device=device, dtype=dtype) for _ in range(batch)]
+            high_c = [torch.zeros_like(high_h[i]) for i in range(batch)]
         else:
             low_h, low_c, high_h, high_c = hidden_cell_tuple
-            low_h = low_h.to(device=device, dtype=dtype)
-            low_c = low_c.to(device=device, dtype=dtype)
-            high_h = high_h.to(device=device, dtype=dtype)
-            high_c = high_c.to(device=device, dtype=dtype)
+            low_h = [low_h[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
+            low_c = [low_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
+            high_h = [high_h[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
+            high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _maybe_pass_hidden_up(self, low_h, low_c, high_h, high_c, mask):
-        for b in range(mask.shape[0]):
-            if mask[b]:
-                ll_state = low_h[-1, b, :].unsqueeze(0)  # [1, hidden_size]
-                _, (hh, hc) = self.high_lstm(ll_state, (high_h[:, b, :], high_c[:, b, :]))
-                high_h[:, b, :] = hh
-                high_c[:, b, :] = hc
-                low_h[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
-                low_c[:, b, :] = torch.zeros(self.low_lstm.num_layers, batch, self.low_lstm.hidden_size, device=device, dtype=dtype)
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
+        ll_state = low_h[-1, :].unsqueeze(0)  # [1, hidden_size]
+        _, (hh, hc) = self.high_lstm(ll_state, (high_h, high_c))
+        high_h = hh
+        high_c = hc
+        low_h = torch.zeros_like(low_h)
+        low_c = torch.zeros_like(low_h)
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=False):
@@ -2492,31 +2504,44 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up:
-            active = np.ones((batch,), dtype=bool)
-            low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, active)
+            for b in range(batch):
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
 
-        outputs = []
-        max_len = int(lengths.max().item())
-        for t in range(max_len):
-            active = t < lengths
-            if not active.any():
-                break
-            if t > 0:
-                changed = active & (task_ids[:, t] != task_ids[:, t - 1])
-                low_h, low_c, high_h, high_c = self._maybe_pass_hidden_up(low_h, low_c, high_h, high_c, changed)
+        outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
+        for b in range(batch):
+            t = 0
+            active = True
+            while active:
+                active = t < lengths[b]
+                if not active:
+                    break
+                if t > 0:
+                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
+                
+                next_t = lengths[b]
+                for future_t in range(max(t + 1, 2), int(lengths[b].item())):
+                    if task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                        next_t = future_t
+                        break
 
-            ll_in = torch.cat([fused_features[:, t, :], vec[:, t, :]], dim=-1).unsqueeze(1)
-            ll_out, (low_h, low_c) = self.low_lstm(ll_in, (low_h, low_c))
+                ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
+                ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
 
-            drop_in = torch.cat([low_h[-1, :, :], high_h[-1, :, :], fused_features[:, t, :]], dim=-1)
-            drop_in = self.pre_head_dropout(drop_in)
-            head_in = torch.cat([drop_in, vec[:, t, :]], dim=-1)
-            outputs.append(self.output_head(head_in))
+                drop_in = torch.cat([ll_out, torch.tile(high_h[b], (ll_out.shape[0], 1)), fused_features[b, t:next_t, :]], dim=-1)
+                drop_in = self.pre_head_dropout(drop_in)
+                head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
+                outputs[b, t:next_t, :] = self.output_head(head_in)
 
-        outputs = torch.stack(outputs, dim=1)
+                t = next_t
+
+        low_h = torch.stack(low_h, dim=1)
+        low_c = torch.stack(low_c, dim=1)
+        high_h = torch.stack(high_h, dim=1)
+        high_c = torch.stack(high_c, dim=1)
+
         h_n, c_n = low_h, low_c
 
         if sequence_predict:
