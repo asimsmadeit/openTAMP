@@ -1956,37 +1956,20 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.ReLU(inplace=True),
         )
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
-        self.adaptive_max_pool = nn.AdaptiveMaxPool2d((8, 8))
-        # 96 channels pooled to 8x8
-        pooled_features_per_type = 96 * 8 * 8
-        # Projection networks for avg-pooled features
+        pooled_features = 96 * 8 * 8
+        # Mean-pool only; project to full latent dim
         self.cnn_avg_linear1 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
+            nn.LayerNorm(pooled_features, elementwise_affine=True),
+            nn.Linear(pooled_features, 512),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim // 2),
+            nn.Linear(512, cnn_latent_dim),
             nn.SiLU(),
         )
         self.cnn_avg_linear2 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
+            nn.LayerNorm(pooled_features, elementwise_affine=True),
+            nn.Linear(pooled_features, 512),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim // 2),
-            nn.SiLU(),
-        )
-        # Projection networks for max-pooled features
-        self.cnn_max_linear1 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
-            nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim // 2),
-            nn.SiLU(),
-        )
-        self.cnn_max_linear2 = nn.Sequential(
-            nn.LayerNorm(pooled_features_per_type, elementwise_affine=True),
-            nn.Linear(pooled_features_per_type, 512),
-            nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim // 2),
+            nn.Linear(512, cnn_latent_dim),
             nn.SiLU(),
         )
 
@@ -1994,19 +1977,11 @@ class PairCNNBackboneDualPool(nn.Module):
         # imgs1/imgs2: [N, C, H, W]
         f1 = self.cnn_conv1(imgs1)
         f2 = self.cnn_conv2(imgs2)
-        # avg and max pool
+        # mean pool only
         avg1 = self.adaptive_avg_pool(f1).flatten(1)
         avg2 = self.adaptive_avg_pool(f2).flatten(1)
-        max1 = self.adaptive_max_pool(f1).flatten(1)
-        max2 = self.adaptive_max_pool(f2).flatten(1)
-        # project
-        lat_avg1 = self.cnn_avg_linear1(avg1)
-        lat_avg2 = self.cnn_avg_linear2(avg2)
-        lat_max1 = self.cnn_max_linear1(max1)
-        lat_max2 = self.cnn_max_linear2(max2)
-        # concatenate avg and max features for each image
-        lat1 = torch.cat([lat_avg1, lat_max1], dim=-1)
-        lat2 = torch.cat([lat_avg2, lat_max2], dim=-1)
+        lat1 = self.cnn_avg_linear1(avg1)
+        lat2 = self.cnn_avg_linear2(avg2)
         return lat1, lat2
 
 
@@ -2029,7 +2004,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         )
 
         self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
-        self.high_lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
+        # High-level input now includes fused features, vec, and current low hidden
+        self.high_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
         self.output_head = nn.Sequential(
@@ -2098,13 +2074,16 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
-        ll_state = low_h  # [1, hidden_size]
-        _, (hh, hc) = self.high_lstm(ll_state, (high_h, high_c))
-        high_h = hh
-        high_c = hc
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c, fused_t, vec_t):
+        # Include low hidden, fused features, and vec in HL input
+        hl_in = torch.cat([low_h[-1], fused_t, vec_t], dim=-1).unsqueeze(0).unsqueeze(1)  # [1,1,H+F+V]
+        hh_in = high_h.unsqueeze(1)
+        hc_in = high_c.unsqueeze(1)
+        _, (hh_out, hc_out) = self.high_lstm(hl_in, (hh_in, hc_in))
+        high_h = hh_out.squeeze(1)
+        high_c = hc_out.squeeze(1)
         low_h = torch.zeros_like(low_h)
-        low_c = torch.zeros_like(low_c)        
+        low_c = torch.zeros_like(low_c)
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up=False):
@@ -2149,7 +2128,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         if should_pass_hidden_up:
             for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], fused_features[b, 0, :], vec[b, 0, :])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2165,7 +2144,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     break
                 
                 if t > 0:
-                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
+                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], fused_features[b, t, :], vec[b, t, :])
 
                 # Find next_t: first entry after t which is either a task swap or lengths[b]
                 next_t = lengths[b]  # Default to end of sequence
@@ -2441,13 +2420,16 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
-        ll_state = low_h[-1, :].unsqueeze(0)  # [1, hidden_size]
-        _, (hh, hc) = self.high_lstm(ll_state, (high_h, high_c))
-        high_h = hh
-        high_c = hc
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c, fused_t, vec_t):
+        # fused_t: [F], vec_t: [V]
+        hl_in = torch.cat([low_h[-1], fused_t, vec_t], dim=-1).unsqueeze(0).unsqueeze(1)  # [1,1,H+F+V]
+        hh_in = high_h.unsqueeze(1)
+        hc_in = high_c.unsqueeze(1)
+        _, (hh_out, hc_out) = self.high_lstm(hl_in, (hh_in, hc_in))
+        high_h = hh_out.squeeze(1)
+        high_c = hc_out.squeeze(1)
         low_h = torch.zeros_like(low_h)
-        low_c = torch.zeros_like(low_h)
+        low_c = torch.zeros_like(low_c)
         return low_h, low_c, high_h, high_c
 
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=False):
@@ -2492,7 +2474,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         if should_pass_hidden_up:
             for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], fused_features[b, 0], vec[b, 0])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2506,7 +2488,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 if not active:
                     break
                 if t > 0:
-                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
+                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], fused_features[b, t], vec[b, t])
                 
                 next_t = lengths[b]
                 for future_t in range(max(t + 1, 2), int(lengths[b].item())):
