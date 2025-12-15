@@ -2074,9 +2074,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _pass_hidden_up(self, low_h, low_c, high_h, high_c, hl_input):
-        # hl_input should be concatenation of fused features + vec at previous step
-        hl_in = torch.cat([low_h[-1], hl_input], dim=-1).unsqueeze(0).unsqueeze(1)  # [1,1,H+F+V]
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
+        hl_in = low_h[-1].unsqueeze(0).unsqueeze(1)
         hh_in = high_h.unsqueeze(1)
         hc_in = high_c.unsqueeze(1)
         _, (hh_out, hc_out) = self.high_lstm(hl_in, (hh_in, hc_in))
@@ -2127,15 +2126,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
         if should_pass_hidden_up is not None:
-            # Expect should_pass_hidden_up shape [batch, feature] or [feature]
-            if should_pass_hidden_up.dim() == 1:
-                hl_inp = should_pass_hidden_up.unsqueeze(0).expand(batch, -1)
-            else:
-                hl_inp = should_pass_hidden_up
             for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
-                    low_h[b], low_c[b], high_h[b], high_c[b], hl_inp[b]
-                )
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2151,10 +2143,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     break
                 
                 if t > 0:
-                    hl_inp = torch.cat([fused_features[b, t - 1, :], vec[b, t - 1, :]], dim=-1)
-                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
-                        low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
-                    )
+                    low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
                 # Find next_t: first entry after t which is either a task swap or lengths[b]
                 next_t = lengths[b]  # Default to end of sequence
@@ -2431,9 +2420,8 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             high_c = [high_c[:, b, :].to(device=device, dtype=dtype) for b in range(batch)]
         return low_h, low_c, high_h, high_c
 
-    def _pass_hidden_up(self, low_h, low_c, high_h, high_c, hl_input):
-        # hl_input: concatenation of fused features + vec from previous step
-        hl_in = torch.cat([low_h[-1], hl_input], dim=-1).unsqueeze(0).unsqueeze(1)  # [1,1,H+F+V]
+    def _pass_hidden_up(self, low_h, low_c, high_h, high_c):
+        hl_in = low_h[-1].unsqueeze(0).unsqueeze(1)
         hh_in = high_h.unsqueeze(1)
         hc_in = high_c.unsqueeze(1)
         _, (hh_out, hc_out) = self.high_lstm(hl_in, (hh_in, hc_in))
@@ -2490,7 +2478,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             else:
                 hl_inp = should_pass_hidden_up
             for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], hl_inp[b])
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b])
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
@@ -2506,7 +2494,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 if t > 0:
                     hl_inp = torch.cat([fused_features[b, t - 1], vec[b, t - 1]], dim=-1)
                     low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
-                        low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
+                        low_h[b], low_c[b], high_h[b], high_c[b]
                     )
                 
                 next_t = lengths[b]
