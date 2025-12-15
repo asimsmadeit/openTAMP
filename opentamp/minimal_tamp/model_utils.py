@@ -2031,7 +2031,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.high_lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
-        self.pre_head_dropout = nn.Dropout(p=0.2)
 
         self.output_head = nn.Sequential(
             nn.Linear(2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
@@ -2179,7 +2178,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
 
                 drop_in = torch.cat([ll_out, torch.tile(high_h[b], (ll_out.shape[0], 1)), fused_features[b, t:next_t, :]], dim=-1)
-                drop_in = self.pre_head_dropout(drop_in)
                 head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
                 outputs[b, t:next_t, :] = self.output_head(head_in)
 
@@ -2291,7 +2289,6 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
         )
-        self.pre_head_dropout = nn.Dropout(p=0.2)
 
         # Final MLP on fused features
         self.mlp = nn.Sequential(
@@ -2344,7 +2341,6 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
         fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
         fused = self.fusion_mlp(fusion_input)
-        fused = self.pre_head_dropout(fused)
         fused_with_vec = torch.cat([fused, vec], dim=-1)
         output = self.mlp(fused_with_vec)
         return output
@@ -2379,7 +2375,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.high_lstm = nn.LSTM(lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
-        self.pre_head_dropout = nn.Dropout(p=0.2)
 
         self.output_head = nn.Sequential(
             nn.Linear(2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
@@ -2523,7 +2518,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
 
                 drop_in = torch.cat([ll_out, torch.tile(high_h[b], (ll_out.shape[0], 1)), fused_features[b, t:next_t, :]], dim=-1)
-                drop_in = self.pre_head_dropout(drop_in)
                 head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
                 outputs[b, t:next_t, :] = self.output_head(head_in)
 
