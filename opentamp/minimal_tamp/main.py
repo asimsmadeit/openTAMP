@@ -291,9 +291,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             curr_hl_input_raw = stacked_states
 
             # Choose recurrent vs non-recurrent invocation
+            hl_pass = hl_last_tensor if last_hl_action_change else None
             if is_recurrent_model(loaded_models['hl']):
                 hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(
-                    hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change
+                    hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hl_pass
                 )
             else:
                 # Non-recurrent: pass only the final element of the sequence
@@ -353,12 +354,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     task_changed = (prev_action_name is not None and action_name != prev_action_name)
 
                     # Recurrent vs non-recurrent hl_param policy
+                    hlp_pass = torch.FloatTensor(hl_param_seq[-1]).unsqueeze(0).to(device) if last_hl_action_change else None
                     if is_recurrent_model(loaded_models[hl_param_policy_name]):
                         if task_changed:
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True, should_pass_hidden_up=hlp_pass)
                         else:
                             # Use last step with a time dimension and hidden state
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hlp_pass)
                         hl_param = hl_param.squeeze().detach().cpu().numpy()
                     else:
                         # Non-recurrent: just use the last element
@@ -384,9 +386,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 else:
                     hl_param_seq = stacked_states
                     hl_param_last = stacked_states[-1]
+                hlp_pass = torch.FloatTensor(hl_param_last).unsqueeze(0).to(device) if last_hl_action_change else None
                 if is_recurrent_model(loaded_models['hl_param']):
                     # Recurrent: use last step with a time dimension and maintain hidden
-                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=last_hl_action_change)
+                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hlp_pass)
                     hl_param = hl_param.squeeze().detach().cpu().numpy()
                 else:
                     hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
@@ -586,11 +589,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     ll_hidden = tuple(t.to(ll_obs_tensor.device) for t in ll_hidden)
                 except Exception:
                     ll_hidden = None
-            should_pass_hidden_up = False
+            should_pass_hidden_up = None
             task_changed = (prev_action_name is not None and action_name != prev_action_name)
             param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
             action_changed = task_changed or param_changed or t == 0
-            should_pass_hidden_up = action_changed
+            should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device) if action_changed else None
 
             try:
                 if is_recurrent_model(ll_model):
