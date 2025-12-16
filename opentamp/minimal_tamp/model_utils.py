@@ -4,6 +4,7 @@ import torch.nn.functional as F
 from torch.nn.utils.rnn import pad_packed_sequence, pack_padded_sequence
 import math
 import numpy as np
+from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 
 # Helper: infer effective sequence lengths for time-normalized losses
 def _infer_sequence_lengths(x: torch.Tensor) -> torch.Tensor:
@@ -1986,13 +1987,14 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
         self.vec_dropout_p = vec_dropout_p
         self.action_count = action_count if action_count is not None else vec_dim
+        self.param_count = param_count if param_count is not None else 0
 
         # Shared backbone (avg + max pool over common conv features)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
@@ -2000,7 +2002,10 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
         )
 
         self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
@@ -2160,6 +2165,15 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
+        param_slice = None
+        param_change = None
+        if self.param_count:
+            slice_end = min(self.action_count + self.param_count, vec.shape[-1])
+            param_slice = vec[..., self.action_count:slice_end]
+            if param_slice.shape[-1] > 0 and param_slice.shape[1] > 1:
+                param_change = torch.zeros_like(task_ids, dtype=torch.bool)
+                param_deltas = torch.norm(param_slice[:, 1:, :] - param_slice[:, :-1, :], dim=-1)
+                param_change[:, 1:] = param_deltas > HL_PARAM_CHANGE_THRESH
 
         outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
         
@@ -2179,6 +2193,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 next_t = lengths[b]  # Default to end of sequence
                 for future_t in range(max(t + 1, 2), int(lengths[b].item())):
                     if task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                        next_t = future_t
+                        break
+                    if param_change is not None and param_change[b, future_t]:
                         next_t = future_t
                         break
 
@@ -2366,7 +2383,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2375,11 +2392,15 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.use_class_weights = False
         self.class_weights = None
         self.action_count = action_count if action_count is not None else vec_dim
+        self.param_count = param_count if param_count is not None else 0
 
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
-            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
         )
 
         self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
@@ -2538,6 +2559,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
+        param_change = None
+        if self.param_count:
+            slice_end = min(self.action_count + self.param_count, vec.shape[-1])
+            param_slice = vec[..., self.action_count:slice_end]
+            if param_slice.shape[-1] > 0 and param_slice.shape[1] > 1:
+                param_change = torch.zeros_like(task_ids, dtype=torch.bool)
+                param_deltas = torch.norm(param_slice[:, 1:, :] - param_slice[:, :-1, :], dim=-1)
+                param_change[:, 1:] = param_deltas > HL_PARAM_CHANGE_THRESH
 
         outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
         for b in range(batch):
@@ -2556,6 +2585,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 next_t = lengths[b]
                 for future_t in range(max(t + 1, 2), int(lengths[b].item())):
                     if task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                        next_t = future_t
+                        break
+                    if param_change is not None and param_change[b, future_t]:
                         next_t = future_t
                         break
 
