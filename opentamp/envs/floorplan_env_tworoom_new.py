@@ -802,7 +802,7 @@ class FloorplanEnvTworoom(gym.Env):
             # Draw small circles for particles with radius 2
             if not is_egocentric or self.in_same_room(self.position, particle_pos):
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
-                    pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
+                    pygame.draw.circle(particle_surface, red, pixel_particle, 4.0)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
@@ -1850,7 +1850,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             # Draw small circles for particles with radius 2
             if not is_egocentric or self.in_same_room(self.position, particle_pos):
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
-                    pygame.draw.circle(particle_surface, red, pixel_particle, circle_radius)
+                    pygame.draw.circle(particle_surface, red, pixel_particle, 1.)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
