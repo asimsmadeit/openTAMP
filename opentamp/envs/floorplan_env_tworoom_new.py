@@ -711,6 +711,7 @@ class FloorplanEnvTworoom(gym.Env):
         blue = (0, 0, 255)
         neon_blue = (0, 255, 255)
         orange = (255, 165, 0)
+        violet = (160, 0, 255)
         yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
         gray = (120, 120, 120)
 
@@ -721,7 +722,7 @@ class FloorplanEnvTworoom(gym.Env):
         if is_egocentric:
             circle_radius = 10.
         else:
-            circle_radius = 4.
+            circle_radius = 2.
         pixel_obstacle = tuple(self.get_pixel_position(self.obstacle, sq_height, edge_width, is_egocentric))
         pixel_target = tuple(self.get_pixel_position(self.target+self.target_offset, sq_height, edge_width, is_egocentric))
         pixel_position = tuple(self.get_pixel_position(self.position, sq_height, edge_width, is_egocentric))
@@ -802,7 +803,12 @@ class FloorplanEnvTworoom(gym.Env):
             # Draw small circles for particles with radius 2
             if not is_egocentric or self.in_same_room(self.position, particle_pos):
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
-                    pygame.draw.circle(particle_surface, red, pixel_particle, 4.0)
+                    # Egocentric: highlight particles that are actually "in view"
+                    # (same-room + within view_radius) in violet (high contrast vs red & green).
+                    if is_egocentric and self.is_in_view(particle_pos):
+                        pygame.draw.circle(particle_surface, violet, pixel_particle, 4.0)
+                    else:
+                        pygame.draw.circle(particle_surface, red, pixel_particle, 4.0)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
@@ -1012,8 +1018,10 @@ class FloorplanEnvTworoom(gym.Env):
                 vao_lines.release()
                 vbo_lines.release()
 
-            # 2) Draw particles as red circular points
+            # 2) Draw particles as points.
+            # In egocentric view, highlight in-view particles as violet and others as red.
             particle_positions_ndc = []
+            particle_positions_ndc_in_view = []
             num_to_draw = min(100, int(len(self.particles))) if hasattr(self, 'particles') and self.particles is not None else 0
             if num_to_draw > 0:
                 for i in range(num_to_draw):
@@ -1024,15 +1032,28 @@ class FloorplanEnvTworoom(gym.Env):
                         continue
                     px, py = world_to_pixel(particle_pos)
                     x, y = self._to_ndc_from_pixel(px, py, width, height)
-                    particle_positions_ndc.extend([x, y])
+                    if is_egocentric and self.is_in_view(particle_pos):
+                        particle_positions_ndc_in_view.extend([x, y])
+                    else:
+                        particle_positions_ndc.extend([x, y])
                 if len(particle_positions_ndc) > 0:
                     vbo_pts = ctx.buffer(np.asarray(particle_positions_ndc, dtype='f4').tobytes())
                     vao_pts = ctx.simple_vertex_array(self._gl_prog_points, vbo_pts, 'in_pos')
                     self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                    # Red
                     self._gl_prog_points['u_color'].value = (1.0, 0.0, 0.0, 1.0)
                     vao_pts.render(mode=moderngl.POINTS)
                     vao_pts.release()
                     vbo_pts.release()
+                if is_egocentric and len(particle_positions_ndc_in_view) > 0:
+                    vbo_pts2 = ctx.buffer(np.asarray(particle_positions_ndc_in_view, dtype='f4').tobytes())
+                    vao_pts2 = ctx.simple_vertex_array(self._gl_prog_points, vbo_pts2, 'in_pos')
+                    self._gl_prog_points['u_point_size'].value = float(circle_radius_px_small * 2.0)
+                    # Violet (160,0,255)
+                    self._gl_prog_points['u_color'].value = (0.627, 0.0, 1.0, 1.0)
+                    vao_pts2.render(mode=moderngl.POINTS)
+                    vao_pts2.release()
+                    vbo_pts2.release()
 
             # 2b) Draw noninteractive grid objects (egocentric view only)
             # 3) Translucent view circle centered at agent (yellow, alpha=0.5)
@@ -1802,6 +1823,7 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         blue = (0, 0, 255)
         neon_blue = (0, 255, 255)
         orange = (255, 165, 0)
+        violet = (160, 0, 255)
         yellow_translucent = (255, 255, 0, 0.5 * 256)  # RGBA with alpha for translucency
         gray = (120, 120, 120)
 
@@ -1850,7 +1872,12 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
             # Draw small circles for particles with radius 2
             if not is_egocentric or self.in_same_room(self.position, particle_pos):
                 if not OPEN_WORLD or np.linalg.norm(particle_pos - np.array([-10., -10.])) > 0.3:
-                    pygame.draw.circle(particle_surface, red, pixel_particle, 1.)
+                    # Egocentric: highlight particles that are actually "in view"
+                    # (same-room + within view_radius) in violet (high contrast vs red & green).
+                    if is_egocentric and self.is_in_view(particle_pos):
+                        pygame.draw.circle(particle_surface, violet, pixel_particle, 1.)
+                    else:
+                        pygame.draw.circle(particle_surface, red, pixel_particle, 1.)
             # else:
             #     pygame.draw.circle(particle_surface, particle_color_unseen, pixel_particle, circle_radius)
             pixel_particles.append(pixel_particle)
