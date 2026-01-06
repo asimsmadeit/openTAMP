@@ -2709,7 +2709,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     tgt_b = class_labels[b, ts_list]
                     task_change_b = is_task_change[b, ts_list]
                     l_b = _vararg_ce(log_b, tgt_b)
-                    l_b = l_b + 9 * l_b * task_change_b
+                    l_b = l_b + 49 * l_b * task_change_b
                     all_losses.append(l_b)
                     total_timesteps += len(ts_list)
                 if total_timesteps == 0:
