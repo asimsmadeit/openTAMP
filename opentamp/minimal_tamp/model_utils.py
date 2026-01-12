@@ -2415,44 +2415,15 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.high_hidden_norm = nn.LayerNorm(lstm_hidden_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
-        # Two-head decision:
-        # - swap_head: predicts whether to keep current action (0) vs swap (1)
-        # - action_head: predicts the next action class when swap is chosen
-        head_in_dim = 2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim
-        self.action_head = nn.Sequential(
-            nn.Linear(head_in_dim, lstm_hidden_dim),
+        self.output_head = nn.Sequential(
+            nn.Linear(2 * lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.swap_head = nn.Sequential(
-            nn.Linear(head_in_dim, lstm_hidden_dim),
-            nn.SiLU(),
-            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
-            nn.SiLU(),
-            nn.Linear(lstm_hidden_dim, 2)
-        )
-        # Back-compat: some older code may reference output_head
-        self.output_head = self.action_head
         self.lr = 3e-4
         self.apply(self.init_weights)
-
-    def _combine_action_logits(self, action_logits, swap_logits, current_action_ids):
-        """
-        Combine two-head outputs into a single action-logit tensor.
-
-        action_logits: [..., C]
-        swap_logits  : [..., 2] (0=maintain, 1=swap)
-        current_action_ids: [...] integer ids in [0, C)
-        """
-        # Use a large negative rather than -inf for bf16 stability
-        neg_large = -1e4
-        maintain_logits = torch.full_like(action_logits, neg_large)
-        maintain_logits.scatter_(-1, current_action_ids.unsqueeze(-1), 0.0)
-        swap_pred = swap_logits.argmax(dim=-1)  # 0 maintain, 1 swap
-        use_maintain = (swap_pred == 0).unsqueeze(-1)
-        return torch.where(use_maintain, maintain_logits, action_logits)
 
     def init_weights(self, module):
         if isinstance(module, nn.Linear):
@@ -2542,7 +2513,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         fused = self.fusion_mlp(torch.cat([lat1, lat2], dim=-1))
         return torch.cat([fused, vec], dim=-1)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=None, return_heads=False):
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up=None):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2601,9 +2572,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 param_deltas = torch.norm(param_slice[:, 1:, :] - param_slice[:, :-1, :], dim=-1)
                 param_change[:, 1:] = param_deltas > HL_PARAM_CHANGE_THRESH
 
-        max_T = int(lengths.max().item())
-        action_logits_seq = torch.zeros(batch, max_T, self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
-        swap_logits_seq = torch.zeros(batch, max_T, 2, device=x_unpacked.device, dtype=x_unpacked.dtype)
+        outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
         for b in range(batch):
             t = 0
             active = True
@@ -2633,8 +2602,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
                 drop_in = torch.cat([ll_norm, high_rep, fused_features[b, t:next_t, :]], dim=-1)
                 head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
-                action_logits_seq[b, t:next_t, :] = self.action_head(head_in)
-                swap_logits_seq[b, t:next_t, :] = self.swap_head(head_in)
+                outputs[b, t:next_t, :] = self.output_head(head_in)
 
                 t = next_t
 
@@ -2645,53 +2613,21 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         h_n, c_n = low_h, low_c
 
-        # Combine heads into "effective" action logits for inference/compat.
-        # Maintain uses the current action encoded in vec[:action_count].
-        current_action_ids = task_ids[:, :max_T].clamp(min=0, max=max(self.output_dim - 1, 0))
-        combined_logits_seq = self._combine_action_logits(action_logits_seq, swap_logits_seq, current_action_ids)
-        # At t=0, always take an action (never "maintain").
-        # This avoids the degenerate behavior of maintaining an uninitialized/ambiguous current action.
-        if max_T > 0:
-            combined_logits_seq[:, 0, :] = action_logits_seq[:, 0, :]
-
         if sequence_predict:
-            logits_seq = combined_logits_seq
+            logits_seq = outputs
             if added_batch_dim:
                 logits_seq = logits_seq.squeeze(0)
-                if return_heads:
-                    swap_logits_seq = swap_logits_seq.squeeze(0)
-                    action_logits_seq = action_logits_seq.squeeze(0)
             if return_tuple:
-                if return_heads:
-                    return (logits_seq, swap_logits_seq, action_logits_seq), (h_n, c_n, high_h, high_c)
                 return logits_seq, (h_n, c_n, high_h, high_c)
-            if return_heads:
-                return logits_seq, swap_logits_seq, action_logits_seq
             return logits_seq
         else:
-            batch_indices = torch.arange(batch, device=x_unpacked.device)
-            last_indices = (lengths - 1).clamp(min=0).long()
-            logits = combined_logits_seq[batch_indices, last_indices, :]
+            logits = outputs[0, -1, :]
             if added_batch_dim:
                 logits = logits.squeeze(0)
             if return_last_attention:
                 return logits, None
             if return_tuple:
-                if return_heads:
-                    last_swap = swap_logits_seq[batch_indices, last_indices, :]
-                    last_action = action_logits_seq[batch_indices, last_indices, :]
-                    if added_batch_dim:
-                        last_swap = last_swap.squeeze(0)
-                        last_action = last_action.squeeze(0)
-                    return (logits, last_swap, last_action), (h_n, c_n, high_h, high_c)
                 return logits, (h_n, c_n, high_h, high_c)
-            if return_heads:
-                last_swap = swap_logits_seq[batch_indices, last_indices, :]
-                last_action = action_logits_seq[batch_indices, last_indices, :]
-                if added_batch_dim:
-                    last_swap = last_swap.squeeze(0)
-                    last_action = last_action.squeeze(0)
-                return logits, last_swap, last_action
             return logits
 
     def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
@@ -2735,19 +2671,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             timesteps = is_sequential
             is_sequential = True
 
-        logits_seq, swap_logits_seq, action_logits_seq = self.forward(
-            x, is_sequential, sequence_predict=True, return_heads=True
-        )  # [B, T, C], [B, T, 2], [B, T, C]
-        device = logits_seq.device
+        logits = self.forward(x, is_sequential, sequence_predict=True)  # [B, T, C]
+        device = logits.device
 
         if sequence_predict:
             class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
             is_task_change = target[..., 1].float() if target.dim() == 3 else None
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
-            if is_task_change is None:
-                # If the dataset doesn't provide swap supervision, treat all steps as "swap"
-                is_task_change = torch.ones_like(class_labels, device=device, dtype=torch.float32)
 
             def _vararg_ce(log_b, tgt_b):
                 if not hasattr(self, 'vararg_config') or self.vararg_config is None:
@@ -2765,54 +2696,33 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                     start_idx = end_idx
                 return l_b
 
-            # --- swap/no-swap loss (supervise every valid timestep) ---
-            B, T, _ = swap_logits_seq.shape
-            swap_labels = is_task_change.long().clamp(min=0, max=1)
-            # Force a swap at t=0 (we always choose an action at the start).
-            if T > 0:
-                swap_labels[:, 0] = 1
-            swap_flat = swap_logits_seq.reshape(B * T, 2)
-            swap_tgt_flat = swap_labels.reshape(B * T)
-            swap_ce = F.cross_entropy(swap_flat, swap_tgt_flat, reduction='none').reshape(B, T)
-            valid_mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
-            swap_loss = (swap_ce * valid_mask).sum() / valid_mask.sum().clamp(min=1)
-
-            # --- action loss (ONLY on true loss timesteps) ---
-            # If timesteps is provided, we only score those indices.
-            # Otherwise, we score only timesteps where the ground-truth swap occurred.
-            all_action_losses = []
-            total_action_steps = 0
             if timesteps is not None:
+                all_losses = []
+                total_timesteps = 0
+                B, T, C = logits.shape
                 for b in range(B):
                     ts_list = timesteps[b] if isinstance(timesteps, (list, tuple)) else timesteps[b].tolist()
                     ts_list = [int(t) for t in ts_list if 0 <= int(t) < int(lengths[b].item())]
-                    # Only train action head when the ground-truth swap actually occurred.
-                    ts_list = [t for t in ts_list if int(swap_labels[b, t].item()) == 1]
                     if len(ts_list) == 0:
                         continue
-                    log_b = action_logits_seq[b, ts_list, :]
+                    log_b = logits[b, ts_list, :]
                     tgt_b = class_labels[b, ts_list]
+                    task_change_b = is_task_change[b, ts_list]
                     l_b = _vararg_ce(log_b, tgt_b)
-                    all_action_losses.append(l_b)
-                    total_action_steps += len(ts_list)
+                    l_b = l_b + 9 * l_b * task_change_b
+                    all_losses.append(l_b)
+                    total_timesteps += len(ts_list)
+                if total_timesteps == 0:
+                    return torch.tensor(0.0, device=device)
+                loss = torch.cat(all_losses).sum() / total_timesteps
             else:
-                # Use ground-truth swap locations (excluding t=0 unless labeled as swap)
-                swap_mask = (swap_labels.float() > 0.5) * valid_mask
-                if swap_mask.sum().item() > 0:
-                    log_flat = action_logits_seq.reshape(B * T, self.output_dim)
-                    tgt_flat = class_labels.reshape(B * T)
-                    ce = _vararg_ce(log_flat, tgt_flat).reshape(B, T)
-                    action_loss = (ce * swap_mask).sum() / swap_mask.sum().clamp(min=1)
-                    return swap_loss + action_loss
-                # No swaps in batch => only train swap head
-                return swap_loss
-
-            if total_action_steps == 0:
-                action_loss = torch.tensor(0.0, device=device)
-            else:
-                action_loss = torch.cat(all_action_losses).sum() / total_action_steps
-
-            return swap_loss + 10 * action_loss
+                B, T, C = logits.shape
+                log_flat = logits.reshape(B * T, C)
+                tgt = class_labels.reshape(B * T)
+                ce = _vararg_ce(log_flat, tgt).reshape(B, T)
+                mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
+                loss = (ce * mask).sum() / mask.sum().clamp(min=1)
+            return loss
 
         # Single-step CE on last valid timestep
         # weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
