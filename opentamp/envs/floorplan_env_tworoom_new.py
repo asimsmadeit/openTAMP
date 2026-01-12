@@ -88,6 +88,19 @@ class FloorplanEnvTworoom(gym.Env):
         self._screen = pygame.Surface((int(self.sq_height), int(self.sq_height)))
         self._particle_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
         self._cone_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
+        # Translucent floor tiling overlay (drawn behind objects)
+        self._tile_surface = pygame.Surface((int(self.sq_height), int(self.sq_height)), pygame.SRCALPHA)
+        # Per-episode floor tiling config: split each room into NxN tiles.
+        # (User request: use 2x2 tiles; e.g. [0,4]x[0,4], [4,8]x[0,4], etc.)
+        self.floor_tiles_per_room = 2
+        # Slightly higher opacity for easier tracking
+        self.floor_tile_alpha = 110
+        # Minimum L2 distance between any two tile RGB colors (per room)
+        self.floor_tile_min_rgb_dist = 85.0
+        # RGBA colors for each tile: [room(2), ty(N), tx(N), 4]
+        self._floor_tile_rgba = None
+        # World-space room bounds (x_lo, y_lo, x_hi, y_hi). Matches in_same_room() split at x=8.
+        self._room_bounds = ((0.0, 0.0, 8.0, 8.0), (8.0, 0.0, 16.0, 8.0))
         # Rendering backend selection: 'pygame' (default) or 'opengl'
         self.render_backend = render_backend if render_backend in ('pygame', 'opengl') else 'pygame'
         # Flag: when True, hide precise robot marker in non-egocentric view and highlight the room instead
@@ -674,7 +687,104 @@ class FloorplanEnvTworoom(gym.Env):
 
         # self.compute_skolem_seq()
 
+        # Per-episode floor tiling colors (shared across egocentric + full views)
+        self._reset_floor_tile_colors()
+
         return np.concatenate([self.compute_observation()]), {}
+
+    def _reset_floor_tile_colors(self):
+        """Sample per-tile RGBA colors once per episode (used in both views)."""
+        n = int(getattr(self, 'floor_tiles_per_room', 2))
+        n = max(1, n)
+        alpha = int(np.clip(getattr(self, 'floor_tile_alpha', 110), 0, 255))
+        min_dist = float(getattr(self, 'floor_tile_min_rgb_dist', 85.0))
+
+        # Use numpy RNG (consistent with rest of env); do not tie to seed since env doesn't elsewhere.
+        # Sample brighter-ish colors so the tiling is visible even at higher alpha.
+        def _sample_rgb():
+            return np.random.randint(70, 256, size=(3,), dtype=np.uint8)
+
+        rgb = np.zeros((2, n, n, 3), dtype=np.uint8)
+        for room_idx in range(2):
+            chosen = []
+            for ty in range(n):
+                for tx in range(n):
+                    c = None
+                    for _ in range(200):
+                        cand = _sample_rgb()
+                        if len(chosen) == 0:
+                            c = cand
+                            break
+                        # Enforce a minimum distance from all previously chosen colors in this room.
+                        dists = [float(np.linalg.norm(cand.astype(np.float32) - prev.astype(np.float32))) for prev in chosen]
+                        if min(dists) >= min_dist:
+                            c = cand
+                            break
+                    if c is None:
+                        # Fallback: accept the best we found (maximizes min-distance).
+                        best = _sample_rgb()
+                        best_score = -1.0
+                        for _ in range(200):
+                            cand = _sample_rgb()
+                            dists = [float(np.linalg.norm(cand.astype(np.float32) - prev.astype(np.float32))) for prev in chosen]
+                            score = min(dists) if len(dists) else 1e9
+                            if score > best_score:
+                                best = cand
+                                best_score = score
+                        c = best
+                    rgb[room_idx, ty, tx, :] = c
+                    chosen.append(c)
+
+        a = np.full((2, n, n, 1), alpha, dtype=np.uint8)
+        self._floor_tile_rgba = np.concatenate([rgb, a], axis=-1)
+
+    def _iter_room_tiles_world(self):
+        """Yield (room_idx, tx, ty, (x0,y0,x1,y1)) for NxN tiles in each room, in world coords."""
+        n = int(getattr(self, 'floor_tiles_per_room', 2))
+        n = max(1, n)
+        for room_idx, (x_lo, y_lo, x_hi, y_hi) in enumerate(self._room_bounds):
+            xs = np.linspace(float(x_lo), float(x_hi), n + 1)
+            ys = np.linspace(float(y_lo), float(y_hi), n + 1)
+            for ty in range(n):
+                for tx in range(n):
+                    yield room_idx, tx, ty, (xs[tx], ys[ty], xs[tx + 1], ys[ty + 1])
+
+    def _draw_floor_tiling_pygame(self, screen, sq_height, edge_width, is_egocentric: bool):
+        """
+        Draw translucent floor tiling as a background hint.
+        No gaps: use floor/ceil for pixel bounds so tiles fully cover the room area.
+        """
+        if getattr(self, '_floor_tile_rgba', None) is None:
+            self._reset_floor_tile_colors()
+        tile_surface = self._tile_surface
+        tile_surface.fill((0, 0, 0, 0))
+        W, H = int(screen.get_width()), int(screen.get_height())
+
+        for room_idx, tx, ty, (x0, y0, x1, y1) in self._iter_room_tiles_world():
+            p_tl = self.get_pixel_position(np.array([x0, y0], dtype=float), sq_height, edge_width, is_egocentric=is_egocentric)
+            p_br = self.get_pixel_position(np.array([x1, y1], dtype=float), sq_height, edge_width, is_egocentric=is_egocentric)
+
+            xa0 = int(np.floor(min(p_tl[0], p_br[0])))
+            ya0 = int(np.floor(min(p_tl[1], p_br[1])))
+            xa1 = int(np.ceil(max(p_tl[0], p_br[0])))
+            ya1 = int(np.ceil(max(p_tl[1], p_br[1])))
+
+            # Clip to screen
+            x0c = max(0, xa0)
+            y0c = max(0, ya0)
+            x1c = min(W, xa1)
+            y1c = min(H, ya1)
+            if x1c <= x0c or y1c <= y0c:
+                continue
+
+            n = int(getattr(self, 'floor_tiles_per_room', 2))
+            n = max(1, n)
+            txc = int(np.clip(tx, 0, n - 1))
+            tyc = int(np.clip(ty, 0, n - 1))
+            color = tuple(int(c) for c in self._floor_tile_rgba[room_idx, tyc, txc])
+            pygame.draw.rect(tile_surface, color, pygame.Rect(x0c, y0c, x1c - x0c, y1c - y0c))
+
+        screen.blit(tile_surface, (0, 0))
     
     def get_pixel_position(self, pos, sq_height, edge_width, is_egocentric=False):
         if is_egocentric:
@@ -719,6 +829,8 @@ class FloorplanEnvTworoom(gym.Env):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
+        # Floor tiling background (per-episode colors), drawn before walls/objects.
+        self._draw_floor_tiling_pygame(screen, sq_height, edge_width, is_egocentric=is_egocentric)
         if is_egocentric:
             circle_radius = 10.
         else:
@@ -744,49 +856,6 @@ class FloorplanEnvTworoom(gym.Env):
             else:
                 pygame.draw.line(screen, black, tuple((wall[0] + np.array([0., 4.])) * interior/16 + edge_width), tuple((wall[1] + np.array([0., 4.])) * interior/16 + edge_width), 2)
         
-        # Highlight rooms on full map: always highlight agent room (purple),
-        # and if different, highlight midpoint room (light orange).
-        if not is_egocentric:
-            try:
-                # Helper to compute room bounds (x range: [0,8] or [8,16]; y range: [0,8])
-                def _room_bounds_for(pos):
-                    x_lo = 0.0 if float(pos[0]) <= 8.0 else 8.0
-                    x_hi = 8.0 if float(pos[0]) <= 8.0 else 16.0
-                    return (x_lo, 0.0, x_hi, 8.0)
-                
-                # Midpoint room (light orange) if different from agent room
-                if not self.in_same_room(self.position, self.midpoint):
-                    x_lo, y_lo, x_hi, y_hi = _room_bounds_for(self.midpoint)
-                    p_tl = self.get_pixel_position(np.array([x_lo, y_lo]), sq_height, edge_width, is_egocentric=False)
-                    p_br = self.get_pixel_position(np.array([x_hi, y_hi]), sq_height, edge_width, is_egocentric=False)
-                    x0 = int(min(p_tl[0], p_br[0]))
-                    y0 = int(min(p_tl[1], p_br[1]))
-                    x1 = int(max(p_tl[0], p_br[0]))
-                    y1 = int(max(p_tl[1], p_br[1]))
-                    w = max(0, x1 - x0)
-                    h = max(0, y1 - y0)
-                    if w > 0 and h > 0:
-                        highlight_mid = pygame.Surface((w, h), pygame.SRCALPHA)
-                        highlight_mid.fill((255, 165, 0, 64))  # Light orange
-                        screen.blit(highlight_mid, (x0, y0))
-                
-                # Agent room (purple) always
-                x_lo_a, y_lo_a, x_hi_a, y_hi_a = _room_bounds_for(self.position)
-                p_tl_a = self.get_pixel_position(np.array([x_lo_a, y_lo_a]), sq_height, edge_width, is_egocentric=False)
-                p_br_a = self.get_pixel_position(np.array([x_hi_a, y_hi_a]), sq_height, edge_width, is_egocentric=False)
-                xa0 = int(min(p_tl_a[0], p_br_a[0]))
-                ya0 = int(min(p_tl_a[1], p_br_a[1]))
-                xa1 = int(max(p_tl_a[0], p_br_a[0]))
-                ya1 = int(max(p_tl_a[1], p_br_a[1]))
-                wa = max(0, xa1 - xa0)
-                ha = max(0, ya1 - ya0)
-                if wa > 0 and ha > 0:
-                    highlight_agent = pygame.Surface((wa, ha), pygame.SRCALPHA)
-                    highlight_agent.fill((255, 0, 255, 64))  # Purple
-                    screen.blit(highlight_agent, (xa0, ya0))
-            except Exception:
-                pass
-
         # pygame.draw.circle(screen, red, circle_positions["red"], circle_radius)
         
         # Draw the first 100 particles as very faint dots
@@ -1243,6 +1312,7 @@ class FloorplanEnvTworoom(gym.Env):
         state['_screen'] = None
         state['_particle_surface'] = None
         state['_cone_surface'] = None
+        state['_tile_surface'] = None
         # Drop OpenGL objects (not picklable)
         for gl_attr in ('_gl_ctx', '_gl_fbo', '_gl_prog_points', '_gl_prog_lines', '_gl_vao_points', '_gl_vao_lines', '_gl_vbo_points', '_gl_vbo_lines'):
             if gl_attr in state:
@@ -1263,9 +1333,10 @@ class FloorplanEnvTworoom(gym.Env):
             self._screen = pygame.Surface(wh)
             self._particle_surface = pygame.Surface(wh, pygame.SRCALPHA)
             self._cone_surface = pygame.Surface(wh, pygame.SRCALPHA)
+            self._tile_surface = pygame.Surface(wh, pygame.SRCALPHA)
 
     def close(self):
-        for attr in ("_screen", "_particle_surface", "_cone_surface"):
+        for attr in ("_screen", "_particle_surface", "_cone_surface", "_tile_surface"):
             if hasattr(self, attr):
                 setattr(self, attr, None)
         # Release GL resources
@@ -1379,6 +1450,9 @@ class FloorplanEnvTworoomSixMode(FloorplanEnvTworoom):
         self.num_particles = int(self.particles.shape[0])
         self.seen_particle_mask = np.zeros(self.num_particles, dtype=bool)
         self.build_particle_waypoint_path()
+
+        # Per-episode floor tiling colors (shared across egocentric + full views)
+        self._reset_floor_tile_colors()
 
         return np.concatenate([self.compute_observation()]), {}
 
@@ -1831,6 +1905,8 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         # Draw circles
         # for i in range(1):
         screen.fill(white)
+        # Floor tiling background (per-episode colors), drawn before walls/objects.
+        self._draw_floor_tiling_pygame(screen, sq_height, edge_width, is_egocentric=is_egocentric)
         if is_egocentric:
             circle_radius = 10.
         else:
