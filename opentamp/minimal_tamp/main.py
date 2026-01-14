@@ -291,7 +291,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             curr_hl_input_raw = stacked_states
 
             # Choose recurrent vs non-recurrent invocation
-            hl_pass = torch.FloatTensor(concat_vec).unsqueeze(0).to(device) if last_hl_action_change else None
+            hl_pass = last_hl_action_change
             if is_recurrent_model(loaded_models['hl']):
                 hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(
                     hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hl_pass
@@ -353,7 +353,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     task_changed = (prev_action_name is not None and action_name != prev_action_name)
 
                     # Recurrent vs non-recurrent hl_param policy
-                    hlp_pass = torch.FloatTensor(stacked_states[-1]).unsqueeze(0).to(device) if last_hl_action_change else None
+                    hlp_pass = last_hl_action_change
                     if is_recurrent_model(loaded_models[hl_param_policy_name]):
                         if task_changed:
                             hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True, should_pass_hidden_up=hlp_pass)
@@ -385,7 +385,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 else:
                     hl_param_seq = stacked_states
                     hl_param_last = stacked_states[-1]
-                hlp_pass = torch.FloatTensor(stacked_states[-1]).unsqueeze(0).to(device) if last_hl_action_change else None
+                hlp_pass = last_hl_action_change
                 if is_recurrent_model(loaded_models['hl_param']):
                     # Recurrent: use last step with a time dimension and maintain hidden
                     hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hlp_pass)
@@ -776,6 +776,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         return observations, actions, states, is_success, no_task_failure, stats_dict, (frames if save_frames else None)
     else:
         return observations, actions, states, is_success, no_task_failure, stats_dict
+
 def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
     """
     Executes a learned policy in the environment.
