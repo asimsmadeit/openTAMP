@@ -294,7 +294,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             hl_pass = last_hl_action_change
             if is_recurrent_model(loaded_models['hl']):
                 hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(
-                    hl_seq_tensor[-1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hl_pass
+                    hl_seq_tensor[-1:, -1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hl_pass
                 )
             else:
                 # Non-recurrent: pass only the final element of the sequence
@@ -359,7 +359,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                             hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True, should_pass_hidden_up=hlp_pass)
                         else:
                             # Use last step with a time dimension and hidden state
-                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hlp_pass)
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:, -1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=hlp_pass)
                         hl_param = hl_param.squeeze().detach().cpu().numpy()
                     else:
                         # Non-recurrent: just use the last element
