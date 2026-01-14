@@ -2560,7 +2560,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
-        assert should_pass_hidden_up is bool
+        assert isinstance(should_pass_hidden_up, bool)
         if should_pass_hidden_up:
             hl_inp_full = self._prepare_hl_input(x_unpacked[:, 0, :])
 
