@@ -534,7 +534,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
         # Update trackers (note: we only reset count on action change per spec)
         prev_action_name = action_name
-        last_hl_action_change = action_changed and t != 0
+        last_hl_action_change = task_changed and t != 0
         try:
             prev_hl_param = np.array(hl_param, dtype=float)
         except Exception:

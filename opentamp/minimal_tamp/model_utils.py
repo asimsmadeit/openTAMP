@@ -2176,15 +2176,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
-        param_slice = None
-        param_change = None
-        if self.param_count:
-            slice_end = min(self.action_count + self.param_count, vec.shape[-1])
-            param_slice = vec[..., self.action_count:slice_end]
-            if param_slice.shape[-1] > 0 and param_slice.shape[1] > 1:
-                param_change = torch.zeros_like(task_ids, dtype=torch.bool)
-                param_deltas = torch.norm(param_slice[:, 1:, :] - param_slice[:, :-1, :], dim=-1)
-                param_change[:, 1:] = param_deltas > HL_PARAM_CHANGE_THRESH
 
         outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
         
@@ -2204,9 +2195,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 next_t = lengths[b]  # Default to end of sequence
                 for future_t in range(max(t + 1, 2), int(lengths[b].item())):
                     if task_ids[b, future_t] != task_ids[b, future_t - 1]:
-                        next_t = future_t
-                        break
-                    if param_change is not None and param_change[b, future_t]:
                         next_t = future_t
                         break
 
@@ -2571,14 +2559,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
-        param_change = None
-        if self.param_count:
-            slice_end = min(self.action_count + self.param_count, vec.shape[-1])
-            param_slice = vec[..., self.action_count:slice_end]
-            if param_slice.shape[-1] > 0 and param_slice.shape[1] > 1:
-                param_change = torch.zeros_like(task_ids, dtype=torch.bool)
-                param_deltas = torch.norm(param_slice[:, 1:, :] - param_slice[:, :-1, :], dim=-1)
-                param_change[:, 1:] = param_deltas > HL_PARAM_CHANGE_THRESH
 
         outputs = torch.zeros(batch, int(lengths.max().item()), self.output_dim, device=x_unpacked.device, dtype=x_unpacked.dtype)
         for b in range(batch):
@@ -2597,9 +2577,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 next_t = lengths[b]
                 for future_t in range(max(t + 1, 2), int(lengths[b].item())):
                     if task_ids[b, future_t] != task_ids[b, future_t - 1]:
-                        next_t = future_t
-                        break
-                    if param_change is not None and param_change[b, future_t]:
                         next_t = future_t
                         break
 

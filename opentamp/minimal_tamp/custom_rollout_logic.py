@@ -155,12 +155,6 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                     prev_task_id = int(task_idx[k-1])
                     if task_id != prev_task_id:
                         task_change = np.array([1])
-                    else:
-                        # Task param discontinuity check
-                        prev_task_param = np.array(task_param[k-1])
-                        curr_task_param = np.array(task_param[k])
-                        if np.linalg.norm(prev_task_param) < 0.5 and np.linalg.norm(curr_task_param - prev_task_param) > HL_PARAM_CHANGE_THRESH:
-                            task_change = np.array([1])
 
                 out.setdefault('hl', []).append((hl_seq, np.concatenate([np.array([10 * task_id + int(task_object_select[k])]), task_change], dtype=np.int64), t))
 
