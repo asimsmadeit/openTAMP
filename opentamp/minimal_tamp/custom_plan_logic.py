@@ -1,7 +1,7 @@
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum, gather_custom_fail_state_at_anum
 from opentamp.pma.custom_solvers.toy_solver import ToySolver
 from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
-from opentamp.minimal_tamp.main import load_all_policy_normalizations
+from opentamp.minimal_tamp.servers import load_all_policy_normalizations
 import numpy as np
 import copy
 import torch
