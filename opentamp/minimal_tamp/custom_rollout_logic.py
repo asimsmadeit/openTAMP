@@ -2,6 +2,7 @@ import numpy as np
 import copy
 from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
 from opentamp.minimal_tamp.rollout import ADD_NOOP, retime_trajectory
+from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class
 
 MAX_SEQ_LEN = 10
 # Task/condition tracking for earliest event capture
@@ -254,8 +255,8 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
-        sim_cls = env.config['sim_cls']()
-        custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        sim_cls = load_env_class(env.config.env.env_type)()
+        custom_rollout_logic = load_rollout_logic_class(env.config.env.rollout_logic_type)()
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
         past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
@@ -300,8 +301,8 @@ class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
-        sim_cls = env.config['sim_cls']()
-        custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        sim_cls = load_env_class(env.config.env.env_type)()
+        custom_rollout_logic = load_rollout_logic_class(env.config.env.rollout_logic_type)()
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
         past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])

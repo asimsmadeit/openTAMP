@@ -16,6 +16,8 @@ import queue
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
+from opentamp.minimal_tamp.core.config import TAMPConfig
+from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, load_plan_logic_class, load_plan_context_method
 from opentamp.minimal_tamp.rollout import produce_plan, produce_symbolic_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 from opentamp.minimal_tamp.constants import (
@@ -98,10 +100,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             - stats_dict: Dictionary of statistics
             - frames: List of rendered frames (if return_frames is True)
     """
-    custom_rollout_logic = config['custom_rollout_logic_cls']()
+    custom_rollout_logic = load_rollout_logic_class(config.env.rollout_logic_type)()
     observation, _ = env.reset()
 
-    use_cuda = config.get('use_cuda_if_avail', True)
+    use_cuda = config.use_cuda
     loaded_models = {} # Initialize loaded_models dictionary
     
     # We need to load models first to determine if they are recurrent for memory settings
@@ -120,14 +122,14 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     # But I must preserve behavior. If it crashes, it crashes. But wait, `run_tamp` calls this.
     # If `loaded_models` is not defined, it will raise NameError.
     # I will assume `loaded_models` usage at line 125 was intended to be after loading or checks config.
-    # Actually, in `run_tamp`, `config['model_dict']` has the models. Maybe it meant that?
-    # I will modify it to use `config['model_dict']['hl']` which is available.
+    # Actually, in `run_tamp`, `config.model_dict` has the models. Maybe it meant that?
+    # I will modify it to use `config.model_dict['hl']` which is available.
     
     if use_cuda and torch.cuda.is_available():
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
             try:
-                if is_recurrent_model(config['model_dict']['hl']):
+                if is_recurrent_model(config.model_dict['hl']):
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=device_id)
                 else:
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=device_id)
@@ -136,7 +138,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         else:
             device = torch.device("cuda")
             try:
-                if is_recurrent_model(config['model_dict']['hl']):
+                if is_recurrent_model(config.model_dict['hl']):
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=0)
                 else:
                     torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=0)
@@ -192,7 +194,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     for pol_name in act_names:
         lock = model_locks[pol_name] if model_locks else threading.Lock()
         with lock:
-            loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
+            loaded_models[pol_name] = copy.deepcopy(config.model_dict[pol_name]) # copy the original model 
             loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
             loaded_models[pol_name].to(device)
             loaded_models[pol_name].eval()  # Set to evaluation mode
@@ -813,11 +815,11 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
             - stats_dict: Dictionary of statistics
             - frames: List of rendered frames (if return_frames is True)
     """
-    custom_rollout_logic = config['custom_rollout_logic_cls']()
-    env = config['sim_cls']()
+    custom_rollout_logic = load_rollout_logic_class(config.env.rollout_logic_type)()
+    env = load_env_class(config.env.env_type)()
     observation, _ = env.reset()
 
-    use_cuda = config.get('use_cuda_if_avail', True)
+    use_cuda = config.use_cuda
     if use_cuda and torch.cuda.is_available():
         if device_id is not None:
             device = torch.device(f"cuda:{device_id}")
@@ -860,7 +862,7 @@ def rollout_policy(config, model_save_path, acts, idx=0, animate_path=None, recu
     for pol_name in act_names:
         lock = model_locks[pol_name] if model_locks else threading.Lock()
         with lock:
-            loaded_models[pol_name] = copy.deepcopy(config['model_dict'][pol_name]) # copy the original model 
+            loaded_models[pol_name] = copy.deepcopy(config.model_dict[pol_name]) # copy the original model 
             loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
             loaded_models[pol_name].to(device)
             loaded_models[pol_name].eval()  # Set to evaluation mode
@@ -1045,12 +1047,12 @@ class PlanServer():
     3. Shares collected data with the TrainServer
     """
     
-    def __init__(self, config, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, start_time=None):
+    def __init__(self, config: TAMPConfig, acts, shared_datasets, trajectory_dataset=None, recur_hl=False, idx=0, separate_hl_param=False, plan_lock=None, model_locks=None, model_save_path=None, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, start_time=None):
         """
         Initializes the PlanServer.
         
         Args:
-            config: Configuration dictionary
+            config: TAMPConfig object
             acts: List of available action types
             shared_datasets: Dictionary of thread-safe datasets for each policy
             trajectory_dataset: Thread-safe dataset for trajectories (default: None)
@@ -1069,7 +1071,8 @@ class PlanServer():
         self.separate_hl_param = separate_hl_param
         self.plan_lock = plan_lock
         self.model_locks = model_locks
-        self.env = config['sim_cls']()
+        self.env = load_env_class(config.env.env_type)()
+        self.get_plan_ctx = load_plan_context_method(config.env.plan_context_type)
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         
@@ -1170,16 +1173,16 @@ class PlanServer():
                 else:
                     init_obs = self.env.reset()[0]
 
-                pln_ctx = self.config['pln_ctx_method'](self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
+                pln_ctx = self.get_plan_ctx(self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
 
                 _t0 = time.time()
                 plan, pln_ctx, samples, frames = produce_plan(
-                    self.config['domain_file'], 
-                    self.config['acts_file'], 
-                    self.config['problem_file'], 
+                    self.config.env.domain_file, 
+                    self.config.env.acts_file, 
+                    self.config.env.problem_file, 
                     self.acts, 
-                    self.config['custom_plan_logic_cls'](), 
-                    self.config['custom_rollout_logic_cls'](), 
+                    load_plan_logic_class(self.config.env.plan_logic_type)(), 
+                    load_rollout_logic_class(self.config.env.rollout_logic_type)(), 
                     self.env,
                     pln_ctx,
                     init_obs,
@@ -1291,12 +1294,12 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config, model_save_path, acts, shared_datasets=None, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
+    def __init__(self, config: TAMPConfig, model_save_path, acts, shared_datasets=None, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
         """
         Initializes the RolloutServer.
         
         Args:
-            config: Configuration dictionary
+            config: TAMPConfig object
             model_save_path: Path to saved model weights
             acts: List of available action types
             rollout_interval: Time between rollouts in seconds (default: 5)
@@ -1323,7 +1326,7 @@ class RolloutServer():
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         self.separate_hl_param = separate_hl_param
         self.device_id = device_id
-        self.env = config['sim_cls']()
+        self.env = load_env_class(config.env.env_type)()
         
         # Store timing parameters
         self.time_before_train = time_before_train
@@ -2118,3 +2121,60 @@ def plot_training_curves(losses_path, save_path=None):
         print(f"Error plotting training curves: {e}")
         import traceback
         traceback.print_exc()
+
+
+def analyze_training_results(trial_path):
+    """
+    Analyze training results from a completed trial.
+    
+    Args:
+        trial_path: Path to the trial directory
+    """
+    weights_dir = os.path.join(trial_path, "weights")
+    plots_dir = os.path.join(trial_path, "plots")
+    os.makedirs(plots_dir, exist_ok=True)
+    
+    # Find all loss files
+    import glob
+    loss_files = glob.glob(os.path.join(weights_dir, "*_training_losses.pkl"))
+    
+    if not loss_files:
+        print("No training loss files found")
+        return
+    
+    print(f"Found {len(loss_files)} training loss files")
+    
+    # Create plots for each policy
+    for loss_file in loss_files:
+        policy_name = os.path.basename(loss_file).replace("_training_losses.pkl", "")
+        plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
+        plot_training_curves(loss_file, plot_save_path)
+    
+    # Create summary statistics
+    print("\nTraining Summary:")
+    for loss_file in loss_files:
+        policy_name = os.path.basename(loss_file).replace("_training_losses.pkl", "")
+        try:
+            import pickle
+            with open(loss_file, 'rb') as f:
+                losses_data = pickle.load(f)
+            
+            training_losses = losses_data.get('training_losses', [])
+            validation_losses = losses_data.get('validation_losses', [])
+            
+            if training_losses:
+                final_train_loss = training_losses[-1] if training_losses else "N/A"
+                avg_train_loss = sum(training_losses[-100:]) / min(100, len(training_losses)) if training_losses else "N/A"
+                final_val_loss = validation_losses[-1] if validation_losses else "N/A"
+                avg_val_loss = sum(validation_losses[-100:]) / min(100, len(validation_losses)) if validation_losses else "N/A"
+                
+                print(f"{policy_name}:")
+                print(f"  Final training loss: {final_train_loss:.6f}")
+                print(f"  Avg training loss (last 100): {avg_train_loss:.6f}")
+                if validation_losses:
+                    print(f"  Final validation loss: {final_val_loss:.6f}")
+                    print(f"  Avg validation loss (last 100): {avg_val_loss:.6f}")
+                print(f"  Total iterations: {len(training_losses)}")
+                print()
+        except Exception as e:
+            print(f"Error analyzing {policy_name}: {e}")
