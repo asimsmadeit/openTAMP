@@ -365,7 +365,9 @@ class TAMPOrchestrator:
             remaining = target_elapsed - elapsed
             if remaining <= 0:
                 break
-            print(f"Waiting for {phase_name}: {remaining:.1f}s remaining...")
+            minutes = int(remaining // 60)
+            seconds = int(remaining % 60)
+            print(f"Waiting for {phase_name}: {minutes}m {seconds}s remaining...")
             time.sleep(min(10, remaining))
 
     def run_planning_phase(self):
