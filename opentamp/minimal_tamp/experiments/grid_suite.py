@@ -35,7 +35,8 @@ def get_suite():
     config.training = TrainingConfig(
         batch_size=64,
         batch_size_recur=8,
-        learning_rate=1e-5
+        learning_rate=1e-4,
+        vararg_config=[4, 2]
     )
     
     config.rollout = RolloutConfig(
@@ -44,15 +45,15 @@ def get_suite():
     
     # Models
     config.model_dict = {
-        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 4, 4),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 4, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 4, 2),
-        'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
-        'navigate_to_other_room': ImagePairVecFusionMLPNetMSE((3, 64, 64), 6, 2),
+        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 8, 6, action_count=4, param_count=2),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2),
+        'hl_param_navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'hl_param_navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2),
+        'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
+        'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
+        'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
+        'navigate_to_other_room': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
     }
     
     suite.add(config)

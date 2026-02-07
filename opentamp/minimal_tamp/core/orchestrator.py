@@ -81,16 +81,19 @@ class TAMPOrchestrator:
         validation_split = 0.2 # default
         batch_size = self.config.training.batch_size
         batch_size_recur = self.config.training.batch_size_recur
-        
+        vararg_config = getattr(self.config.training, 'vararg_config', None)
+        if vararg_config is not None:
+            self.config.model_dict['hl'].vararg_config = vararg_config
+
         # Populate shared_datasets
         # Assuming self.config.model_dict is populated by the suite
         models = self.config.model_dict
         
         if 'hl' in models:
             if is_recurrent_model(models['hl']):
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'])
+                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
             else:
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'])
+                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
         
         # HL Param
         if self.config.separate_hl_param:
@@ -98,20 +101,20 @@ class TAMPOrchestrator:
                 key = 'hl_param_' + act
                 if key in models:
                     if is_recurrent_model(models[key]):
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key])
+                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
                     else:
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key])
+                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
         else:
             if 'hl_param' in models:
                 if is_recurrent_model(models['hl_param']):
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'])
+                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
                 else:
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'])
+                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
 
         # Low level actions
         for act in acts:
             if act in models:
-                self.shared_datasets[act] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=act, img_prefix=self.config.img_prefix, model=models[act])
+                self.shared_datasets[act] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=act, img_prefix=self.config.img_prefix, model=models[act], vararg_config=vararg_config)
 
         self.trajectory_dataset = ThreadSafeTrajectoryDataset(self.manager)
 

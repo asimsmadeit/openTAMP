@@ -20,6 +20,7 @@ class TrainingConfig:
     weight_decay: float = 1e-5
     grad_clip_norm: float = 5.0
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    vararg_config: List[int] = field(default_factory=lambda: [0, 0])
     
     # List of metric names to track during training
     metrics: List[str] = field(default_factory=lambda: ["loss", "grad_norm"])
