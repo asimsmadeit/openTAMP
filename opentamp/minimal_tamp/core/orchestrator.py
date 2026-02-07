@@ -13,7 +13,7 @@ from .metrics import get_metric
 from opentamp.minimal_tamp.multithreading import _OTManager
 from opentamp.minimal_tamp.threadsafe_datasets import ThreadSafeDataset, ThreadSafeTrajectoryDataset
 from opentamp.minimal_tamp.rollout import produce_plan
-from opentamp.minimal_tamp.servers import save_gif, is_recurrent_model, analyze_training_results, PlanServer, TrainServer, RolloutServer
+from opentamp.minimal_tamp.servers import save_gif, is_recurrent_model, analyze_training_results, PlanServer, TrainServer, RolloutServer, plot_training_curves
 from opentamp.minimal_tamp.servers import rollout_policy_hlrepredict
 
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method
@@ -323,34 +323,36 @@ class TAMPOrchestrator:
         except Exception:
             pass
 
-    # Run final rollouts with the trained model
-    stats_dicts = []
-    for i in range(num_rollouts):
-        _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(config, self.trial_path + "/weights", acts, env, i, animate_path=self.trial_path + "/GIFs", recur_hl=self.config.recur_hl, separate_hl_param=self.config.separate_hl_param)
-        stats_dicts.append(stats_dict)
+        # Run final rollouts with the trained model
+        EnvClass = load_env_class(self.config.env.env_type)
+        env = EnvClass()
+        stats_dicts = []
+        for i in range(self.config.rollout.num_rollouts):
+            _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(self.config, self.trial_path + "/weights", acts, env, i, animate_path=self.trial_path + "/GIFs", recur_hl=self.config.recur_hl, separate_hl_param=self.config.separate_hl_param)
+            stats_dicts.append(stats_dict)
 
-    # Save stats_dicts to a JSON file
-    with open(os.path.join(self.trial_path, 'stats_dicts.json'), 'w') as f:
-        stats_dicts = [{k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'} for stats_dict in stats_dicts]
-        json.dump(stats_dicts, f)
+        # Save stats_dicts to a JSON file
+        with open(os.path.join(self.trial_path, 'stats_dicts.json'), 'w') as f:
+            stats_dicts = [{k: v for k, v in stats_dict.items() 
+                                    if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'} for stats_dict in stats_dicts]
+            json.dump(stats_dicts, f)
 
-    print('Wrote stats_dicts to ', os.path.join(self.trial_path, 'stats_dicts.json'))
+        print('Wrote stats_dicts to ', os.path.join(self.trial_path, 'stats_dicts.json'))
 
-    # Create training analysis plots
-    print("Creating training analysis plots...")
-    weights_dir = os.path.join(self.trial_path, "weights")
-    plots_dir = os.path.join(self.trial_path, "plots")
-    os.makedirs(plots_dir, exist_ok=True)
-    
-    # Plot training curves for each policy
-    for policy_name in shared_datasets.keys():
-        losses_path = os.path.join(weights_dir, f"{policy_name}_training_losses.pkl")
-        if os.path.exists(losses_path):
-            plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
-            plot_training_curves(losses_path, plot_save_path)
-    
-    print("Training analysis complete.")
+        # Create training analysis plots
+        print("Creating training analysis plots...")
+        weights_dir = os.path.join(self.trial_path, "weights")
+        plots_dir = os.path.join(self.trial_path, "plots")
+        os.makedirs(plots_dir, exist_ok=True)
+        
+        # Plot training curves for each policy
+        for policy_name in self.shared_datasets.keys():
+            losses_path = os.path.join(weights_dir, f"{policy_name}_training_losses.pkl")
+            if os.path.exists(losses_path):
+                plot_save_path = os.path.join(plots_dir, f"{policy_name}_training_curves.png")
+                plot_training_curves(losses_path, plot_save_path)
+        
+        print("Training analysis complete.")
 
                 
     def _wait_until(self, target_elapsed, phase_name):
