@@ -12,17 +12,17 @@ def get_suite():
     config = TAMPConfig(
         trial_name="sample_grid_belief_maxpool_longrun",
         mode="full",
-        num_plan_servers=64,
+        num_plan_servers=16,
         num_rollout_servers=8,
-        time_before_train=30 * 60,
-        time_before_rollout=35 * 60,
-        time_before_feedback=45 * 60,
+        time_before_train=25 * 60,
+        time_before_rollout=30 * 60,
+        time_before_feedback=35 * 60,
         total_run_time=180 * 60,
         recur_hl=True,
         separate_hl_param=True,
         img_prefix=3 * 64 * 64 * 2,
         use_cuda=True,
-        num_gpus=1
+        num_gpus=2
     )
     
     config.env = EnvironmentConfig(
@@ -35,7 +35,7 @@ def get_suite():
     config.training = TrainingConfig(
         batch_size=64,
         batch_size_recur=8,
-        learning_rate=1e-4,
+        learning_rate=1e-5,
         vararg_config=[4, 2]
     )
     
