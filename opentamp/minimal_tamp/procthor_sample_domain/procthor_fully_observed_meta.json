@@ -1,0 +1,42 @@
+{
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector2d", "Vector6d"],
+        "opentamp.core.util_classes.prompt_response": ["PromptResponse"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
+    "types": ["Robot", "Target", "Start", "Room", "Door"],
+    "type_attrs": {
+        "Robot": {
+            "pose": "Vector2d",
+            "response": "PromptResponse"
+        },
+        "Target": {
+            "value": "Vector6d"
+        },
+        "Start": {
+            "value": "Vector2d"
+        },
+        "Room": {
+            "value": "Vector2d",
+            "low_bound": "Vector2d",
+            "high_bound": "Vector2d"
+        },
+        "Door": {
+            "value": "Vector2d",
+            "low_bound": "Vector2d",
+            "high_bound": "Vector2d"
+        }
+    },
+    "predicates": {
+        "RobotAtTarget": ["Robot", "Target"],
+        "RobotNearTarget": ["Robot", "Target"],
+        "RobotInRoom": ["Robot", "Room"],
+        "TargetInRoom": ["Target", "Room"],
+        "CanInteract": ["Robot", "Target"],
+        "Interacted": ["Target"],
+        "AtCenterPosition": ["Robot"],
+        "AtRoomCenter": ["Robot", "Room"],
+        "DoorConnectsRooms": ["Door", "Room", "Room"],
+        "RobotInDoorway": ["Robot", "Door"]
+    }
+}

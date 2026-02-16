@@ -332,4 +332,91 @@ class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
         new_env = NavEnvNineRoomRandomFloorplan(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist, active_rooms=env.active_rooms)
 
         return new_env        
-    
+
+
+
+from opentamp.minimal_tamp.env import ProcthorEnv
+from opentamp.envs.procthor_gym_env import ProcthorGymEnv
+import numpy as np
+
+class ProcthorCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
+    """
+    ProcTHOR-specific rollout logic.
+    NOW HANDLES 6D BELIEFS AND TARGET POSES.
+    """
+
+    def get_action_from_plan_act_at_t(self, plan, act_num, t):
+        """
+        Returns the low-level action vector (dx, dz) for a given timestep.
+        """
+        op_name = plan.actions[act_num].name
+
+        # CASE 1: ATOMIC INTERACTION (No movement)
+        if op_name == 'interact':
+            return np.array([0.0, 0.0])
+
+        # CASE 2: NAVIGATION (Grid Path)
+        if hasattr(plan.params['rob'], 'grid_paths') and act_num in plan.params['rob'].grid_paths:
+            grid_path = plan.params['rob'].grid_paths[act_num]
+            ts = plan.actions[act_num].active_timesteps
+            
+            if t == ts[0] and len(grid_path) > 1:
+                return (np.array(grid_path[1]) - np.array(grid_path[0])) * 10.0
+            
+            return np.array([0.0, 0.0])
+            
+        # Fallback to default logic
+        return super().get_action_from_plan_act_at_t(plan, act_num, t)
+
+    def env_step_rollout(self, env, plan, a_num):
+        """
+        Updates the Planner Context (Mental Model) after an action is executed.
+        NOW CORRECTLY HANDLES 6D BELIEF UPDATES.
+        """
+        op_name = plan.actions[a_num].name
+        ts_end = plan.actions[a_num].active_timesteps[1]
+        
+        # Capture wrapper reference
+        wrapper_ref = getattr(env, 'wrapper', None)
+        
+        # 1. Update Robot Position (Mental State)
+        planned_end_pose = plan.params['rob'].pose[:, ts_end]
+        
+        x0 = env.state.copy()
+        x0[:2] = planned_end_pose
+        
+        # 2. Particle Filter / Belief Update
+        # Generate observation from new mental state
+        # Pass full 6D target pose to compute_obs
+        obs = env.compute_obs(x0[2:8], x0[:2])  # Changed from x0[2:4] to x0[2:8]
+        
+        # Update belief based on observation (particle filter operates on 6D)
+        belief_dict = env.filter_belief_dict_from_obs(plan, ts_end, obs)
+        
+        # Sync Plan Parameter 'ml_targ' with new belief mean (FULL 6D!)
+        if 'rob' in belief_dict and len(belief_dict['rob']) > 0:
+            # CRITICAL: belief_dict['rob'] is now (N, 6), not (N, 2)!
+            belief_mean_6d = np.mean(belief_dict['rob'], axis=0)  # Shape: (6,)
+            
+            # Update ALL 6 components of target
+            plan.params['ml_targ'].value[:, 0] = belief_mean_6d
+            
+            print(f"  [ENV_STEP] Updated target belief:")
+            print(f"    Position: ({belief_mean_6d[0]:.2f}, {belief_mean_6d[1]:.2f}, {belief_mean_6d[2]:.2f})")
+            print(f"    Rotation: ({belief_mean_6d[3]:.1f}°, {belief_mean_6d[4]:.1f}°, {belief_mean_6d[5]:.1f}°)")
+
+        # 3. UPDATE the existing environment (in-place)
+        env.state = x0
+        env.belief_dict = belief_dict
+        
+        return env
+
+    def postproc_obs(self, obs, task_param, task_name):
+        """
+        Convert observation to flattened format for learning agents.
+        NOTE: obs may be 6D (if from compute_obs) or 4D (if from legacy code).
+        Ensure compatibility.
+        """
+        obs_flat = np.array(obs).flatten()
+        task_param_flat = np.array(task_param).flatten()
+        return np.concatenate([obs_flat, task_param_flat]).astype(np.float32)

@@ -1,0 +1,211 @@
+{
+    "navigate_to_vantage_and_observe": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?vantage", "Vantage"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "VantageInRoom",
+                "args": ["?vantage", "?room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotAtVantage",
+                "args": ["?robot", "?vantage"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "CertainTargInRooms",
+                "args": ["?robot"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "AvoidWallCollision",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "navigate_to_found_target": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?room", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?target", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainTargInRooms",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "AvoidWallCollision",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "navigate_to_unfound_target": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?room", "Room"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "CertainTargPosition",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "TargetInRoom",
+                "args": ["?target", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "CertainTargNotInRooms",
+                "args": ["?robot"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotAtTarget",
+                "args": ["?robot", "?target"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "AvoidWallCollision",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    },
+    "navigate_to_other_room": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?other_room", "Room"] ,
+            ["?door", "Door"]
+        ],
+        "horizon": 20,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "DoorConnectsRooms",
+                "args": ["?door", "?room", "?other_room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 8]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [19, 18]
+            },
+            {
+                "type": "IsMP",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            },
+            {
+                "type": "RobotInDoorway",
+                "args": ["?robot", "?door"],
+                "active_timesteps": [9, 9]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [12, 19]
+            },
+            {
+                "type": "AtRoomCenter",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [19, 19]
+            },
+            {
+                "type": "AvoidWallCollision",
+                "args": ["?robot"],
+                "active_timesteps": [0, 18]
+            }
+        ]
+    }
+}

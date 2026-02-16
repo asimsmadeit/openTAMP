@@ -211,131 +211,131 @@ class RobotNearVantage(ExprPredicate):
             priority=-1
         )
 
-class CertainTargPosition(ExprPredicate):
-    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.robot, ) = params
-        attr_inds = OrderedDict(
-            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
-        )
-        A = np.zeros((1,2))
-        b = np.zeros((1,1))
-        dummy_expr = AffExpr(A, b)
-        val = np.zeros((1, 1)) # output of fcn should be zero
-        e = EqExpr(dummy_expr, val)
-        super(CertainTargPosition, self).__init__(
-            name,
-            e,
-            attr_inds,
-            params,
-            expected_param_types,
-            debug=debug,
-            priority=3
-        )
+# class CertainTargPosition(ExprPredicate):
+#     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+#         (self.robot, ) = params
+#         attr_inds = OrderedDict(
+#             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+#         )
+#         A = np.zeros((1,2))
+#         b = np.zeros((1,1))
+#         dummy_expr = AffExpr(A, b)
+#         val = np.zeros((1, 1)) # output of fcn should be zero
+#         e = EqExpr(dummy_expr, val)
+#         super(CertainTargPosition, self).__init__(
+#             name,
+#             e,
+#             attr_inds,
+#             params,
+#             expected_param_types,
+#             debug=debug,
+#             priority=3
+#         )
     
-    def test(self, time, negated=False, tol=None):
-        # Compute the mean of the robot belief
-        rob_belief = self.env.belief_dict[self.robot.name]
+#     def test(self, time, negated=False, tol=None):
+#         # Compute the mean of the robot belief
+#         rob_belief = self.env.belief_dict[self.robot.name]
 
-        # Subsample 100 particles for density computation
-        sample_size = min(100, len(rob_belief))
-        sample_indices = np.random.choice(len(rob_belief), size=sample_size, replace=False)
-        rob_belief_sample = rob_belief[sample_indices]
+#         # Subsample 100 particles for density computation
+#         sample_size = min(100, len(rob_belief))
+#         sample_indices = np.random.choice(len(rob_belief), size=sample_size, replace=False)
+#         rob_belief_sample = rob_belief[sample_indices]
         
-        # Find the highest density point within ball of radius 0.5 
-        highest_density = 0
-        highest_density_position = np.mean(rob_belief, axis=0)  # fallback to mean
+#         # Find the highest density point within ball of radius 0.5 
+#         highest_density = 0
+#         highest_density_position = np.mean(rob_belief, axis=0)  # fallback to mean
         
-        for particle in rob_belief_sample:
-            # Count particles within radius 0.5 of this particle
-            distances = np.linalg.norm(rob_belief - particle, axis=1)
-            density = np.sum(distances <= 0.5)
+#         for particle in rob_belief_sample:
+#             # Count particles within radius 0.5 of this particle
+#             distances = np.linalg.norm(rob_belief - particle, axis=1)
+#             density = np.sum(distances <= 0.5)
             
-            if density > highest_density:
-                highest_density = density
-                highest_density_position = particle
+#             if density > highest_density:
+#                 highest_density = density
+#                 highest_density_position = particle
 
-        # Calculate the absolute deviation from the highest density position for each particle
-        deviations = np.abs(rob_belief - highest_density_position)
+#         # Calculate the absolute deviation from the highest density position for each particle
+#         deviations = np.abs(rob_belief - highest_density_position)
         
-        # Count particles that deviate by more than 0.1 in either coordinate
-        exceeds_threshold = np.logical_or(
-            deviations[:, 0] > 0.3,
-            deviations[:, 1] > 0.3
-        )
+#         # Count particles that deviate by more than 0.1 in either coordinate
+#         exceeds_threshold = np.logical_or(
+#             deviations[:, 0] > 0.3,
+#             deviations[:, 1] > 0.3
+#         )
         
-        # Calculate the portion of particles that exceed the threshold
-        portion_deviating = np.sum(exceeds_threshold) / len(rob_belief)
+#         # Calculate the portion of particles that exceed the threshold
+#         portion_deviating = np.sum(exceeds_threshold) / len(rob_belief)
 
-        # Return True if the belief is certain enough (low deviation)
-        return not negated if portion_deviating < 0.05 else negated
+#         # Return True if the belief is certain enough (low deviation)
+#         return not negated if portion_deviating < 0.05 else negated
 
-class CertainTargInRooms(ExprPredicate):
-    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.robot, ) = params
-        attr_inds = OrderedDict(
-            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
-        )
-        A = np.zeros((1,2))
-        b = np.zeros((1,1))
-        dummy_expr = AffExpr(A, b)
-        val = np.zeros((1, 1)) # output of fcn should be zero
-        e = EqExpr(dummy_expr, val)
-        super(CertainTargInRooms, self).__init__(
-            name,
-            e,
-            attr_inds,
-            params,
-            expected_param_types,
-            debug=debug,
-            priority=3
-        )
+# class CertainTargInRooms(ExprPredicate):
+#     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+#         (self.robot, ) = params
+#         attr_inds = OrderedDict(
+#             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+#         )
+#         A = np.zeros((1,2))
+#         b = np.zeros((1,1))
+#         dummy_expr = AffExpr(A, b)
+#         val = np.zeros((1, 1)) # output of fcn should be zero
+#         e = EqExpr(dummy_expr, val)
+#         super(CertainTargInRooms, self).__init__(
+#             name,
+#             e,
+#             attr_inds,
+#             params,
+#             expected_param_types,
+#             debug=debug,
+#             priority=3
+#         )
     
-    def test(self, time, negated=False, tol=None):
-        # Get the robot belief particles
-        rob_belief = self.env.belief_dict[self.robot.name]
+#     def test(self, time, negated=False, tol=None):
+#         # Get the robot belief particles
+#         rob_belief = self.env.belief_dict[self.robot.name]
         
-        # Count particles where both x and y coordinates are above 0.0
-        particles_above_zero = np.sum((rob_belief[:, 0] >= 0.0) & (rob_belief[:, 1] >= 0.0))
+#         # Count particles where both x and y coordinates are above 0.0
+#         particles_above_zero = np.sum((rob_belief[:, 0] >= 0.0) & (rob_belief[:, 1] >= 0.0))
         
-        # Calculate the portion of particles above 0.0
-        portion_above_zero = particles_above_zero / len(rob_belief)
+#         # Calculate the portion of particles above 0.0
+#         portion_above_zero = particles_above_zero / len(rob_belief)
 
-        # Return True if 95% or more particles are above 0.0
-        return not negated if portion_above_zero >= 0.95 else negated
+#         # Return True if 95% or more particles are above 0.0
+#         return not negated if portion_above_zero >= 0.95 else negated
 
-class CertainTargNotInRooms(ExprPredicate):
-    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.robot, ) = params
-        attr_inds = OrderedDict(
-            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
-        )
-        A = np.zeros((1,2))
-        b = np.zeros((1,1))
-        dummy_expr = AffExpr(A, b)
-        val = np.zeros((1, 1)) # output of fcn should be zero
-        e = EqExpr(dummy_expr, val)
-        super(CertainTargNotInRooms, self).__init__(
-            name,
-            e,
-            attr_inds,
-            params,
-            expected_param_types,
-            debug=debug,
-            priority=3
-        )
+# class CertainTargNotInRooms(ExprPredicate):
+#     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+#         (self.robot, ) = params
+#         attr_inds = OrderedDict(
+#             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+#         )
+#         A = np.zeros((1,2))
+#         b = np.zeros((1,1))
+#         dummy_expr = AffExpr(A, b)
+#         val = np.zeros((1, 1)) # output of fcn should be zero
+#         e = EqExpr(dummy_expr, val)
+#         super(CertainTargNotInRooms, self).__init__(
+#             name,
+#             e,
+#             attr_inds,
+#             params,
+#             expected_param_types,
+#             debug=debug,
+#             priority=3
+#         )
     
-    def test(self, time, negated=False, tol=None):
-        # Get the robot belief particles
-        rob_belief = self.env.belief_dict[self.robot.name]
+#     def test(self, time, negated=False, tol=None):
+#         # Get the robot belief particles
+#         rob_belief = self.env.belief_dict[self.robot.name]
         
-        # Count particles where both x and y coordinates are below 0.0
-        particles_below_zero = np.sum((rob_belief[:, 0] < 0.0) & (rob_belief[:, 1] < 0.0))
+#         # Count particles where both x and y coordinates are below 0.0
+#         particles_below_zero = np.sum((rob_belief[:, 0] < 0.0) & (rob_belief[:, 1] < 0.0))
         
-        # Calculate the portion of particles below 0.0
-        portion_below_zero = particles_below_zero / len(rob_belief)
+#         # Calculate the portion of particles below 0.0
+#         portion_below_zero = particles_below_zero / len(rob_belief)
 
-        # Return True if 95% or more particles are below 0.0
-        return not negated if portion_below_zero >= 0.95 else negated
+#         # Return True if 95% or more particles are below 0.0
+#         return not negated if portion_below_zero >= 0.95 else negated
 
 
 class RobotNearTarget(ExprPredicate):
@@ -451,9 +451,11 @@ class AtCenterPosition(ExprPredicate):
             priority=-1
         )
 
+
 class RobotInDoorway(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot, self.door) = params
+        print("DOOR", self.door)
         attr_inds = OrderedDict(
             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
              (self.door, [("low_bound", np.array([0, 1], dtype=np.int_)),
@@ -473,6 +475,40 @@ class RobotInDoorway(ExprPredicate):
             debug=debug,
             priority=-1
         )
+    def test(self, time, negated=False, tol=1e-4):
+        # 1. Resolve timestep (validation handles both single ints and ranges)
+        t = time if isinstance(time, int) else time[1]
+        
+        # 2. Get the actual values from the parameters
+        # Note: .pose is usually (2, T) and bounds are (2, 1)
+        rob_x, rob_y = self.robot.pose[:, t]
+        
+        # Extract door bounds (low_bound and high_bound are arrays)
+        # Format is typically [[x_min], [y_min]]
+        min_x = self.door.low_bound[0, 0]
+        max_x = self.door.high_bound[0, 0]
+        min_y = self.door.low_bound[1, 0]
+        max_y = self.door.high_bound[1, 0]
+
+        # 3. Check logic manually
+        # Expand bounds slightly by 'tol' to match solver tolerance
+        in_x = (min_x - tol) <= rob_x <= (max_x + tol)
+        in_y = (min_y - tol) <= rob_y <= (max_y + tol)
+        is_inside = in_x and in_y
+
+        # 4. DEBUG PRINT: Only print on failure to avoid log clutter
+        if not is_inside and not negated:
+            print(f"\n[DEBUG] RobotInDoorway FAILURE at t={t}")
+            print(f"  Target Door Name: '{self.door.name}'")
+            print(f"  Door X Bounds:    [{min_x:.4f}, {max_x:.4f}]")
+            print(f"  Door Y Bounds:    [{min_y:.4f}, {max_y:.4f}]")
+            print(f"  Robot Position:   ({rob_x:.4f}, {rob_y:.4f})")
+            print(f"  Delta X: {max(min_x - rob_x, rob_x - max_x, 0):.4f}")
+            print(f"  Delta Y: {max(min_y - rob_y, rob_y - max_y, 0):.4f}")
+
+        if negated:
+            return not is_inside
+        return is_inside
 
 class AtRoomCenter(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -518,3 +554,300 @@ class DoorConnectsRooms(ExprPredicate):
             debug=debug,
             priority=-1
         )
+
+
+
+class CertainTargPosition(ExprPredicate):
+    """
+    UPDATED: Now handles 6D belief particles.
+    Checks if belief is concentrated (certain) about target position.
+    """
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargPosition, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Get belief particles (now 6D: [x, y, z, rotx, roty, rotz])
+        rob_belief = self.env.belief_dict[self.robot.name]
+        
+        # Extract just position (x, z) for 2D floor-based certainty check
+        # Columns: 0=x, 2=z (skip 1=y)
+        rob_belief_xz = rob_belief[:, [0, 2]]  # Shape: (N, 2)
+
+        # Subsample 100 particles for density computation
+        sample_size = min(100, len(rob_belief_xz))
+        sample_indices = np.random.choice(len(rob_belief_xz), size=sample_size, replace=False)
+        rob_belief_sample = rob_belief_xz[sample_indices]
+        
+        # Find the highest density point within ball of radius 0.5 
+        highest_density = 0
+        highest_density_position = np.mean(rob_belief_xz, axis=0)  # fallback to mean
+        
+        for particle in rob_belief_sample:
+            # Count particles within radius 0.5 of this particle
+            distances = np.linalg.norm(rob_belief_xz - particle, axis=1)
+            density = np.sum(distances <= 0.5)
+            
+            if density > highest_density:
+                highest_density = density
+                highest_density_position = particle
+
+        # Calculate the absolute deviation from the highest density position for each particle
+        deviations = np.abs(rob_belief_xz - highest_density_position)
+        
+        # Count particles that deviate by more than 0.3 in either coordinate
+        exceeds_threshold = np.logical_or(
+            deviations[:, 0] > 0.3,  # x deviation
+            deviations[:, 1] > 0.3   # z deviation
+        )
+        
+        # Calculate the portion of particles that exceed the threshold
+        portion_deviating = np.sum(exceeds_threshold) / len(rob_belief_xz)
+
+        # Return True if the belief is certain enough (low deviation)
+        return not negated if portion_deviating < 0.05 else negated
+
+
+class CertainTargInRooms(ExprPredicate):
+    """
+    UPDATED: Now handles 6D belief particles.
+    Checks if target belief is concentrated in "rooms" region (x >= 0, z >= 0).
+    """
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargInRooms, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Get belief particles (6D: [x, y, z, rotx, roty, rotz])
+        rob_belief = self.env.belief_dict[self.robot.name]
+        
+        # Extract x and z positions (columns 0 and 2)
+        # Note: Column 1 is y (height), which we skip
+        x_positions = rob_belief[:, 0]  # x
+        z_positions = rob_belief[:, 2]  # z (not column 1!)
+        
+        # Count particles where both x and z coordinates are above 0.0
+        particles_above_zero = np.sum((x_positions >= 0.0) & (z_positions >= 0.0))
+        
+        # Calculate the portion of particles above 0.0
+        portion_above_zero = particles_above_zero / len(rob_belief)
+
+        # Return True if 95% or more particles are above 0.0
+        return not negated if portion_above_zero >= 0.95 else negated
+
+
+class CertainTargNotInRooms(ExprPredicate):
+    """
+    UPDATED: Now handles 6D belief particles.
+    Checks if target belief is concentrated outside "rooms" region (x < 0, z < 0).
+    """
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, ) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1,2))
+        b = np.zeros((1,1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargNotInRooms, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=3
+        )
+    
+    def test(self, time, negated=False, tol=None):
+        # Get belief particles (6D: [x, y, z, rotx, roty, rotz])
+        rob_belief = self.env.belief_dict[self.robot.name]
+        
+        # Extract x and z positions (columns 0 and 2)
+        x_positions = rob_belief[:, 0]  # x
+        z_positions = rob_belief[:, 2]  # z
+        
+        # Count particles where both x and z coordinates are below 0.0
+        particles_below_zero = np.sum((x_positions < 0.0) & (z_positions < 0.0))
+        
+        # Calculate the portion of particles below 0.0
+        portion_below_zero = particles_below_zero / len(rob_belief)
+
+        # Return True if 95% or more particles are below 0.0
+        return not negated if portion_below_zero >= 0.95 else negated
+    
+
+# ... existing imports ...
+# ... existing imports ...# ... imports ...
+class CanInteract(ExprPredicate):
+    """
+    Tests if robot can interact with target using FULL 6D target pose.
+    Now properly queries interactable poses with complete position + rotation.
+    """
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.target) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+             (self.target, [("value", np.array([0, 1, 2, 3, 4, 5], dtype=np.int_))])]  # Now 6D!
+        )
+        # Dummy constraint (0=0) since we use a manual test
+        A = np.zeros((1, 8))  # 2 (robot) + 6 (target) = 8
+        b = np.zeros((1, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((1, 1)))
+        super(CanInteract, self).__init__(
+            name, e, attr_inds, params, expected_param_types, 
+            debug=debug, priority=0
+        )
+
+    def test(self, time, negated=False, tol=1e-3):
+        t = time if isinstance(time, int) else time[1]
+        
+        # [FIX 1] Use PLAN parameter for Robot
+        rob_pos = self.robot.pose[:, t]
+        
+        # [FIX 2] Get FULL 6D target pose from plan parameter
+        # Target.value is now [x, y, z, rotx, roty, rotz]
+        target_6d = self.target.value[:, 0]  # Shape: (6,)
+        
+        target_x = target_6d[0]
+        target_y = target_6d[1]
+        target_z = target_6d[2]
+        target_rotx = target_6d[3]
+        target_roty = target_6d[4]
+        target_rotz = target_6d[5]
+
+        # [FIX 3] Attempt Truth Override from Controller (if available)
+        # This ensures we use the most accurate physics state
+        # controller = None
+        # real_target_id = None
+        
+        # if hasattr(self.env, 'wrapper') and self.env.wrapper:
+        #     controller = getattr(self.env.wrapper, 'controller', None)
+        #     real_target_id = getattr(self.env.wrapper, 'real_target_id', None)
+        # elif hasattr(self.env, 'controller'):
+        #     controller = self.env.controller
+        #     real_target_id = getattr(self.env, 'real_target_id', None)
+
+        # if controller and real_target_id:
+        #     for obj in controller.last_event.metadata['objects']:
+        #         if obj['objectId'] == real_target_id:
+        #             # Override with ground truth from physics engine
+        #             target_x = float(obj['position']['x'])
+        #             target_y = float(obj['position']['y'])
+        #             target_z = float(obj['position']['z'])
+        #             target_rotx = float(obj['rotation']['x'])
+        #             target_roty = float(obj['rotation']['y'])
+        #             target_rotz = float(obj['rotation']['z'])
+        #             print(f"[CanInteract] Using ground truth 6D pose from controller")
+        #             break
+        
+        # [FIX 4] Query Valid Poses with FULL 6D pose (no more guessing!)
+        if hasattr(self.env, 'get_interactable_poses_from_position'):
+            valid_poses = self.env.get_interactable_poses_from_position(
+                x=target_x, 
+                y=target_y, 
+                z=target_z,
+                rotx=target_rotx,
+                roty=target_roty,
+                rotz=target_rotz
+            )
+            
+            if not valid_poses:
+                print(f"[CanInteract] ❌ FAIL: Probe returned 0 valid poses.")
+                return negated
+            
+            # Check if robot position is close to any valid interaction pose
+            is_valid = False
+            for vp in valid_poses:
+                # Distance squared check for efficiency (2D distance on floor)
+                dist_sq = (vp['x'] - rob_pos[0])**2 + (vp['z'] - rob_pos[1])**2
+                if dist_sq < 0.1:  # ~0.316m tolerance (sqrt(0.1))
+                    is_valid = True
+                    break
+            
+            if negated: 
+                return not is_valid
+            return is_valid
+        
+        print("[CanInteract] Error: env missing 'get_interactable_poses_from_position'")
+        return negated
+
+
+class Interacted(ExprPredicate):
+    """
+    Tests if target has been interacted with (picked up).
+    No changes needed - this is state-based, not pose-based.
+    """
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target, ) = params
+        attr_inds = OrderedDict([
+            (self.target, [("value", np.array([0, 1, 2, 3, 4, 5], dtype=np.int_))])
+        ])
+        A = np.zeros((1, 6))
+        b = np.zeros((1, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((1, 1)))
+        super(Interacted, self).__init__(
+            name, e, attr_inds, params, expected_param_types, 
+            debug=debug, priority=1
+        )
+
+    def test(self, time, negated=False, tol=None):
+        # Ask the Wrapper for ground truth
+        if hasattr(self.env, 'wrapper') and self.env.wrapper:
+            if hasattr(self.env.wrapper, 'is_holding_real_target'):
+                is_holding = self.env.wrapper.is_holding_real_target()
+                
+                if negated: 
+                    return not is_holding
+                return is_holding
+        
+        # Fallback: Check controller inventory
+        controller = None
+        if hasattr(self.env, 'controller'): 
+            controller = self.env.controller
+        
+        is_holding = False
+        if controller and controller.last_event:
+            try:
+                inv = controller.last_event.metadata.get('inventoryObjects', [])
+                is_holding = len(inv) > 0
+            except: 
+                pass
+            
+        if negated: 
+            return not is_holding
+        return is_holding

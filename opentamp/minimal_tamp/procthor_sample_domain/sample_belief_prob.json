@@ -1,0 +1,31 @@
+{
+    "init_objs": [
+        {
+            "name": "rob",
+            "type": "Robot",
+            "pose": [0.0, 0.0]
+        },
+        {
+            "name": "ml_targ",
+            "type": "Target",
+            "value": [1.0, 1.0]
+        },
+        {
+            "name": "vantage",
+            "type": "Vantage",
+            "value": [1.0, 1.0]
+        }
+    ],
+    "init_preds": [
+        {
+            "type": "IsMP",
+            "args": ["rob"]
+        }
+    ],
+    "goals": [
+        {
+            "type": "RobotAtTarget",
+            "args": ["rob", "ml_targ"]
+        }
+    ]
+}

@@ -1,0 +1,73 @@
+{
+    "navigate_to_interact_pose": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"],
+            ["?room", "Room"]
+        ],
+        "horizon": 2,
+        "pre": [
+            { "type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0] },
+            { "type": "TargetInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0] }
+        ],
+        "eff": [
+            { "type": "CanInteract", "args": ["?robot", "?target"], "active_timesteps": [1, 1] }
+        ]
+    },
+    "interact": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?target", "Target"]
+        ],
+        "horizon": 2,
+        "pre": [
+            { "type": "CanInteract", "args": ["?robot", "?target"], "active_timesteps": [0, 0] }
+        ],
+        "eff": [
+            { "type": "Interacted", "args": ["?target"], "active_timesteps": [1, 1] }
+        ]
+    },
+    "navigate_to_other_room": {
+        "params": [
+            ["?robot", "Robot"],
+            ["?room", "Room"],
+            ["?other_room", "Room"],
+            ["?door", "Door"]
+        ],
+        "horizon": 2,
+        "pre": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "DoorConnectsRooms",
+                "args": ["?door", "?room", "?other_room"],
+                "active_timesteps": [0, 0]
+            }
+        ],
+        "eff": [
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [0, 0]
+            },
+            {
+                "type": "~RobotInRoom",
+                "args": ["?robot", "?room"],
+                "active_timesteps": [1, 1]
+            },
+            {
+                "type": "RobotInRoom",
+                "args": ["?robot", "?other_room"],
+                "active_timesteps": [1, 1]
+            }
+        ]
+    }
+}
