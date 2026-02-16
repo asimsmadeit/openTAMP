@@ -1,0 +1,18 @@
+{
+    "init_objs": [
+        {
+            "name": "rob",
+            "type": "Robot",
+            "pose": [0.0, 0.0],
+            "speech": [""]
+        }
+    ],
+    "init_preds": [
+    ],
+    "goals": [
+        {
+            "type": "IsHelloWorld",
+            "args": ["rob"]
+        }
+    ]
+}

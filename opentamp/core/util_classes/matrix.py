@@ -97,3 +97,14 @@ class DimVector(Vector):
         # deals with case where obj is zero-dimensional
         obj = obj.reshape((cls.dim, 1))
         return obj
+
+# expects an array of strings, casts as dtype object
+class StringVector(Vector):
+    dim = 1
+    def __new__(cls, obj):
+        if type(obj) is str:
+            if not obj.endswith(")"):
+                obj += ")"
+            obj = eval(obj)
+        obj = np.array(obj, dtype=object).reshape((cls.dim, 1))
+        return obj

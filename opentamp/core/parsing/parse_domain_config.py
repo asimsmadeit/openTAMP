@@ -13,10 +13,11 @@ class ParseDomainConfig(object):
     """
     @staticmethod
     def parse(meta_config, action_config):
-
-            return Domain(ParseDomainConfig._create_param_schemas(meta_config),
+        d = Domain(ParseDomainConfig._create_param_schemas(meta_config),
                           ParseDomainConfig._create_pred_schemas(meta_config),
                           ParseDomainConfig._create_action_schemas(action_config))
+
+        return d
 
     @staticmethod
     def _create_param_schemas(meta_config):
@@ -29,8 +30,6 @@ class ParseDomainConfig(object):
         for k in attr_imports:
             for v in attr_imports[k]:
                 attr_paths[v] = importlib.import_module(k)
-
-        # breakpoint()
 
         super_types = {}
         param_schemas = {}
@@ -45,19 +44,6 @@ class ParseDomainConfig(object):
                 for child in children:
                     parent_types[child] = parent
                     param_schemas[child] = {"_type" : eval("str"), "name" : eval("str")}
-
-        # First pass reads off explicitly defined values
-        # for k, type_name, v in meta_config["object_attrs"]:
-        #     param_schemas[type_name][k] = v
-        #     if v in attr_paths:
-        #         if not hasattr(attr_paths[v], v):
-        #             raise DomainConfigException("%s not found in module %s!"%(v, attr_paths[v]))
-        #         param_schemas[type_name][k] = getattr(attr_paths[v], v)
-        #     else:
-        #         try:
-        #             param_schemas[type_name][k] = eval(v)
-        #         except NameError as e:
-        #             raise DomainConfigException("Need to provide attribute import path for non-primitive %s."%v)
 
         for type in meta_config['type_attrs']:
             for k, v in meta_config['type_attrs'][type].items():
@@ -241,6 +227,9 @@ class ParseDomainConfig(object):
                 effect_alt = ParseDomainConfig._process_pred(effect, univ_params, excl_params, 'eff', i)
                 predicates.append(effect_alt)
                 i += 1
+
+            # for p in a_dict['param_groups']:
+            #     action_schemas[a_name].param_groups.append(p)
             
             non_deterministic = a_dict.get("non_deterministic", False)
 

@@ -1,0 +1,31 @@
+{
+    "navigate_to_other_room": {
+        "params": [
+            ["?robot", "Robot"]
+        ],
+        "horizon": 2,
+        "pre": [
+            
+        ],
+        "eff": [
+            {
+                "type": "IsHelloWorld",
+                "args": ["?robot"],
+                "active_timesteps": [1, 1]
+            },
+            {
+                "type": "IsOnes",
+                "args": ["?robot"],
+                "active_timesteps": [1, 1]
+            }
+        ],
+        "param_groups": [
+            {
+                "group_name": "robot_group",
+                "params": ["?robot"],
+                "sampler": "newspec_sampler",
+                "prereqs": []
+            }
+        ]
+    }
+}

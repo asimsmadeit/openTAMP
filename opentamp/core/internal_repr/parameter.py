@@ -1,5 +1,5 @@
 from opentamp.errors_exceptions import DomainConfigException
-from opentamp.core.util_classes.matrix import Vector
+from opentamp.core.util_classes.matrix import Vector, StringVector
 # from opentamp.core.util_classes.openrave_body import OpenRAVEBody
 
 import numpy as np
@@ -173,7 +173,10 @@ class Object(Parameter):
         for attr_name, v in list(self.__dict__.items()):
             attr_type = self.get_attr_type(attr_name)
             if issubclass(attr_type, Vector):
-                new_value = np.empty((attr_type.dim, new_horizon))
+                if issubclass(attr_type, StringVector):
+                    new_value = np.empty((attr_type.dim, new_horizon), dtype=object)
+                else:
+                    new_value = np.empty((attr_type.dim, new_horizon))
                 new_value[:] = np.NaN
                 if v is not "undefined":
                     assert attr_type.dim == v.shape[0]

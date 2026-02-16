@@ -5,10 +5,19 @@ from opentamp.pma.hl_solver import HLState
 from opentamp.core.internal_repr.problem import Problem
 from opentamp.core.internal_repr.state import State
 from opentamp.core.internal_repr.plan import Plan
+from opentamp.core.util_classes.matrix import Vector
 import json
 import heapq
+import copy
+import numpy as np
+## TODO TEMPORARY IMPORT FOR MOCKING, DEBUG LATER WHEN MOD SPEC
+from opentamp.minimal_tamp.newspec_sampler import newspec_sampler
+from opentamp.minimal_tamp.belief_domain_logic_pop import logic_pop_belief_domain
+
 DEBUG = False
 MAX_REFINE_STEPS = 10
+MAX_SAMPLES_SINGLE_ACTION = 10
+MAX_SAMPLES_BEFORE_BACKTRACK = 5
 
 class Node:
     def __init__(self, plan, abstract_state, env, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
@@ -99,6 +108,75 @@ def refine_plan(plan, env, custom_plan_logic, start_act=0):
     while True:
         yield from refine_plan_helper(plan, env, custom_plan_logic, start_act)
 
+def fill_param_with_sample(p, sample, timesteps):
+    for attr in p.attrs:
+        if attr == 'name' or attr == '_type':
+            continue
+        attr_type = p.get_attr_type(attr)
+        if not p.is_symbol() and issubclass(attr_type, Vector):
+            arr = getattr(p,attr)
+            arr[:, timesteps[0]+1:timesteps[1]+1] = sample[p.name][attr]
+        else:
+            setattr(p,attr, sample[p.name][attr])
+
+class MockGroup:
+    def __init__(self, params):
+        self.params = params
+        self.sample_args = None
+
+def refine_single_action(plan, env, action):
+    
+    groups = [MockGroup(action.params)] ## parameter groups, assumed to be topologically sorted samplers
+    num_samples = 0
+    num_samples_for_act = 0
+    group_idx = 0
+    group = groups[group_idx]
+    failed_preds = ""
+
+    while num_samples < MAX_SAMPLES_SINGLE_ACTION:
+        if group_idx >= len(groups):
+            break
+        
+        # deepcopy the action to avoid modifying the original action object
+        breakpoint()
+        sample = newspec_sampler(copy.deepcopy(action), env, group)
+        # group.sampler(copy.deepcopy(action), env, group.sample_args) TODO generalize later
+
+        num_samples += 1
+        num_samples_for_act += 1
+
+        success_sample = False
+        if sample is None:
+            success_sample = False
+        else:
+            for p in group.params:
+                fill_param_with_sample(p, sample, [action.active_timesteps[0], action.active_timesteps[1]])
+
+            # ensure current context is loaded for env objects
+            for pred in action.preds:
+                pred['pred'].env = env
+
+            failed_preds = action.get_failed_preds(priority=4, excluding_params=[p for group in groups[group_idx+1:] for p in group.params])
+
+            success_sample = len(failed_preds) == 0
+
+        if success_sample:
+            # successful refinement for this parameter group found, move to next parameter group
+            group_idx += 1
+            num_samples_for_act = 0
+        else:
+            # if failed to sample, and have tried this parameter group too many times, backtrack to prior parameter group
+            if num_samples_for_act >= MAX_SAMPLES_BEFORE_BACKTRACK:
+                # backtrack to prior parameter group, backtrack and resample
+                group_idx = max(0, group_idx - 1)
+                num_samples_for_act = 0
+    
+    if group_idx >= len(groups):
+        return True, "successful refinement found"
+    else:
+        fail_info = logic_pop_belief_domain(plan, env, plan.actions.index(action)) # TODO make this more efficient
+        return False, fail_info # return last sampled pred failure
+
 def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
     """
     Recursively refines an abstract plan.
@@ -125,7 +203,8 @@ def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
         return
 
     # Generate candidate parameters using domain-specific code.
-    cur_refinement, cur_failure_info = custom_plan_logic.refine_op(plan, env, start_act)
+    cur_refinement, cur_failure_info = refine_single_action(plan, env, plan.actions[start_act])
+    breakpoint()
     if cur_refinement:
         # Recursively refine the rest of the plan.
         env = custom_plan_logic.env_step(env, plan, start_act)
@@ -299,8 +378,9 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_
 
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
-    
-    pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
+
+    ## TODO reintegrate, just scoping down for the refactor
+    # pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
     problem = ParseProblemConfig.parse(problem_file, domain)

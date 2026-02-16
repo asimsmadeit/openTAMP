@@ -1,0 +1,19 @@
+{
+    "attribute_imports": {
+        "opentamp.core.util_classes.matrix": ["Vector2d", "StringVector"]
+    },
+    "predicates_import_path": "opentamp.core.util_classes.newspec_predicates",
+    "samplers_import_path": "opentamp.minimal_tamp.newspec_sampler",
+    "types": ["Robot"],
+    "type_attrs": {
+        "Robot": {
+            "pose": "Vector2d", 
+            "speech": "StringVector"
+        }
+    },
+    "predicates": {
+        "IsHelloWorld": ["Robot"],
+        "IsOnes": ["Robot"]
+    }
+}
+
