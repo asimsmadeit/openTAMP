@@ -1034,3 +1034,478 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
         new_env = NavEnvNineRoomRandomFloorplan(x0, belief_dict=belief_dict, trajectory=env.trajectory, model_save_path=env.model_save_path, acts=env.acts, config=env.config, model_locks=env.model_locks, device=env.device, obs_hist=copy.deepcopy(env.obs_hist) + new_obs_hist, active_rooms=env.active_rooms)
         
         return new_env
+    
+    
+class ProcthorCustomPlanLogic(AbstractCustomPlanLogic):
+    def __init__(self):
+        super().__init__()
+
+    def refine_op(self, plan, env, a_num):
+        """
+        Refines a high-level action into a concrete low-level trajectory.
+        NOW USES 6D TARGET POSES - no more guessing!
+        """
+        op = plan.actions[a_num]
+        op_name = op.name
+        ts_start = op.active_timesteps[0]
+        ts_end = op.active_timesteps[1]
+
+        print("\n" + "="*80)
+        print(f" REFINING ACTION {a_num}: {op_name}")
+        print("="*80)
+
+        # Bind predicates to current env
+        for pred in op.preds:
+            pred['pred'].env = env
+
+        # ===== MAP LAYOUT DEBUG =====
+        print(f"\n[MAP LAYOUT] Listing all Rooms & Doors:")
+        for p_name, p in plan.params.items():
+            if p._type == "Room":
+                center = (p.low_bound[:,0] + p.high_bound[:,0]) / 2.0
+                print(f"  • {p.name:<15}: Bounds X[{p.low_bound[0,0]:.1f}, {p.high_bound[0,0]:.1f}] "
+                    f"Y[{p.low_bound[1,0]:.1f}, {p.high_bound[1,0]:.1f}]  (Center: {center})")
+            if p._type == "Door":
+                center = (p.low_bound[:,0] + p.high_bound[:,0]) / 2.0
+                print(f"  + {p.name:<15}: Bounds X[{p.low_bound[0,0]:.1f}, {p.high_bound[0,0]:.1f}] (Center: {center})")
+
+        # CASE 1: ATOMIC INTERACTION
+        if op_name == 'interact':
+            return True, "Interaction Refined"
+
+        # SETUP: GRID PATHFINDER
+        from opentamp.minimal_tamp.procthor_tamp.grid_pathfinder import GridPathfinder
+        from collections import deque
+
+        if not hasattr(env, 'occupancy_grid') or env.occupancy_grid is None:
+            print("[REFINE_OP] ❌ Error: No occupancy grid available.")
+            return False, gather_failure_state_at_anum(plan, a_num)
+
+        pathfinder = GridPathfinder(env.occupancy_grid, env.grid_origin, env.grid_size)
+        
+        def snap_to_grid(pos):
+            x, z = pos[0], pos[1]
+            sx = env.grid_origin[0] + round((x - env.grid_origin[0]) / env.grid_size) * env.grid_size
+            sz = env.grid_origin[1] + round((z - env.grid_origin[1]) / env.grid_size) * env.grid_size
+            return np.array([sx, sz])
+
+        raw_start = plan.params['rob'].pose[:, ts_start]
+        start_pos = snap_to_grid(raw_start)
+        
+        print(f"\n[STATE CHECK] Timestep {ts_start}")
+        print(f"  • Physical Pose: {start_pos}")
+
+        goal_pos = None 
+        target_obj_loc = None
+        target_door = None
+
+        # CASE 2: NAVIGATE TO INTERACT (6D PROBE QUERY)
+        if op_name == 'navigate_to_interact_pose':
+            # 1. Get Target's 6D Pose from Plan Parameter
+            target_6d = plan.params['ml_targ'].value[:, 0]  # Shape: (6,)
+            
+            guessed_x = float(target_6d[0])
+            guessed_y = float(target_6d[1])
+            guessed_z = float(target_6d[2])
+            guessed_rotx = float(target_6d[3])
+            guessed_roty = float(target_6d[4])
+            guessed_rotz = float(target_6d[5])
+
+            print(f"[REFINE_OP] Using Target 6D Pose from Plan:")
+            print(f"  Position: ({guessed_x:.2f}, {guessed_y:.2f}, {guessed_z:.2f})")
+            print(f"  Rotation: ({guessed_rotx:.1f}°, {guessed_roty:.1f}°, {guessed_rotz:.1f}°)")
+
+            # [OPTIONAL] Override with Ground Truth if available
+            if hasattr(env, 'wrapper') and hasattr(env.wrapper, 'real_target_id'):
+                tid = env.wrapper.real_target_id
+                controller = env.wrapper.controller
+                for obj in controller.last_event.metadata['objects']:
+                    if obj['objectId'] == tid:
+                        guessed_x = float(obj['position']['x'])
+                        guessed_y = float(obj['position']['y'])
+                        guessed_z = float(obj['position']['z'])
+                        guessed_rotx = float(obj['rotation']['x'])
+                        guessed_roty = float(obj['rotation']['y'])
+                        guessed_rotz = float(obj['rotation']['z'])
+                        print(f"[REFINE_OP] 🎯 OVERRIDE: Using REAL target 6D pose from controller")
+                        break
+
+            target_obj_loc = np.array([guessed_x, guessed_z])
+            
+            # 2. Update Plan Parameter (keep in sync with full 6D)
+            plan.params['ml_targ'].value[:, 0] = np.array([
+                guessed_x, guessed_y, guessed_z, 
+                guessed_rotx, guessed_roty, guessed_rotz
+            ])
+            
+            # 3. Query Probe with FULL 6D Pose (NO MORE HACKS!)
+            if hasattr(env, 'get_interactable_poses_from_position'):
+                valid_poses = env.get_interactable_poses_from_position(
+                    x=guessed_x, 
+                    y=guessed_y, 
+                    z=guessed_z,
+                    rotx=guessed_rotx,
+                    roty=guessed_roty,
+                    rotz=guessed_rotz
+                )
+            else:
+                return False, "Env missing 'get_interactable_poses_from_position'"
+            
+            if not valid_poses:
+                print(f"  ❌ No valid interaction poses found for target at 6D pose")
+                return False, gather_failure_state_at_anum(plan, a_num)
+            
+            print(f"\n[INTERACT POSE SELECTION] Found {len(valid_poses)} valid interaction poses")
+            
+            # 4. Select Best Pose: Closest REACHABLE pose to the TARGET OBJECT
+            best_pose = None
+            best_distance_to_object = float('inf')
+            reachable_count = 0
+            
+            for pose in valid_poses:
+                pose_loc = np.array([pose['x'], pose['z']])
+                snapped_pose = snap_to_grid(pose_loc)
+                
+                test_path = pathfinder.find_path(
+                    start_world=(float(start_pos[0]), float(start_pos[1])),
+                    goal_world=(float(snapped_pose[0]), float(snapped_pose[1]))
+                )
+                
+                if test_path is not None and len(test_path) > 0:
+                    reachable_count += 1
+                    dist_to_object = np.linalg.norm(pose_loc - target_obj_loc)
+                    
+                    if dist_to_object < best_distance_to_object:
+                        best_distance_to_object = dist_to_object
+                        best_pose = pose
+            
+            if best_pose is None:
+                print(f"  ❌ No reachable interaction poses found (checked {len(valid_poses)} poses)")
+                return False, gather_failure_state_at_anum(plan, a_num)
+            
+            print(f"  ✓ Selected pose: ({best_pose['x']:.2f}, {best_pose['z']:.2f}) "
+                  f"[{reachable_count}/{len(valid_poses)} reachable, {best_distance_to_object:.2f}m from object]")
+            print(f"  ✓ Pose details: rot={best_pose['rotation']}°, "
+                  f"horizon={best_pose.get('horizon', 30.0)}°, "
+                  f"standing={best_pose.get('standing', True)}")
+            
+            # 5. Set Goal & Robot Target State
+            goal_pos = snap_to_grid(np.array([best_pose['x'], best_pose['z']]))
+            
+            if not hasattr(plan.params['rob'], 'target_rotations'):
+                plan.params['rob'].target_rotations = {}
+            plan.params['rob'].target_rotations[a_num] = best_pose['rotation']
+
+            if not hasattr(plan.params['rob'], 'target_horizons'):
+                plan.params['rob'].target_horizons = {}
+            plan.params['rob'].target_horizons[a_num] = best_pose.get('horizon', 30.0)
+
+            if not hasattr(plan.params['rob'], 'target_standing'):
+                plan.params['rob'].target_standing = {}
+            plan.params['rob'].target_standing[a_num] = best_pose.get('standing', True)
+
+        # CASE 3: NAVIGATE TO ROOM
+        elif op_name == 'navigate_to_other_room':
+            if len(op.params) > 3 and op.params[3]._type == "Door":
+                target_door = op.params[3]
+            
+            room_center = plan.actions[a_num].params[2].value[:, 0]
+            snapped_center = snap_to_grid(room_center)
+            
+            gz = int((snapped_center[1] - env.grid_origin[1]) / env.grid_size)
+            gx = int((snapped_center[0] - env.grid_origin[0]) / env.grid_size)
+            
+            if pathfinder.is_valid_grid_point(gz, gx):
+                goal_pos = snapped_center
+            else:
+                # BFS for nearest free cell
+                queue = deque([(gz, gx)])
+                visited = {(gz, gx)}
+                found_safe = False
+                while queue:
+                    curr_z, curr_x = queue.popleft()
+                    if pathfinder.is_valid_grid_point(curr_z, curr_x):
+                        safe_x = env.grid_origin[0] + curr_x * env.grid_size
+                        safe_z = env.grid_origin[1] + curr_z * env.grid_size
+                        goal_pos = np.array([safe_x, safe_z])
+                        found_safe = True
+                        break
+                    
+                    for dz, dx in [(0, 1), (0, -1), (1, 0), (-1, 0)]:
+                        nz, nx = curr_z + dz, curr_x + dx
+                        if 0 <= nz < env.occupancy_grid.shape[0] and 0 <= nx < env.occupancy_grid.shape[1]:
+                            if (nz, nx) not in visited:
+                                visited.add((nz, nx))
+                                queue.append((nz, nx))
+                
+                if not found_safe:
+                    return False, "Could not find safe standing spot in target room"
+
+        else:
+            return False, gather_failure_state_at_anum(plan, a_num)
+
+        # EXECUTE PATHFINDING
+        print(f"\n[PATHFINDING] Planning path from {start_pos} to {goal_pos}")
+        
+        grid_path = pathfinder.find_path(
+            start_world=(float(start_pos[0]), float(start_pos[1])),
+            goal_world=(float(goal_pos[0]), float(goal_pos[1]))
+        )
+        
+        if not grid_path:
+            print("  ❌ Pathfinding Failed.")
+            return False, gather_failure_state_at_anum(plan, a_num)
+        
+        total_distance = sum(
+            np.linalg.norm(np.array(grid_path[i+1]) - np.array(grid_path[i]))
+            for i in range(len(grid_path) - 1)
+        )
+        print(f"  ✓ Path found: {len(grid_path)} waypoints, {total_distance:.2f}m total distance")
+
+        # VISUALIZATION WITH 6D BELIEF PARTICLES
+        try:
+            import matplotlib.pyplot as plt
+            import matplotlib.patches as patches
+            import os
+
+            fig, ax = plt.subplots(1, 1, figsize=(16, 12))
+            
+            Z, X = env.occupancy_grid.shape
+            x_min, z_min = env.grid_origin
+            x_max = x_min + X * env.grid_size
+            z_max = z_min + Z * env.grid_size
+            
+            # LAYER 1: OCCUPANCY GRID
+            ax.imshow(1 - env.occupancy_grid, origin='lower', cmap='gray',
+                    extent=[x_min, x_max, z_min, z_max],
+                    alpha=0.5, interpolation='nearest', aspect='equal')
+            
+            # LAYER 2: BELIEF PARTICLES (6D -> extract x,z for 2D plot)
+            if hasattr(env, 'belief_dict') and 'rob' in env.belief_dict:
+                belief_particles = env.belief_dict['rob']  # Shape: (N, 6)
+                if len(belief_particles) > 0:
+                    # Extract x and z (columns 0 and 2, skip y at column 1)
+                    particles_x = belief_particles[:, 0]
+                    particles_z = belief_particles[:, 2]
+                    ax.scatter(particles_x, particles_z, c='purple', s=5, 
+                             alpha=0.3, label='Belief Particles (6D)', zorder=5)
+            
+            # LAYER 3: ROOMS
+            for p_name, p in plan.params.items():
+                if p._type == "Room":
+                    rm_min = p.low_bound[:, 0]
+                    rm_max = p.high_bound[:, 0]
+                    width = rm_max[0] - rm_min[0]
+                    height = rm_max[1] - rm_min[1]
+                    rect = patches.Rectangle((rm_min[0], rm_min[1]), width, height,
+                                            linewidth=1.5, edgecolor='cyan', 
+                                            facecolor='none', linestyle=':')
+                    ax.add_patch(rect)
+            
+            # LAYER 4: DOORS
+            for p_name, p in plan.params.items():
+                if p._type == "Door":
+                    d_min = p.low_bound[:, 0]
+                    d_max = p.high_bound[:, 0]
+                    d_center = (d_min + d_max) / 2.0
+                    
+                    if target_door and p.name == target_door.name:
+                        ax.scatter(d_center[0], d_center[1], c='gold', s=300, 
+                                marker='D', label='Target Door', 
+                                edgecolors='black', linewidths=2, zorder=8)
+                    else:
+                        ax.scatter(d_center[0], d_center[1], c='orange', s=150, 
+                                marker='D', alpha=0.7, zorder=7)
+            
+            # LAYER 5: PATH
+            path_x = [wp[0] for wp in grid_path]
+            path_z = [wp[1] for wp in grid_path]
+            ax.plot(path_x, path_z, 'r-', linewidth=3, label='BFS Path', zorder=9, alpha=0.8)
+            ax.scatter(path_x, path_z, c='red', s=50, zorder=10, alpha=0.6)
+            
+            # LAYER 6: KEY LOCATIONS
+            ax.scatter(start_pos[0], start_pos[1], c='green', s=250, 
+                    marker='o', label='Start', edgecolors='black', 
+                    linewidths=2, zorder=11)
+            ax.scatter(goal_pos[0], goal_pos[1], c='blue', s=300, 
+                    marker='*', label='Goal', edgecolors='black', 
+                    linewidths=2, zorder=11)
+            
+            # LAYER 7: TARGET OBJECT (if applicable)
+            if target_obj_loc is not None:
+                ax.scatter(target_obj_loc[0], target_obj_loc[1], c='red', s=200, 
+                        marker='X', label='Target (Belief Mean)', 
+                        edgecolors='black', linewidths=2, zorder=12)
+                ax.plot([goal_pos[0], target_obj_loc[0]], 
+                    [goal_pos[1], target_obj_loc[1]], 
+                    'r:', linewidth=2, alpha=0.5, zorder=8)
+            
+            ax.set_xlabel('X (meters)', fontsize=13, fontweight='bold')
+            ax.set_ylabel('Z (meters)', fontsize=13, fontweight='bold')
+            ax.set_title(f'Action {a_num}: {op_name}\n'
+                        f'Path: {len(grid_path)} waypoints, {total_distance:.2f}m\n'
+                        f'Start: {start_pos} | Goal: {goal_pos}',
+                        fontsize=14, fontweight='bold')
+            ax.legend(loc='upper right', fontsize=10, framealpha=0.9)
+            ax.set_aspect('equal')
+            ax.grid(True, alpha=0.3, linestyle=':', linewidth=0.5)
+            
+            plt.tight_layout()
+            save_path = f'experiment_logs/detailed_viz_action_{a_num}.png'
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            plt.savefig(save_path, dpi=150, bbox_inches='tight')
+            plt.close()
+            print(f"  [VIS] ✓ Saved visualization to {save_path}")
+
+        except ImportError:
+            print("  [VIS] Matplotlib not available, skipping visualization")
+        except Exception as e:
+            print(f"  [VIS] Warning: Visualization failed: {e}")
+
+        # UPDATE PLAN & VALIDATE
+        plan.params['rob'].pose[:, ts_start] = start_pos
+        plan.params['rob'].pose[:, ts_end] = np.array(grid_path[-1])
+        
+        if not hasattr(plan.params['rob'], 'grid_paths'):
+            plan.params['rob'].grid_paths = {}
+        plan.params['rob'].grid_paths[a_num] = grid_path
+
+        # Predicate Check
+        failed_preds = op.get_failed_preds(active_ts=(ts_end, ts_end), priority=4)
+        failed_preds = [p for p in failed_preds if p[1].get_type() != 'IsMP']
+        
+        if failed_preds:
+            print(f"\n[VALIDATION] ❌ Predicate failures at end:")
+            for neg, pred, t in failed_preds:
+                print(f"  - {pred.get_type()} (negated={neg}, ts={t})")
+            return False, gather_failure_state_at_anum(plan, a_num)
+
+        print("="*80)
+        print(f"[REFINE_OP] ✓ Refinement SUCCESSFUL")
+        print("="*80 + "\n")
+        return True, "Success"
+
+    def env_step(self, env, plan, a_num):
+        """
+        Generates the NEXT state (ProcthorEnv) after applying action effects.
+        NOW HANDLES 6D BELIEFS AND OBSERVATIONS.
+        """
+        x0 = env.state.copy()
+        
+        wrapper_ref = getattr(env, 'wrapper', None)
+        if wrapper_ref is None:
+            print("[ENV_STEP] ⚠️ Warning: Current env has no wrapper!")
+
+        # 1. Create temporary sim_env
+        from opentamp.minimal_tamp.env import ProcthorEnv
+        sim_env = ProcthorEnv(
+            metadata=env.metadata,
+            x0=x0,
+            belief_dict=env.belief_dict,
+            trajectory=env.trajectory,
+            model_save_path=env.model_save_path,
+            acts=env.acts,
+            config=env.config,
+            model_locks=env.model_locks,
+            occupancy_grid=env.occupancy_grid,
+            grid_origin=env.grid_origin,
+            grid_size=env.grid_size,
+            controller=env.controller,
+            rot_step_deg=env.rot_step_deg,
+            fully_observed=env.fully_observed,
+            wrapper=wrapper_ref
+        )
+        
+        if env.config and 'custom_rollout_logic_cls' in env.config:
+            custom_rollout_logic = env.config['custom_rollout_logic_cls']()
+        else:
+            from opentamp.minimal_tamp.custom_rollout_logic import ProcthorCustomRolloutLogic
+            custom_rollout_logic = ProcthorCustomRolloutLogic()
+
+        new_obs_hist = []
+        obs = sim_env.reset_to_state(x0)
+        
+        ts_start = plan.actions[a_num].active_timesteps[0]
+        ts_end = plan.actions[a_num].active_timesteps[1]
+
+        past_task_param = (custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, ts_start-1) 
+                        if ts_start > 0 else np.array([0.0, 0.0]))
+        past_task_param = np.array(past_task_param, dtype=np.float32).flatten()
+        if len(past_task_param) != 2: past_task_param = np.array([0.0, 0.0], dtype=np.float32)
+
+        # 2. Simulate Action Execution
+        for t in range(ts_start, ts_end):
+            past_acts_list_idx_onehot = np.zeros(len(env.acts))
+            if plan.actions[a_num].name in env.acts:
+                past_acts_list_idx_onehot[env.acts.index(plan.actions[a_num].name)] = 1
+            
+            obs_flat = np.array(obs).flatten()
+            past_task_param_flat = np.array(past_task_param).flatten()
+            new_obs_hist.append(np.concatenate([obs_flat, past_acts_list_idx_onehot, past_task_param_flat]))
+            
+            act = custom_rollout_logic.get_action_from_plan_act_at_t(plan, a_num, t)
+            obs, _, _, _, _ = sim_env.step(act)
+            
+            past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
+            past_task_param = np.array(past_task_param, dtype=np.float32).flatten()
+            if len(past_task_param) != 2: past_task_param = np.array([0.0, 0.0], dtype=np.float32)
+        
+        # 3. Update State to Planned End Position
+        x0[:2] = plan.params['rob'].pose[:, ts_end]
+        
+        # Sync controller
+        if env.controller is not None:
+            agent_meta = env.controller.last_event.metadata["agent"]
+            env.controller.step(
+                action="TeleportFull",
+                position={"x": float(x0[0]), "y": agent_meta["position"]["y"], "z": float(x0[1])},
+                rotation=agent_meta["rotation"],
+                standing=agent_meta.get("standing", True),
+                horizon=0
+            )
+        
+        # 4. Update Visitation Grid
+        if len(x0) >= 26:  # Updated from 22 to 26
+            for t in range(ts_start, ts_end):
+                rob_pose_t = plan.params['rob'].pose[:, t]
+                for i in range(4):
+                    for j in range(4):
+                        cell_center = np.array([i, j]) * 2.0 + np.array([1., 1.])
+                        if np.linalg.norm(cell_center - rob_pose_t, ord=np.inf) < 1.0:
+                            x0[10 + i * 4 + j] = 1.0  # Updated from index 6 to 10
+        
+        # 5. Compute Observation & Update Belief (6D!)
+        pose = plan.params['rob'].pose[:, ts_end]
+        # Pass full 6D target pose to compute_obs
+        obs = env.compute_obs(x0[2:8], pose)  # Changed from x0[2:4] to x0[2:8]
+        belief_dict = env.filter_belief_dict_from_obs(plan, ts_end, obs)
+        
+        # Sync Plan Parameter 'ml_targ' to new belief mean (FULL 6D!)
+        if 'rob' in belief_dict and len(belief_dict['rob']) > 0:
+            # belief_dict['rob'] is now (N, 6) - compute mean of all 6 dimensions
+            belief_mean_6d = np.mean(belief_dict['rob'], axis=0)  # Shape: (6,)
+            plan.params['ml_targ'].value[:, 0] = belief_mean_6d  # Update all 6 components
+        
+        # 6. Create & Return New Planning Environment
+        new_env = ProcthorEnv(
+            metadata=env.metadata,
+            x0=x0,
+            belief_dict=belief_dict,
+            trajectory=env.trajectory,
+            model_save_path=env.model_save_path,
+            acts=env.acts,
+            config=env.config,
+            model_locks=env.model_locks,
+            occupancy_grid=env.occupancy_grid,
+            grid_origin=env.grid_origin,
+            grid_size=env.grid_size,
+            controller=env.controller,
+            rot_step_deg=env.rot_step_deg,
+            fully_observed=env.fully_observed,
+            wrapper=wrapper_ref
+        )
+        
+        if hasattr(env, 'obs_hist'):
+            new_env.obs_hist = copy.deepcopy(env.obs_hist) + new_obs_hist
+        
+        return new_env
