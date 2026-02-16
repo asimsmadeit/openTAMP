@@ -170,8 +170,38 @@ class Object(Parameter):
     def copy(self, new_horizon, reset_free=False):
         new = Object()
         new_free = {}
+        
+        # First copy critical attributes needed for get_attr_type to work
+        if hasattr(self, '_attr_types'):
+            new._attr_types = self._attr_types.copy()
+        if hasattr(self, '_type'):
+            new._type = self._type
+        if hasattr(self, 'name'):
+            new.name = self.name
+        if hasattr(self, 'class_types'):
+            new.class_types = self.class_types.copy() if hasattr(self.class_types, 'copy') else list(self.class_types)
+        if hasattr(self, 'attrs'):
+            new.attrs = list(self.attrs)
+        
         for attr_name, v in list(self.__dict__.items()):
-            attr_type = self.get_attr_type(attr_name)
+            # Skip attributes we already copied
+            if attr_name in ['_attr_types', '_type', 'name', 'class_types', 'attrs']:
+                continue
+            
+            # Skip internal attributes
+            if attr_name.startswith('_') and attr_name not in ['_free_attrs', '_saved_free_attrs']:
+                continue
+            
+            try:
+                attr_type = self.get_attr_type(attr_name)
+            except (KeyError, AttributeError):
+                # Handle custom attributes not in _attr_types (e.g., grid_paths)
+                if hasattr(v, 'copy'):
+                    setattr(new, attr_name, v.copy())
+                else:
+                    setattr(new, attr_name, v)
+                continue
+            
             if issubclass(attr_type, Vector):
                 new_value = np.empty((attr_type.dim, new_horizon))
                 new_value[:] = np.NaN
