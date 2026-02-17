@@ -34,7 +34,7 @@ class Action(object):
     def __repr__(self):
         return "%d: %s %s %s"%(self.step_num, self.name, self.active_timesteps, " ".join([p.name for p in self.params]))
 
-    def get_failed_preds(self, active_ts=None, priority=MAX_PRIORITY, tol=1e-3, incl_negated=True, excluding_params=None):
+    def get_failed_preds(self, active_ts=None, priority=MAX_PRIORITY, tol=1e-3, incl_negated=True, involving_params=None):
         if active_ts is None:
             active_ts = self.active_timesteps
         failed = []
@@ -47,7 +47,7 @@ class Action(object):
                            min(end, active_ts[1])+1):
                 if pred.active_range[1]+t > active_ts[1] or pred.active_range[0] + t < active_ts[0]:
                     continue
-                if excluding_params is not None and any(p in pred.params for p in excluding_params): # if any parameter is in the exclude list, skip
+                if involving_params is not None and not any(p in pred.params for p in involving_params): # if no parameter in the predicate is in the involving params list, skip
                     continue
                 if (incl_negated or not negated) and pred.priority <= priority and not pred.test(t, negated=negated, tol=tol):
                     failed.append((negated, pred, t))

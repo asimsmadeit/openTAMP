@@ -139,7 +139,7 @@ def refine_single_action(plan, env, action):
         
         # deepcopy the action to avoid modifying the original action object
         sample = group.sampler(copy.deepcopy(action), env, copy.deepcopy(group))
-        
+
         num_samples += 1
         num_samples_for_act += 1
 
@@ -154,7 +154,7 @@ def refine_single_action(plan, env, action):
             for pred in action.preds:
                 pred['pred'].env = env
 
-            failed_preds = action.get_failed_preds(priority=4, excluding_params=[p for group in groups[group_idx+1:] for p in group.params])
+            failed_preds = action.get_failed_preds(priority=4, involving_params=[p for p in group.params])
 
             success_sample = len(failed_preds) == 0
 
