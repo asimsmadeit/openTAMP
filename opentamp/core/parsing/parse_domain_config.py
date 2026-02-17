@@ -13,9 +13,11 @@ class ParseDomainConfig(object):
     """
     @staticmethod
     def parse(meta_config, action_config):
+        samplers_import_path = meta_config.get('samplers_import_path')
         d = Domain(ParseDomainConfig._create_param_schemas(meta_config),
                           ParseDomainConfig._create_pred_schemas(meta_config),
-                          ParseDomainConfig._create_action_schemas(action_config))
+                          ParseDomainConfig._create_action_schemas(action_config),
+                          samplers_import_path=samplers_import_path)
 
         return d
 
@@ -91,11 +93,7 @@ class ParseDomainConfig(object):
             raise e
 
         pred_schemas = {}
-        # for p_defn in domain_config["Derived Predicates"].split(";"):
-        #     p_type, exp_types = map(str.strip, p_defn.split(",", 1))
-        #     if not hasattr(common_predicates, p_type):
-        #         raise PredicateException("Predicate type '%s' not defined!"%p_type)
-        #     pred_schemas[p_type] = PredicateSchema(p_type, getattr(common_predicates, p_type), [s.strip() for s in exp_types.split(",")])
+        
         for p_type, exp_types in meta_config["predicates"].items():
             if not hasattr(pred_path, p_type):
                 raise PredicateException("Predicate type '%s' not defined!" % p_type)
@@ -124,93 +122,6 @@ class ParseDomainConfig(object):
     def _create_action_schemas(action_config):
         action_schemas = {}
         for a_name, a_dict in list(action_config.items()):
-            # # parse out params, predicates, time ranges
-            # count, inds = 0, [0]
-            # for i, token in enumerate(v):
-            #     if token == "(":
-            #         count += 1
-            #     if token == ")":
-            #         count -= 1
-            #         if count == 0:
-            #             inds.append(i+1)
-
-            # params_str = v[inds[0]:inds[1]].strip()
-            # pre = v[inds[1]:inds[2]].strip()
-            # m = re.match("\(\s*and", pre)
-            # if m:
-            #     pre = pre[m.span()[1]:-1].strip()
-            # eff = v[inds[2]:inds[3]].strip()
-            # m = re.match("\(\s*and", eff)
-            # if m:
-            #     eff = eff[m.span()[1]:-1].strip()
-
-            # pre_pred_strs = ParseDomainConfig._build_predicate_str(pre)
-            # eff_pred_strs = ParseDomainConfig._build_predicate_str(eff)
-            # pred_strs = pre_pred_strs + eff_pred_strs
-
-            # all_active_timesteps = [tuple(map(int, s.split(":"))) for s in v[inds[-1]:].strip().split()]
-            # # build list of params
-            # params = []
-            # for p in params_str.strip("()").split("?"):
-            #     if p:
-            #         p_name, p_type = p.strip().split("-")
-            #         params.append(("?%s"%p_name.strip(), p_type.strip()))
-            # # build universally quantified params
-            # univ_params = {}
-            # excl_params = {}
-            # for i, pred in enumerate(pred_strs):
-            #     while True:
-            #         m = re.match("\(\s*forall", pred)
-            #         if not m:
-            #             break
-            #         pred = pred[m.span()[1]:-1].strip()
-            #         # print('Pred')
-            #         # print(pred)
-            #         g = re.match("\((.*?)\)(.*)", pred).groups()
-            #         # print('g')
-            #         # print(g)
-            #         v = g[0].split("/")
-            #         # print('v')
-            #         # print(v)
-            #         loop_var_name, loop_var_type = list(map(str.strip, v[0].split("-")))
-            #         # print('Loop Var Name')
-            #         # print(loop_var_name)
-            #         # print('Loop Var Type')
-            #         # print(loop_var_type)
-            #         pred = g[1].strip()
-            #         # if this dummy variable name is already used, then change the name
-            #         unique_loop_var_name = loop_var_name
-            #         ind = 1
-            #         while unique_loop_var_name in univ_params:
-            #             unique_loop_var_name = "{0}_{1}".format(loop_var_name, ind)
-            #             ind += 1
-            #         pred = pred.replace(loop_var_name, unique_loop_var_name)
-            #         univ_params[unique_loop_var_name] = loop_var_type
-
-            #         # The '/' operator denotes parameters to exclude from universal quant.
-            #         excl_params[unique_loop_var_name] = [e.strip() for e in v[1:]]
-            #         # replace this predicate in pred_strs because we removed the forall part
-            #         # (and possibly renamed the dummy variable)
-            #         pred_strs[i] = pred
-            # # build preds
-            # preds = []
-            # for i, pred in enumerate(pred_strs):
-            #     # handle not
-            #     m = re.match("\(\s*not", pred)
-            #     if m:
-            #         pred = pred[m.span()[1]:-1].strip()
-            #     negated = m is not None
-            #     # parse out predicate type and args
-            #     spl = pred.strip("() ").split()
-            #     pred_type, args = spl[0], spl[1:]
-            #     hl_info = None
-            #     if i < len(pre_pred_strs):
-            #         hl_info = "pre"
-            #     else:
-            #         hl_info = "eff"
-            #     preds.append({"type": pred_type, "hl_info": hl_info, "args": args, "negated": negated,
-            #                     "active_timesteps": all_active_timesteps[i], "ind": i})
-
             horizon = a_dict['horizon']
             
             # parse the predicates
@@ -227,13 +138,11 @@ class ParseDomainConfig(object):
                 effect_alt = ParseDomainConfig._process_pred(effect, univ_params, excl_params, 'eff', i)
                 predicates.append(effect_alt)
                 i += 1
-
-            # for p in a_dict['param_groups']:
-            #     action_schemas[a_name].param_groups.append(p)
             
             non_deterministic = a_dict.get("non_deterministic", False)
+            param_groups = a_dict.get('param_groups', [])
 
-            action_schemas[a_name] = ActionSchema(a_name, horizon, a_dict['params'], univ_params, predicates, excl_params, non_deterministic=non_deterministic)
+            action_schemas[a_name] = ActionSchema(a_name, horizon, a_dict['params'], param_groups, univ_params, predicates, excl_params, non_deterministic=non_deterministic)
 
         return action_schemas
 

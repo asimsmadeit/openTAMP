@@ -11,7 +11,7 @@ import heapq
 import copy
 import numpy as np
 ## TODO TEMPORARY IMPORT FOR MOCKING, DEBUG LATER WHEN MOD SPEC
-from opentamp.minimal_tamp.newspec_sampler import newspec_sampler
+# from opentamp.minimal_tamp.newspec_sampler import newspec_sampler
 from opentamp.minimal_tamp.belief_domain_logic_pop import logic_pop_belief_domain
 
 DEBUG = False
@@ -125,23 +125,21 @@ class MockGroup:
         self.sample_args = None
 
 def refine_single_action(plan, env, action):
-    
-    groups = [MockGroup(action.params)] ## parameter groups, assumed to be topologically sorted samplers
     num_samples = 0
     num_samples_for_act = 0
     group_idx = 0
-    group = groups[group_idx]
     failed_preds = ""
+    groups = action.param_groups
 
     while num_samples < MAX_SAMPLES_SINGLE_ACTION:
         if group_idx >= len(groups):
             break
+
+        group = action.param_groups[group_idx]
         
         # deepcopy the action to avoid modifying the original action object
-        breakpoint()
-        sample = newspec_sampler(copy.deepcopy(action), env, group)
-        # group.sampler(copy.deepcopy(action), env, group.sample_args) TODO generalize later
-
+        sample = group.sampler(copy.deepcopy(action), env, copy.deepcopy(group))
+        
         num_samples += 1
         num_samples_for_act += 1
 
@@ -170,7 +168,7 @@ def refine_single_action(plan, env, action):
                 # backtrack to prior parameter group, backtrack and resample
                 group_idx = max(0, group_idx - 1)
                 num_samples_for_act = 0
-    
+
     if group_idx >= len(groups):
         return True, "successful refinement found"
     else:
@@ -379,7 +377,7 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
 
-    ## TODO reintegrate, just scoping down for the refactor
+    ## TODO reintegrate, just scoping down for the refactor TODO TODO 
     # pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
