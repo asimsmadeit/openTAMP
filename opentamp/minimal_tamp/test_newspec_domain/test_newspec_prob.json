@@ -1,8 +1,13 @@
 {
     "init_objs": [
         {
-            "name": "rob",
-            "type": "Robot",
+            "name": "motion_robot",
+            "type": "MotionRobot",
+            "pose": [0.0, 0.0]
+        },
+        {
+            "name": "dialogue_agent",
+            "type": "DialogueRobot",
             "pose": [0.0, 0.0],
             "speech": [""]
         }
@@ -11,8 +16,12 @@
     ],
     "goals": [
         {
+            "type": "IsOnes",
+            "args": ["motion_robot"]
+        },
+        {
             "type": "IsHelloWorld",
-            "args": ["rob"]
+            "args": ["dialogue_agent"]
         }
     ]
 }

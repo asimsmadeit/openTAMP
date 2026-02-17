@@ -1,7 +1,8 @@
 {
-    "navigate_to_other_room": {
+    "sample_act": {
         "params": [
-            ["?robot", "Robot"]
+            ["?robot", "MotionRobot"],
+            ["?dialogue_agent", "DialogueRobot"]
         ],
         "horizon": 2,
         "pre": [
@@ -10,7 +11,7 @@
         "eff": [
             {
                 "type": "IsHelloWorld",
-                "args": ["?robot"],
+                "args": ["?dialogue_agent"],
                 "active_timesteps": [1, 1]
             },
             {
@@ -21,11 +22,18 @@
         ],
         "param_groups": [
             {
-                "group_name": "robot_group",
+                "group_name": "dialogue_agent_group",
+                "params": ["?dialogue_agent"],
+                "sampler": "speech_sampler",
+                "prereqs": ["motion_robot_group"]
+            },
+            {
+                "group_name": "motion_robot_group",
                 "params": ["?robot"],
-                "sampler": "newspec_sampler",
+                "sampler": "pose_sampler",
                 "prereqs": []
             }
+
         ]
     }
 }

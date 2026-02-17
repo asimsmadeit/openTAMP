@@ -4,16 +4,18 @@
     },
     "predicates_import_path": "opentamp.core.util_classes.newspec_predicates",
     "samplers_import_path": "opentamp.minimal_tamp.newspec_sampler",
-    "types": ["Robot"],
+    "types": ["MotionRobot", "DialogueRobot"],
     "type_attrs": {
-        "Robot": {
+        "MotionRobot": {
+            "pose": "Vector2d"
+        },
+        "DialogueRobot": {
             "pose": "Vector2d", 
             "speech": "StringVector"
         }
     },
     "predicates": {
-        "IsHelloWorld": ["Robot"],
-        "IsOnes": ["Robot"]
+        "IsHelloWorld": ["DialogueRobot"],
+        "IsOnes": ["MotionRobot"]
     }
 }
-
