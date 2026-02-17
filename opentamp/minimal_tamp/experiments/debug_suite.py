@@ -10,7 +10,6 @@ def get_suite():
         mode="planning",
         seed=42
     )
-    base.env.env_type = "tworoom"
     
     # Configure Planning Phase
     base.planning = PlanningConfig(

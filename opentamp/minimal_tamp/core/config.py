@@ -48,9 +48,9 @@ class PlanningConfig:
 class EnvironmentConfig:
     """Configuration for the Simulation Environment."""
     env_type: str = "tworoom" # String identifier for registry
-    domain_file: str = "minimal_tamp/sample_belief_domain_tworoom/sample_belief_meta.json"
-    acts_file: str = "minimal_tamp/sample_belief_domain_tworoom/sample_belief_acts.json"
-    problem_file: str = "minimal_tamp/sample_belief_domain_tworoom/sample_belief_prob.json"
+    domain_file: str = "minimal_tamp/test_newspec_domain/test_newspec_meta.json"
+    acts_file: str = "minimal_tamp/test_newspec_domain/test_newspec_acts.json"
+    problem_file: str = "minimal_tamp/test_newspec_domain/test_newspec_prob.json"
     plan_logic_type: str = "simple_nav" # Identifier for plan logic registry
     rollout_logic_type: str = "simple_nav_oneroom" # Identifier for rollout logic registry
     plan_context_type: str = "grid_belief" # Identifier for plan context registry
