@@ -155,7 +155,7 @@ def refine_single_action(plan, pln_ctx, a_num, custom_plan_logic):
             for pred in action.preds:
                 pred['pred'].env = pln_ctx
 
-            failed_preds = action.get_failed_preds(priority=4, involving_params=[p for p in group.params])
+            failed_preds = action.get_failed_preds(priority=4, exclude_params=[p for later_group in groups[group_idx+1:] for p in later_group.params] + [p for p in group.params])
 
             success_sample = len(failed_preds) == 0
 
