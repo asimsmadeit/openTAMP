@@ -61,6 +61,9 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
 
     controls_actions = custom_plan_logic.get_controls_from_action(plan, act_idx, custom_rollout_logic)
 
+    # Always collect states attained via env.get_state (for custom_rollout_logic), regardless of record_data
+    states_attained = [np.array(env.get_state())]
+
     if record_data:
         past_task_param = hist_arr_dict['task_param_hist'][-1] if hist_arr_dict['task_param_hist'] else np.array([0.0, 0.0])
         past_acts_list_idx_onehot = np.zeros(len(acts))
@@ -97,6 +100,7 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         if save_frames and frames is not None:
             frames.append(env.render())
         observation = new_observation
+        states_attained.append(np.array(env.get_state()))
 
     if ADD_NOOP and record_data:
         num_no_ops = 2
@@ -110,7 +114,7 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             past_task_param = np.array([0.0, 0.0])
         observation = observation  # no-op doesn't change env state, obs unchanged
 
-    return observation
+    return observation, states_attained
 
 def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=False):
     """
@@ -162,12 +166,12 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
                     print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(
+            current_obs, states_attained = rollout_action(
                 plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx,
                 current_obs, hist_arr_dict, frame_hist_arr,
                 record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
             )
-            pln_ctx = custom_plan_logic.env_step_rollout(pln_ctx, plan, act_idx)
+            pln_ctx = custom_plan_logic.env_step_rollout(pln_ctx, plan, act_idx, states_attained)
             if act_idx == len(plan.actions) - 1:
                 plan_success = True
 

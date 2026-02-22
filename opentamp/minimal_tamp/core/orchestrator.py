@@ -409,7 +409,8 @@ class TAMPOrchestrator:
                 custom_rollout_logic=None, # not passed, since this is a pure planning call
                 recur_hl=self.config.recur_hl,
                 separate_hl_param=self.config.separate_hl_param,
-                save_frames=True
+                save_frames=True,
+                record_data=False
             )
             duration = time.time() - start_ts
             

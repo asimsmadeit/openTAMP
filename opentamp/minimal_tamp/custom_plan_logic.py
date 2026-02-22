@@ -15,25 +15,6 @@ class AbstractCustomPlanLogic:
     def __init__(self):
         pass
 
-    def refine_op(self, plan, env, a_num):
-        """
-        Refines a symbolic action into a motion plan.
-        
-        This method is responsible for converting a high-level symbolic action
-        into a low-level motion plan that can be executed in the environment.
-        
-        Args:
-            plan: The Plan object containing the action to refine
-            env: The planning context environment
-            a_num: The index of the action to refine in the plan
-            
-        Returns:
-            tuple: (success, failure_info)
-                - success: Boolean indicating if refinement was successful
-                - failure_info: If unsuccessful, information about the failure
-        """
-        raise NotImplementedError("Subclasses must implement this method")
-
     def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
         """
         Create planning context from environment state.
@@ -58,7 +39,7 @@ class AbstractCustomPlanLogic:
         """
         return pln_ctx
 
-    def env_step_rollout(self, pln_ctx, plan, act_idx):
+    def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited):
         """
         Updates the planning context after executing an action during rollout.
         Default: return pln_ctx unchanged.
