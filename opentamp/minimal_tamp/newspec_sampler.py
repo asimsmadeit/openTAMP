@@ -1,7 +1,7 @@
 import numpy as np
 
-def pose_sampler(action, env, param_group):
-    ts = action.active_timesteps
+def pose_sampler(plan, a_num, pln_ctx, param_group):
+    ts = plan.actions[a_num].active_timesteps
     param_dict = {}
     for p in param_group.params:
         param_dict[p.name] = {}
@@ -15,8 +15,8 @@ def pose_sampler(action, env, param_group):
     
     return param_dict
 
-def speech_sampler(action, env, param_group):
-    ts = action.active_timesteps
+def speech_sampler(plan, a_num, pln_ctx, param_group):
+    ts = plan.actions[a_num].active_timesteps
     param_dict = {}
     for p in param_group.params:
         param_dict[p.name] = {}

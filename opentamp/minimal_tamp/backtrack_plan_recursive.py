@@ -139,7 +139,7 @@ def refine_single_action(plan, pln_ctx, a_num, custom_plan_logic):
         group = action.param_groups[group_idx]
         
         # deepcopy the action to avoid modifying the original action object
-        sample = group.sampler(copy.deepcopy(action), pln_ctx, copy.deepcopy(group))
+        sample = group.sampler(copy.deepcopy(plan), a_num, copy.deepcopy(pln_ctx), copy.deepcopy(group))
 
         num_samples += 1
         num_samples_for_act += 1
