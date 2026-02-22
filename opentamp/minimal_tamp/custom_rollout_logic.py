@@ -41,20 +41,6 @@ class AbstractCustomRolloutLogic:
         task_object_select_arr = [0] * n
         return controls_task_params, task_object_select_arr
 
-    def on_states_rollout(self, plan, env, act_idx, states_attained):
-        """
-        Called after each high-level action is rolled out, with the sequence of states
-        from env.get_state() at each timestep. Invoked regardless of record_data.
-
-        Args:
-            plan: The plan object
-            env: Environment
-            act_idx: Index of the high-level action that was executed
-            states_attained: List of arrays [state_0, state_after_step_1, state_after_step_2, ...]
-                where each element is env.get_state() at that timestep
-        """
-        pass
-
     def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
         """
         Populates sample and frame dictionaries with data collected during action execution.
