@@ -77,7 +77,14 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
     past_task_object_onehot = np.zeros(2, dtype=np.float32)
     if task_object_select_hist_arr:
         past_task_object_onehot[int(task_object_select_hist_arr[-1])] = 1.0
-    controls_actions, controls_task_params = custom_plan_logic.get_controls_from_action(plan, act_idx, custom_rollout_logic)
+    controls_actions = custom_plan_logic.get_controls_from_action(plan, act_idx, custom_rollout_logic)
+    if custom_rollout_logic is not None:
+        controls_task_params, task_object_select_arr = custom_rollout_logic.get_auxiliary_info(
+            plan, act_idx, controls_actions, pln_ctx, custom_plan_logic
+        )
+    else:
+        controls_task_params = [np.zeros(2, dtype=np.float32) for _ in range(len(controls_actions))]
+        task_object_select_arr = [0] * len(controls_actions)
 
     for idx in range(len(controls_actions)):
         task_param = controls_task_params[idx]
@@ -93,7 +100,7 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         if save_frames and frames is not None:
             frames.append(env.render())
         task_hist_arr.append(acts_list_idx)
-        task_object_select = env.pln_ctx.get_task_object_select(plan.actions[act_idx])
+        task_object_select = task_object_select_arr[idx]
         task_object_select_hist_arr.append(task_object_select)
         past_task_object_onehot = np.zeros(2, dtype=np.float32)
         if task_object_select is not None:

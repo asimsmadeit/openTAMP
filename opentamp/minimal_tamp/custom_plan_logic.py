@@ -81,7 +81,8 @@ class AbstractCustomPlanLogic:
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
         """
-        Returns (actions, task_params) for executing the given plan action.
+        Returns list of low-level actions for executing the given plan action.
+        Auxiliary info (task_params, task_object_select) comes from custom_rollout_logic.get_auxiliary_info.
         
         Args:
             plan: The Plan object
@@ -89,7 +90,7 @@ class AbstractCustomPlanLogic:
             custom_rollout_logic: Optional rollout logic for domains that need it
             
         Returns:
-            tuple: (list of low-level actions, list of task params)
+            list: Low-level actions to execute
         """
         raise NotImplementedError("Subclasses must implement this method")
 

@@ -15,10 +15,6 @@ class TestSpecPlnCtx:
         self.x0 = np.array(x0, dtype=np.float64)
         self.state = self.x0.copy()
 
-    def get_task_object_select(self, plan_action):
-        """Blank: return 0 (safe default for rollout's onehot indexing)."""
-        return 0
-
 
 class TestSpecGymEnv(gym.Env):
     """Trivial Gymnasium env with 2D obs [0., 0.] and state [0., 0.]."""
@@ -70,18 +66,16 @@ class TestSpecCustomPlanLogic(AbstractCustomPlanLogic):
         return get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks)
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
-        """Return trivial actions and task_params: each a single [0., 0.]."""
-        return [np.array([0.0, 0.0])], [np.array([0.0, 0.0])]
+        """Return trivial actions only."""
+        return [np.array([0.0, 0.0])]
 
 
 class TestSpecCustomRolloutLogic:
     """Minimal rollout logic for plan_only mode."""
 
-    def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
-        return np.array([0.0, 0.0], dtype=np.float64)
-
-    def get_action_from_plan_act_at_t(self, plan, act_num, t):
-        return np.array([0.0, 0.0], dtype=np.float64)
+    def get_auxiliary_info(self, plan, act_idx, controls_actions, pln_ctx=None, custom_plan_logic=None):
+        n = len(controls_actions)
+        return [np.zeros(2, dtype=np.float32) for _ in range(n)], [0] * n
 
     def env_step_rollout(self, pln_ctx, plan, act_idx):
         return pln_ctx

@@ -12,57 +12,6 @@ HL_PARAM_CHANGE_THRESH = 1.0
 class AbstractCustomRolloutLogic:
     def __init__(self):
         pass
-
-    def get_action_from_plan_act_at_t(self, plan, act_num, t):
-        """
-        Extracts a low-level action from the plan at time t.
-        
-        This method converts a high-level plan action into a concrete
-        low-level action that can be executed in the environment.
-        
-        Args:
-            plan: The Plan object containing the action
-            act_num: The index of the action in the plan
-            t: The timestep within the action
-            
-        Returns:
-            The low-level action to execute
-        """
-        raise NotImplementedError("Subclasses must implement this method")
-    
-    def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
-        """
-        Extracts task parameters from the plan at time t.
-        
-        Task parameters provide additional context for the action,
-        such as target positions or object properties.
-        
-        Args:
-            plan: The Plan object containing the action
-            act_num: The index of the action in the plan
-            t: The timestep within the action
-            
-        Returns:
-            Task parameters as a numpy array
-        """
-        return np.array([0.0])
-    
-    def env_step_rollout(self, env, plan, a_num):
-        """
-        Updates the environment during rollout.
-        
-        This method simulates the execution of an action during rollout
-        and returns an updated environment reflecting the new state.
-        
-        Args:
-            env: The planning context environment
-            plan: The Plan object containing the executed action
-            a_num: The index of the executed action in the plan
-            
-        Returns:
-            The updated planning context environment
-        """
-        raise NotImplementedError("Subclasses must implement this method")
     
     def postproc_obs(self, obs, task_param, task_name):
         """
@@ -82,6 +31,16 @@ class AbstractCustomRolloutLogic:
         """
         return np.concatenate([obs, task_param])
     
+    def get_auxiliary_info(self, plan, act_idx, controls_actions):
+        """
+        Returns auxiliary information for rollout: (controls_task_params, task_object_select_arr).
+        Default: zeros for task params, zeros for task object select.
+        """
+        n = len(controls_actions)
+        controls_task_params = [np.zeros(2, dtype=np.float32) for _ in range(n)]
+        task_object_select_arr = [0] * n
+        return controls_task_params, task_object_select_arr
+
     def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_param_hist_arr, sample_dict):
         """
         Populates sample and frame dictionaries with data collected during action execution.
