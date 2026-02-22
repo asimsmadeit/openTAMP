@@ -1,7 +1,7 @@
 import numpy as np
 import copy
 from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
-from opentamp.minimal_tamp.rollout import ADD_NOOP, retime_trajectory
+from opentamp.minimal_tamp.rollout import ADD_NOOP
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class
 
 MAX_SEQ_LEN = 10

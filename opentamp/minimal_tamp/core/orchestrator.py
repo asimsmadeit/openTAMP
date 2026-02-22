@@ -386,17 +386,13 @@ class TAMPOrchestrator:
             acts = list(acts_data.keys())
         
         get_plan_ctx = load_plan_context_method(self.config.env.plan_context_type)
+        custom_plan_logic = load_plan_logic_class(self.config.env.plan_logic_type)()
 
         results = []
         
         for i in range(self.config.planning.num_plans):
             print(f"Plan attempt {i+1}/{self.config.planning.num_plans}")
             obs = env.reset()[0]
-            
-            # Setup context
-            # We pass a dummy dict-like config to get_plan_ctx if it expects dict access
-            # Or we update get_plan_ctx. For compatibility, we might need a wrapper.
-            # get_plan_ctx signature: (env, trajectory, model_save_path, acts, config, model_locks)
             
             pln_ctx = get_plan_ctx(env, trajectory=None, model_save_path=os.path.join(self.trial_path, "weights"), acts=acts, config=self.config, model_locks=None)
             
@@ -406,11 +402,11 @@ class TAMPOrchestrator:
                 self.config.env.acts_file,
                 self.config.env.problem_file,
                 acts,
-                load_plan_logic_class(self.config.env.plan_logic_type)(),
-                load_rollout_logic_class(self.config.env.rollout_logic_type)(),
+                custom_plan_logic,
                 env,
                 pln_ctx,
                 obs,
+                custom_rollout_logic=None, # not passed, since this is a pure planning call
                 recur_hl=self.config.recur_hl,
                 separate_hl_param=self.config.separate_hl_param,
                 save_frames=True
@@ -433,6 +429,8 @@ class TAMPOrchestrator:
                 
             if plan:
                 print("Plan found!")
+                if self.config.planning.debug_breakpoint:
+                    breakpoint()
             else:
                 print("Plan failed.")
                 

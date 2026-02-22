@@ -6,22 +6,33 @@ ENV_REGISTRY = {
     "tworoom": "opentamp.envs.floorplan_env_tworoom_new.FloorplanEnvTworoom",
     "oneroom": "opentamp.envs.floorplan_env_oneroom.FloorplanEnvOneroom",
     "fourroom": "opentamp.envs.floorplan_env_fourroom_new.FloorplanEnvFourroom",
+    "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecGymEnv",
 }
 
 PLAN_LOGIC_REGISTRY = {
     "simple_nav": "opentamp.minimal_tamp.custom_plan_logic.SimpleNavCustomPlanLogic",
     "simple_nav_tworoom": "opentamp.minimal_tamp.custom_plan_logic.SimpleNavCustomPlanLogicTwoRoom",
     "random_floorplan": "opentamp.minimal_tamp.custom_plan_logic.RandomFloorplanNavCustomPlanLogic",
+    "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomPlanLogic",
 }
 
 ROLLOUT_LOGIC_REGISTRY = {
     "simple_nav_oneroom": "opentamp.minimal_tamp.custom_rollout_logic.SimpleNavCustomRolloutLogicOneRoom",
     "random_floorplan": "opentamp.minimal_tamp.custom_rollout_logic.RandomFloorplanNavCustomRolloutLogic",
+    "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomRolloutLogic",
 }
 
 PLAN_CONTEXT_REGISTRY = {
     "grid_belief": "opentamp.minimal_tamp.configs.grid_env_config.get_plan_ctx",
+    "newspec": "opentamp.minimal_tamp.env_registry.get_plan_ctx",
+    "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.get_plan_ctx",
 }
+def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+    belief_dict = OrderedDict()
+    x0_particles = env.get_state()[-10000:].reshape(5000, 2)
+    belief_dict["rob"] = x0_particles
+    device = "cpu"
+    return NavEnv(x0=env.get_state(), belief_dict=belief_dict, trajectory=trajectory, model_save_path=model_save_path, acts=acts, config=config, model_locks=model_locks, device=device)
 
 def load_class_from_registry(registry, type_name, registry_name="registry"):
     if type_name not in registry:

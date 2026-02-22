@@ -5,6 +5,7 @@ import opentamp
 import resource
 from collections import OrderedDict
 from opentamp.core.internal_repr.action import Action
+from opentamp.core.internal_repr.param_group import ParameterGroup
 from opentamp.core.internal_repr.plan import Plan
 import signal
 
@@ -544,7 +545,28 @@ class FFSolver(HLSolver):
             
             # updating hl_state
             hl_state.update(preds)
-            actions.append(Action(step, a_name, (curr_h, curr_h + a_schema.horizon - 1), [params[arg] for arg in a_args], preds, non_deterministic=a_schema.non_deterministic))
+
+            # Build grounded param_groups from a_schema
+            grounded_param_groups = []
+            samplers_import_path = getattr(domain, 'samplers_import_path', None)
+            if a_schema.param_groups and samplers_import_path:
+                name_to_grounded_group = {}
+                for pg in a_schema.param_groups:
+                    # Ground parameters: map var names to actual Parameter objects
+                    grounded_params = [params[bindings[var][0]] for var in pg['params'] if var in bindings]
+                    # Ground prereqs: reference already-constructed ParameterGroup objects
+                    grounded_prereqs = [name_to_grounded_group[prereq] for prereq in pg['prereqs'] if prereq in name_to_grounded_group]
+                    grounded_group = ParameterGroup(
+                        name=pg['group_name'],
+                        parameters=grounded_params,
+                        sampler=pg['sampler'],
+                        prereqs=grounded_prereqs,
+                        samplers_import_path=samplers_import_path
+                    )
+                    name_to_grounded_group[pg['group_name']] = grounded_group
+                    grounded_param_groups.append(grounded_group)
+
+            actions.append(Action(step, a_name, (curr_h, curr_h + a_schema.horizon - 1), [params[arg] for arg in a_args], preds, param_groups=grounded_param_groups, non_deterministic=a_schema.non_deterministic))
             curr_h += a_schema.horizon - 1
         return actions
 

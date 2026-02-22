@@ -8,42 +8,43 @@ ADD_NOOP = False
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
 
-def retime_trajectory(plan, custom_rollout_logic, act_idx):
-    retimed_actions = []
-    retimed_task_params = []
-    ts = plan.actions[act_idx].active_timesteps
-    t = ts[0]
-    curr_action = np.array([0.0, 0.0])
-    curr_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, ts[0])
-    curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0]) / 10
-    desired_len = .1
-    while t < ts[1]:
-        dist_travelled = np.linalg.norm(curr_action)
-        act_norm = np.linalg.norm(curr_considered_action)
-        if act_norm + dist_travelled < desired_len:
-            curr_action += curr_considered_action
-            t += 1
-            if t < ts[1]:
-                curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t) / 10
-        else:
-            remainder = dist_travelled + act_norm - desired_len
-            curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
-            retimed_actions.append(curr_action.copy() * 10)
-            retimed_task_params.append(curr_task_param.copy())
-            curr_task_param -= curr_action.copy()
-            curr_action = np.array([0.0, 0.0])
-            curr_considered_action = curr_considered_action.copy() * remainder / act_norm
-            if len(retimed_actions) > 1:
-                desired_len = .3
+## TODO move retiming as part of the "generate trajectory" signature TODO 
+# def retime_trajectory(plan, custom_rollout_logic, act_idx):
+#     retimed_actions = []
+#     retimed_task_params = []
+#     ts = plan.actions[act_idx].active_timesteps
+#     t = ts[0]
+#     curr_action = np.array([0.0, 0.0])
+#     curr_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, act_idx, ts[0])
+#     curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, ts[0]) / 10
+#     desired_len = .1
+#     while t < ts[1]:
+#         dist_travelled = np.linalg.norm(curr_action)
+#         act_norm = np.linalg.norm(curr_considered_action)
+#         if act_norm + dist_travelled < desired_len:
+#             curr_action += curr_considered_action
+#             t += 1
+#             if t < ts[1]:
+#                 curr_considered_action = custom_rollout_logic.get_action_from_plan_act_at_t(plan, act_idx, t) / 10
+#         else:
+#             remainder = dist_travelled + act_norm - desired_len
+#             curr_action += curr_considered_action * (desired_len - dist_travelled) / act_norm
+#             retimed_actions.append(curr_action.copy() * 10)
+#             retimed_task_params.append(curr_task_param.copy())
+#             curr_task_param -= curr_action.copy()
+#             curr_action = np.array([0.0, 0.0])
+#             curr_considered_action = curr_considered_action.copy() * remainder / act_norm
+#             if len(retimed_actions) > 1:
+#                 desired_len = .3
 
-    # add remainder action
-    retimed_actions.append(curr_action.copy() * 10)
-    retimed_task_params.append(curr_task_param.copy())
+#     # add remainder action
+#     retimed_actions.append(curr_action.copy() * 10)
+#     retimed_task_params.append(curr_task_param.copy())
 
-    return retimed_actions, retimed_task_params
+#     return retimed_actions, retimed_task_params
 
 
-def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_object_select_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
+def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_object_select_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
     """
     Executes a single action from the plan.
     
@@ -76,15 +77,14 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
     past_task_object_onehot = np.zeros(2, dtype=np.float32)
     if task_object_select_hist_arr:
         past_task_object_onehot[int(task_object_select_hist_arr[-1])] = 1.0
-    retimed_actions, retimed_task_params = retime_trajectory(plan, custom_rollout_logic, act_idx)
+    controls_actions, controls_task_params = custom_plan_logic.get_controls_from_action(plan, act_idx, custom_rollout_logic)
 
-    for idx in range(len(retimed_actions)):
-        task_param = retimed_task_params[idx]
+    for idx in range(len(controls_actions)):
+        task_param = controls_task_params[idx]
         task_params.append(task_param)
-        action = retimed_actions[idx]
+        action = controls_actions[idx]
         new_observation, reward, done, truncated, info = env.step(action)
-        # trajectory retiming, to smoothen out trajectories
-        actions.append(retimed_actions[idx])
+        actions.append(controls_actions[idx])
         observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot]))
         past_action = action
         past_task_param = task_param
@@ -114,7 +114,8 @@ def rollout_action(plan, env, custom_rollout_logic, acts, act_idx, init_observat
 
     return observation
 
-def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
+# make custom_rollout_logic optional
+def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
     """
     Executes a plan and handles failures through replanning.
     
@@ -148,10 +149,10 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
     # run the planner, to get plan to attempt to rollout -- NOTE we start from a new rollout env, not the env generated by the planner
     import time as _time
     _plan_start = _time.time()
-    plan, _ = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock) # drop the updated env, need to refine agianst true state
+    plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock) # drop the updated env, need to refine agianst true state
     _plan_elapsed = _time.time() - _plan_start
     if plan is None:
-        None, env, {}, []
+        return None, env, {}, []
     sample_dict = {}
     if separate_hl_param:
         sample_dict = {act: [] for act in acts + ['hl'] + ['hl_param_' + act1 for act1 in acts]}
@@ -167,7 +168,7 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
 
     # if plan is unsolvable, return None
     if plan is None:
-        return None, env, sample_dict, frame_hist_arr
+        return None, env, {}, []
 
     while True:
         plan_success = False
@@ -175,25 +176,25 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
             act = plan.actions[act_idx]
 
             for pred in act.preds:
-                pred['pred'].env = env.pln_ctx
+                pred['pred'].env = pln_ctx
 
             if len(act.get_failed_preds(priority=4)) > 0:
                 if DEBUG:
                     print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(plan, env, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
+            current_obs = rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
             
-            env.pln_ctx = custom_rollout_logic.env_step_rollout(env.pln_ctx, plan, act_idx)
+            pln_ctx = custom_plan_logic.env_step_rollout(pln_ctx, plan, act_idx)
+            
             if act_idx == len(plan.actions) - 1:
-                # -1 indicates final action, populate data for termination 
-                # custom_rollout_logic.sample_pop_hook(plan, -1, acts, obs_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
                 plan_success = True
 
         if plan_success:
             print('Execution monitoring rolled out successfully! (plan time: %.3fs)' % (_plan_elapsed,))
             print(len(obs_hist_arr), len(task_hist_arr), len(task_param_hist_arr), len(actions_hist_arr), len(task_object_select_hist_arr))
-            custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
+            if custom_rollout_logic is not None:
+                custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
             return plan, env, sample_dict, frame_hist_arr
 
         else:
@@ -210,14 +211,14 @@ def rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, cu
 
             if DEBUG:
                 print('Replanning from failure point in execution monitoring: ', new_abstract_state)
-            plan, _ = run_planner(ot_objs, env.pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock) # if failed, re-plan from the initial state
+            plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock) # if failed, re-plan from the initial state
 
             if plan is None:
                 return None, env, sample_dict, frame_hist_arr
 
             replan_attempts += 1
 
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, custom_rollout_logic, env, pln_ctx, init_obs, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic,  env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
     """
     Produces and executes a plan for the given problem.
     
@@ -242,12 +243,11 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     Returns:
         The result of rollout_and_monitor_plan
     """
-    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
-    env.pln_ctx = pln_ctx # planning environment for the planner
-    return rollout_and_monitor_plan(ot_objs, env, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock, save_frames=save_frames)
+    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, custom_plan_logic, pln_ctx)
+    return rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock, save_frames=save_frames)
 
 
-def produce_symbolic_plan(domain_file, acts_file, problem_file, pln_ctx, env):
+def produce_symbolic_plan(domain_file, acts_file, problem_file, custom_plan_logic, env):
     """    
     Produces a symbolic plan for the given problem. Defaults to the initial symbolic plan, without any failure information from refinement or execution monitoring.
     
@@ -265,7 +265,7 @@ def produce_symbolic_plan(domain_file, acts_file, problem_file, pln_ctx, env):
     Returns:
         The symbolic plan
     """
-    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, pln_ctx, env)
+    ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, custom_plan_logic, env)
     symbolic_planner = FDPlanner()
     plan = symbolic_planner.plan(ot_objs)
     return plan

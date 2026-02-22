@@ -20,11 +20,11 @@ MAX_SAMPLES_SINGLE_ACTION = 10
 MAX_SAMPLES_BEFORE_BACKTRACK = 5
 
 class Node:
-    def __init__(self, plan, abstract_state, env, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
+    def __init__(self, plan, abstract_state, pln_ctx, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
         self.plan = plan
-        self.gen = refine_plan(plan, env, custom_plan_logic, start_act)
+        self.gen = refine_plan(plan, pln_ctx, custom_plan_logic, start_act)
         self.abstract_state = abstract_state
-        self.env = env
+        self.pln_ctx = pln_ctx
         self.custom_plan_logic = custom_plan_logic
         self.alpha = alpha
         self.beta = beta
@@ -103,10 +103,10 @@ def same_abstract_state(state1, state2):
             return False
     return True
 
-def refine_plan(plan, env, custom_plan_logic, start_act=0):
+def refine_plan(plan, pln_ctx, custom_plan_logic, start_act=0):
     # note the yield calls, for termination
     while True:
-        yield from refine_plan_helper(plan, env, custom_plan_logic, start_act)
+        yield from refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act)
 
 def fill_param_with_sample(p, sample, timesteps):
     for attr in p.attrs:
@@ -124,11 +124,12 @@ class MockGroup:
         self.params = params
         self.sample_args = None
 
-def refine_single_action(plan, env, action):
+def refine_single_action(plan, pln_ctx, a_num, custom_plan_logic):
     num_samples = 0
     num_samples_for_act = 0
     group_idx = 0
     failed_preds = ""
+    action = plan.actions[a_num]
     groups = action.param_groups
 
     while num_samples < MAX_SAMPLES_SINGLE_ACTION:
@@ -138,7 +139,7 @@ def refine_single_action(plan, env, action):
         group = action.param_groups[group_idx]
         
         # deepcopy the action to avoid modifying the original action object
-        sample = group.sampler(copy.deepcopy(action), env, copy.deepcopy(group))
+        sample = group.sampler(copy.deepcopy(action), pln_ctx, copy.deepcopy(group))
 
         num_samples += 1
         num_samples_for_act += 1
@@ -152,7 +153,7 @@ def refine_single_action(plan, env, action):
 
             # ensure current context is loaded for env objects
             for pred in action.preds:
-                pred['pred'].env = env
+                pred['pred'].env = pln_ctx
 
             failed_preds = action.get_failed_preds(priority=4, involving_params=[p for p in group.params])
 
@@ -172,10 +173,11 @@ def refine_single_action(plan, env, action):
     if group_idx >= len(groups):
         return True, "successful refinement found"
     else:
-        fail_info = logic_pop_belief_domain(plan, env, plan.actions.index(action)) # TODO make this more efficient
+        fail_info = gather_failure_state_at_anum(plan, a_num)
+        fail_info = custom_plan_logic.modify_preds_from_failure(fail_info, pln_ctx, plan, a_num)
         return False, fail_info # return last sampled pred failure
 
-def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
+def refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act=0):
     """
     Recursively refines an abstract plan.
     
@@ -185,32 +187,31 @@ def refine_plan_helper(plan, env, custom_plan_logic, start_act=0):
     
     Args:
         plan: The Plan object to refine
-        env: The planning context environment
+        pln_ctx: The planning context environment
         custom_plan_logic: Domain-specific planning logic
         start_act: Index of the first action to refine (default: 0)
         
     Yields:
-        tuple: (plan, fail_step, failure_info, env)
+        tuple: (plan, fail_step, failure_info, pln_ctx)
             - plan: The current plan
             - fail_step: The index where refinement failed (or 0 if successful)
             - failure_info: Information about the failure
-            - env: The updated environment
+            - pln_ctx: The updated planning context environment
     """
     if start_act >= len(plan.actions):
-        yield plan, 0, "successful refinement found", env 
+        yield plan, 0, "successful refinement found", pln_ctx 
         return
 
     # Generate candidate parameters using domain-specific code.
-    cur_refinement, cur_failure_info = refine_single_action(plan, env, plan.actions[start_act])
-    breakpoint()
+    cur_refinement, cur_failure_info = refine_single_action(plan, pln_ctx, start_act, custom_plan_logic)
     if cur_refinement:
         # Recursively refine the rest of the plan.
-        env = custom_plan_logic.env_step(env, plan, start_act)
-        for plan, fail_step, failure_info, env in refine_plan_helper(plan, env, custom_plan_logic, start_act + 1):
-            yield plan, fail_step + 1, failure_info, env
+        pln_ctx = custom_plan_logic.env_step(pln_ctx, plan, start_act)
+        for plan, fail_step, failure_info, pln_ctx in refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act + 1):
+            yield plan, fail_step + 1, failure_info, pln_ctx
     else:
         # Yield each failure outcome immediately.
-        yield plan, 0, cur_failure_info, env
+        yield plan, 0, cur_failure_info, pln_ctx
 
 
 def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):
@@ -244,7 +245,7 @@ def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
             return False
     return same_abstract_state(node.abstract_state, new_abstract_state)
 
-def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan', plan_lock=None):
+def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan', plan_lock=None):
     """
     Implements a backtracking search to find a valid plan.
     
@@ -254,16 +255,16 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
     
     Args:
         ot_objs: OpenTAMP objects containing domain, problem, and solver
-        env: The planning context environment
+        pln_ctx: The planning context environment
         custom_plan_logic: Domain-specific planning logic
         start_act: Index of the first action to refine (default: 0)
         init_plan: Initial plan to refine (required if start_act > 0)
         label: Label for the plan (default: 'temp_plan')
         
     Returns:
-        tuple: (plan, env)
+        tuple: (plan, pln_ctx)
             - plan: The refined plan if successful, None otherwise
-            - env: The updated environment
+            - pln_ctx: The updated planning context environment
     """
     planner = FDPlanner()
     assert init_plan is not None or start_act == 0 # need to specify initial plan for non-zero start_act
@@ -271,10 +272,10 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
         plan = planner.plan(ot_objs, label=label, plan_lock=plan_lock)
     else:
         plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]), plan_lock=plan_lock)
-    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], env, custom_plan_logic, epsilon=0.01, start_act=start_act)
+    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], pln_ctx, custom_plan_logic, epsilon=0.01, start_act=start_act)
     if plan is None:
         print('Plan unsolvable from initial state!')
-        return None, env
+        return None, pln_ctx
     queue = []  # Priority queue
     heapq.heappush(queue, (root_node.heuristic, root_node))
     num_refine_steps = 0
@@ -283,12 +284,12 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
         outcome = node.next_outcome()
         if outcome is None:
             continue
-        plan, num_solved_acts, failure_info, new_env = outcome
+        plan, num_solved_acts, failure_info, pln_ctx = outcome
         fail_step = num_solved_acts + node.start_act
         if fail_step == len(plan.actions):
             if DEBUG:
                 print('Plan solved!')
-            return plan, new_env
+            return plan, pln_ctx
         else:
             node.record_failure(fail_step, failure_info)
             heapq.heappush(queue, (node.heuristic, node))
@@ -309,46 +310,13 @@ def run_planner(ot_objs, env, custom_plan_logic, start_act=0, init_plan=None, la
                 if not plan_present:
                     if DEBUG:
                         print('Adding new node to queue from abstract state: ', new_abstract_state)
-                    child_node = Node(revised_plan, new_abstract_state, new_env, custom_plan_logic, alpha=fail_step, beta=node.beta, start_act=fail_step)
+                    child_node = Node(revised_plan, new_abstract_state, pln_ctx, custom_plan_logic, alpha=fail_step, beta=node.beta, start_act=fail_step)
                     heapq.heappush(queue, (child_node.heuristic, child_node))
         num_refine_steps += 1
     print('No plan found')
-    return None, env
+    return None, pln_ctx
 
-
-def mod_problem_with_env(problem_file, env_plan_attrs):
-    """
-    Modifies a problem file with attributes from the environment.
-    
-    This function updates object attributes in the problem file with values
-    from the environment's plan attributes.
-    
-    Args:
-        problem_file: Dictionary containing the problem definition
-        env_plan_attrs: Dictionary mapping (object_name, attribute) pairs to values
-    """
-    for obj in problem_file['init_objs']:
-        for attr, _ in obj.items():
-            if (obj['name'], attr) in env_plan_attrs:
-                obj[attr] = env_plan_attrs[(obj['name'], attr)]
-
-    ## TODO modify initial facts in the problem
-    # room = ''
-    # if env_plan_attrs[('rob', 'pose')][0] < 8.0:
-    #     room = 'room1'
-    # else:
-    #     room = 'room2'
-
-    # problem_file['init_preds'].extend(
-    #     [
-    #         {'type': 'RobotInRoom', 'args': ['rob', room]}, 
-    #         {'type': 'TargetInRoom', 'args': ['ml_targ', room]}, 
-    #         {'type': 'VantageInRoom', 'args': ['vantage', room]}
-    #     ]
-
-
-
-def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_ctx, env):
+def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, custom_plan_logic, pln_ctx):
     """
     Reads planning files and creates OpenTAMP objects for planning.
     
@@ -378,7 +346,7 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_
         problem_file = json.load(f)
 
     ## TODO reintegrate, just scoping down for the refactor TODO TODO 
-    # pln_ctx.populate_problem_file(problem_file, env)  ## this applies the planning_context attributes to the problem file, for the solver
+    custom_plan_logic.populate_problem_file(problem_file, pln_ctx)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)
     problem = ParseProblemConfig.parse(problem_file, domain)
@@ -392,24 +360,24 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, pln_
 
     return ot_objs
 
-def run_planner_from_files(meta_file_path, acts_file_path, problem_file_path, env):
-    """
-    Runs the planner using domain, action, and problem files.
+# def run_planner_from_files(meta_file_path, acts_file_path, problem_file_path, custom_plan_logic, pln_ctx):
+#     """
+#     Runs the planner using domain, action, and problem files.
     
-    This function:
-    1. Reads planning files to create OpenTAMP objects
-    2. Runs the planner with these objects and the environment
+#     This function:
+#     1. Reads planning files to create OpenTAMP objects
+#     2. Runs the planner with these objects and the environment
     
-    Args:
-        meta_file_path: Path to the domain metadata file
-        acts_file_path: Path to the action definitions file
-        problem_file_path: Path to the problem file
-        env: The planning context environment
+#     Args:
+#         meta_file_path: Path to the domain metadata file
+#         acts_file_path: Path to the action definitions file
+#         problem_file_path: Path to the problem file
+#         env: The planning context environment
         
-    Returns:
-        Plan: The generated plan if successful, None otherwise
-    """
-    # TODO: add initialization logic using the abstract env file! 
-    ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, env)
-    plan, new_env = run_planner(ot_objs, env)
-    return plan
+#     Returns:
+#         Plan: The generated plan if successful, None otherwise
+#     """
+#     # TODO: add initialization logic using the abstract env file! 
+#     ot_objs = read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, custom_plan_logic, pln_ctx)
+#     plan, pln_ctx = run_planner(ot_objs, pln_ctx)
+#     return plan

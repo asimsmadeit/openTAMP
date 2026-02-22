@@ -34,21 +34,63 @@ class AbstractCustomPlanLogic:
                 - failure_info: If unsuccessful, information about the failure
         """
         raise NotImplementedError("Subclasses must implement this method")
-    
-    def env_step(self, env, plan, a_num):
+
+    def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
         """
-        Updates the environment after executing an action.
-        
-        This method simulates the execution of an action in the planning context
-        and returns an updated environment reflecting the new state.
+        Create planning context from environment state.
         
         Args:
-            env: The planning context environment
-            plan: The Plan object containing the executed action
-            a_num: The index of the executed action in the plan
+            env: The simulation environment
+            trajectory: Optional trajectory data
+            model_save_path: Path for model weights
+            acts: List of action names
+            config: TAMP config
+            model_locks: Optional model locks
             
         Returns:
-            The updated planning context environment
+            The planning context (pln_ctx)
+        """
+        raise NotImplementedError("Subclasses must implement this method")
+    
+    def env_step(self, pln_ctx, plan, a_num):
+        """
+        Updates the planning context after executing an action during refinement.
+        Default: return pln_ctx unchanged.
+        """
+        return pln_ctx
+
+    def env_step_rollout(self, pln_ctx, plan, act_idx):
+        """
+        Updates the planning context after executing an action during rollout.
+        Default: return pln_ctx unchanged.
+        """
+        return pln_ctx
+
+    def populate_problem_file(self, problem_file, pln_ctx):
+        """
+        Populate problem file with planning context attributes.
+        Default: no-op.
+        """
+        pass
+
+    def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num):
+        """
+        Process failure info and return failure info for replanning.
+        Default: return fail_info unchanged.
+        """
+        return fail_info
+
+    def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
+        """
+        Returns (actions, task_params) for executing the given plan action.
+        
+        Args:
+            plan: The Plan object
+            act_idx: Index of the action in the plan
+            custom_rollout_logic: Optional rollout logic for domains that need it
+            
+        Returns:
+            tuple: (list of low-level actions, list of task params)
         """
         raise NotImplementedError("Subclasses must implement this method")
 
@@ -56,6 +98,13 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
     def __init__(self):
         super().__init__()
         self.i = 1
+
+    def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+        from opentamp.minimal_tamp.configs.grid_env_config import get_plan_ctx as _get_plan_ctx
+        return _get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks)
+
+    def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
+        return retime_trajectory(plan, custom_rollout_logic, act_idx)
 
     def refine_op(self, plan, env, a_num):
         op = plan.actions[a_num]
@@ -1039,6 +1088,14 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
 class ProcthorCustomPlanLogic(AbstractCustomPlanLogic):
     def __init__(self):
         super().__init__()
+
+    def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+        from opentamp.minimal_tamp.configs.procthor_test_config import get_plan_ctx as _get_plan_ctx
+        return _get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks)
+
+    def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
+        from opentamp.minimal_tamp.procthor_tamp.rollout_procthor import retime_trajectory
+        return retime_trajectory(plan, custom_rollout_logic, act_idx)
 
     def refine_op(self, plan, env, a_num):
         """

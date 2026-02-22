@@ -1,7 +1,6 @@
 import numpy as np
 
 def pose_sampler(action, env, param_group):
-    breakpoint()
     ts = action.active_timesteps
     param_dict = {}
     for p in param_group.params:
@@ -17,7 +16,6 @@ def pose_sampler(action, env, param_group):
     return param_dict
 
 def speech_sampler(action, env, param_group):
-    breakpoint()
     ts = action.active_timesteps
     param_dict = {}
     for p in param_group.params:

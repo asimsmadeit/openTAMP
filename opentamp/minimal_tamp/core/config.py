@@ -40,6 +40,7 @@ class PlanningConfig:
     """Configuration for Planning Phase."""
     num_plans: int = 20
     save_gifs: bool = True
+    debug_breakpoint: bool = True  # If True, breakpoint() at start of plan_only mode
     
     # Metrics specific to planning
     metrics: List[str] = field(default_factory=lambda: ["success_rate", "planning_time", "plan_length"])
@@ -47,13 +48,13 @@ class PlanningConfig:
 @dataclass
 class EnvironmentConfig:
     """Configuration for the Simulation Environment."""
-    env_type: str = "tworoom" # String identifier for registry
+    env_type: str = "test_spec"  # String identifier for registry (test_spec for debug_suite)
     domain_file: str = "minimal_tamp/test_newspec_domain/test_newspec_meta.json"
     acts_file: str = "minimal_tamp/test_newspec_domain/test_newspec_acts.json"
     problem_file: str = "minimal_tamp/test_newspec_domain/test_newspec_prob.json"
-    plan_logic_type: str = "simple_nav" # Identifier for plan logic registry
-    rollout_logic_type: str = "simple_nav_oneroom" # Identifier for rollout logic registry
-    plan_context_type: str = "grid_belief" # Identifier for plan context registry
+    plan_logic_type: str = "test_spec"  # Identifier for plan logic registry
+    rollout_logic_type: str = "test_spec"  # Identifier for rollout logic registry
+    plan_context_type: str = "test_spec"  # Identifier for plan context registry
     
 @dataclass
 class TAMPConfig:
