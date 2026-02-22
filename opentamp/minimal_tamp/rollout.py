@@ -44,214 +44,172 @@ MAX_REPLAN_ATTEMPTS = 10
 #     return retimed_actions, retimed_task_params
 
 
-def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx, init_observation, observations, task_hist_arr, task_object_select_hist_arr, task_params, actions, frames, separate_hl_param=False, save_frames=False):
+def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx, init_observation, hist_arr_dict, frames, record_data=False, separate_hl_param=False, save_frames=False):
     """
     Executes a single action from the plan.
-    
-    This function:
-    1. Executes each timestep of the action
-    2. Collects observations, actions, and frames
-    3. Updates the environment state
-    
-    Args:
-        plan: The Plan object containing the action
-        env: The simulation environment
-        custom_rollout_logic: Domain-specific execution logic
-        act_idx: The index of the action in the plan
-        init_observation: Initial observation
-        task_param: Task parameters for the action
-        sample_arr: Array to store collected samples
-        frames_arr: Array to store rendered frames
-        
-    Returns:
-        The final observation after executing the action
+
+    When record_data=True, hist_arr_dict must be non-None and custom_rollout_logic must be non-None.
+    When record_data=False, no data is recorded and hist_arr_dict can be None.
     """
+    if record_data:
+        assert custom_rollout_logic is not None, "record_data=True requires custom_rollout_logic"
+        assert hist_arr_dict is not None, "record_data=True requires hist_arr_dict"
+
     ts = plan.actions[act_idx].active_timesteps
     observation = init_observation
-    past_task_param = task_params[-1] if len(task_params) > 0 else np.array([0.0, 0.0])
-    past_action = np.array([0.0, 0.0])
     acts_list_idx = acts.index(plan.actions[act_idx].name)
-    past_acts_list_idx_onehot = np.zeros(len(acts))
-    if act_idx > 0 :
-        past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
-    past_task_object_onehot = np.zeros(2, dtype=np.float32)
-    if task_object_select_hist_arr:
-        past_task_object_onehot[int(task_object_select_hist_arr[-1])] = 1.0
+
     controls_actions = custom_plan_logic.get_controls_from_action(plan, act_idx, custom_rollout_logic)
-    if custom_rollout_logic is not None:
+
+    if record_data:
+        past_task_param = hist_arr_dict['task_param_hist'][-1] if hist_arr_dict['task_param_hist'] else np.array([0.0, 0.0])
+        past_acts_list_idx_onehot = np.zeros(len(acts))
+        if act_idx > 0:
+            past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
+        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        if hist_arr_dict['task_object_select_hist']:
+            past_task_object_onehot[int(hist_arr_dict['task_object_select_hist'][-1])] = 1.0
         controls_task_params, task_object_select_arr = custom_rollout_logic.get_auxiliary_info(
             plan, act_idx, controls_actions, pln_ctx, custom_plan_logic
         )
-    else:
-        controls_task_params = [np.zeros(2, dtype=np.float32) for _ in range(len(controls_actions))]
-        task_object_select_arr = [0] * len(controls_actions)
 
     for idx in range(len(controls_actions)):
-        task_param = controls_task_params[idx]
-        task_params.append(task_param)
         action = controls_actions[idx]
         new_observation, reward, done, truncated, info = env.step(action)
-        actions.append(controls_actions[idx])
-        observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot]))
-        past_action = action
-        past_task_param = task_param
-        past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
-        past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
+
+        if record_data:
+            task_param = controls_task_params[idx]
+            hist_arr_dict['task_param_hist'].append(task_param)
+            hist_arr_dict['actions_hist'].append(controls_actions[idx])
+            hist_arr_dict['obs_hist'].append(np.concatenate([
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot
+            ]))
+            hist_arr_dict['task_hist'].append(acts_list_idx)
+            task_object_select = task_object_select_arr[idx]
+            hist_arr_dict['task_object_select_hist'].append(task_object_select)
+            past_task_param = task_param
+            past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
+            past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
+            past_task_object_onehot = np.zeros(2, dtype=np.float32)
+            if task_object_select is not None:
+                past_task_object_onehot[int(task_object_select)] = 1.0
+
         if save_frames and frames is not None:
             frames.append(env.render())
-        task_hist_arr.append(acts_list_idx)
-        task_object_select = task_object_select_arr[idx]
-        task_object_select_hist_arr.append(task_object_select)
-        past_task_object_onehot = np.zeros(2, dtype=np.float32)
-        if task_object_select is not None:
-            past_task_object_onehot[int(task_object_select)] = 1.0
         observation = new_observation
-    
-    # add in no-ops
-    if ADD_NOOP:
+
+    if ADD_NOOP and record_data:
         num_no_ops = 2
         for _ in range(num_no_ops):
-            observations.append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
-            actions.append(np.array([0.0, 0.0]))
-            task_params.append(np.array([0.0, 0.0]))
-            task_hist_arr.append(task_hist_arr[-1])
+            hist_arr_dict['obs_hist'].append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
+            hist_arr_dict['actions_hist'].append(np.array([0.0, 0.0]))
+            hist_arr_dict['task_param_hist'].append(np.array([0.0, 0.0]))
+            hist_arr_dict['task_hist'].append(hist_arr_dict['task_hist'][-1])
             if save_frames and frames is not None:
                 frames.append(env.render())
             past_task_param = np.array([0.0, 0.0])
+        observation = observation  # no-op doesn't change env state, obs unchanged
 
     return observation
 
-# make custom_rollout_logic optional
-def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
+def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=False):
     """
     Executes a plan and handles failures through replanning.
-    
-    This function:
-    1. Generates an initial plan
-    2. Executes each action in the plan
-    3. Collects samples for learning
-    4. If execution fails, replans from the failure point
-    
-    Args:
-        ot_objs: OpenTAMP objects containing domain, problem, and solver
-        env: The simulation environment
-        acts: List of available action types
-        init_obs: Initial observation
-        custom_plan_logic: Domain-specific planning logic
-        custom_rollout_logic: Domain-specific execution logic
-        recur_hl: Whether to use recurrent high-level policy (default: False)
-        label: Label for the plan (default: 'temp_plan')
-        
-    Returns:
-        tuple: (plan, env, samples, frames)
-            - plan: The executed plan if successful, None otherwise
-            - env: The updated environment
-            - samples: Dictionary of collected samples for learning
-            - frames: List of rendered frames
+
+    When record_data=True, custom_rollout_logic must be non-None (asserted).
+    When record_data=False, no samples or hist arrays are populated.
     """
-    start_act, num_fail = 0, 0
+    if record_data:
+        assert custom_rollout_logic is not None, "record_data=True requires custom_rollout_logic"
+
+    start_act = 0
     replan_attempts = 0
     current_obs = init_obs
 
-    # run the planner, to get plan to attempt to rollout -- NOTE we start from a new rollout env, not the env generated by the planner
     import time as _time
     _plan_start = _time.time()
-    plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock) # drop the updated env, need to refine agianst true state
+    plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock)
     _plan_elapsed = _time.time() - _plan_start
     if plan is None:
         return None, env, {}, []
-    sample_dict = {}
-    if separate_hl_param:
-        sample_dict = {act: [] for act in acts + ['hl'] + ['hl_param_' + act1 for act1 in acts]}
-    else:
-        sample_dict = {act: [] for act in acts + ['hl', 'hl_param']}
-    
-    obs_hist_arr = []
-    task_hist_arr = []
-    task_object_select_hist_arr = []
-    task_param_hist_arr = []
-    frame_hist_arr = [] if save_frames else None
-    actions_hist_arr = []
 
-    # if plan is unsolvable, return None
-    if plan is None:
-        return None, env, {}, []
+    if record_data:
+        sample_dict = (
+            {act: [] for act in acts + ['hl'] + ['hl_param_' + a for a in acts]}
+            if separate_hl_param else {act: [] for act in acts + ['hl', 'hl_param']}
+        )
+        hist_arr_dict = {
+            'obs_hist': [],
+            'task_hist': [],
+            'task_object_select_hist': [],
+            'task_param_hist': [],
+            'actions_hist': [],
+        }
+    else:
+        sample_dict = {}
+        hist_arr_dict = None
+
+    frame_hist_arr = [] if save_frames else None
 
     while True:
         plan_success = False
         for act_idx in range(start_act, len(plan.actions)):
             act = plan.actions[act_idx]
-
             for pred in act.preds:
                 pred['pred'].env = pln_ctx
-
             if len(act.get_failed_preds(priority=4)) > 0:
                 if DEBUG:
                     print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
                 break
 
-            current_obs = rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx, current_obs, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, frame_hist_arr, separate_hl_param=separate_hl_param, save_frames=save_frames)
-            
+            current_obs = rollout_action(
+                plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx,
+                current_obs, hist_arr_dict, frame_hist_arr,
+                record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
+            )
             pln_ctx = custom_plan_logic.env_step_rollout(pln_ctx, plan, act_idx)
-            
             if act_idx == len(plan.actions) - 1:
                 plan_success = True
 
         if plan_success:
             print('Execution monitoring rolled out successfully! (plan time: %.3fs)' % (_plan_elapsed,))
-            print(len(obs_hist_arr), len(task_hist_arr), len(task_param_hist_arr), len(actions_hist_arr), len(task_object_select_hist_arr))
-            if custom_rollout_logic is not None:
-                custom_rollout_logic.sample_pop_hook(plan, env.pln_ctx, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict)
+            if record_data:
+                print(len(hist_arr_dict['obs_hist']), len(hist_arr_dict['task_hist']), len(hist_arr_dict['task_param_hist']), len(hist_arr_dict['actions_hist']), len(hist_arr_dict['task_object_select_hist']))
+                custom_rollout_logic.sample_pop_hook(plan, env, act_idx, acts, hist_arr_dict, sample_dict)
             return plan, env, sample_dict, frame_hist_arr
 
-        else:
-            if replan_attempts >= MAX_REPLAN_ATTEMPTS:
-                return None, env, sample_dict, frame_hist_arr
+        if replan_attempts >= MAX_REPLAN_ATTEMPTS:
+            return None, env, sample_dict, frame_hist_arr
 
-            fail_info = gather_failure_state_at_anum(plan, act_idx)
-            new_abstract_state = update_state_with_failure(fail_info)
-            new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, act_idx)
-            new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
-            ot_objs.prob_str = new_prob_str
-            ot_objs.problem = new_prob
-            start_act = act_idx
+        fail_info = gather_failure_state_at_anum(plan, act_idx)
+        new_abstract_state = update_state_with_failure(fail_info)
+        new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, act_idx)
+        new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
+        ot_objs.prob_str = new_prob_str
+        ot_objs.problem = new_prob
+        start_act = act_idx
+        if DEBUG:
+            print('Replanning from failure point in execution monitoring: ', new_abstract_state)
+        plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock)
+        if plan is None:
+            return None, env, sample_dict, frame_hist_arr
+        replan_attempts += 1
 
-            if DEBUG:
-                print('Replanning from failure point in execution monitoring: ', new_abstract_state)
-            plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock) # if failed, re-plan from the initial state
-
-            if plan is None:
-                return None, env, sample_dict, frame_hist_arr
-
-            replan_attempts += 1
-
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic,  env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=None):
     """
     Produces and executes a plan for the given problem.
-    
-    This function:
-    1. Loads the domain and problem files
-    2. Creates OpenTAMP objects
-    3. Calls rollout_and_monitor_plan to execute the plan
-    
-    Args:
-        domain_file: Path to the domain file
-        acts_file: Path to the actions file
-        problem_file: Path to the problem file
-        acts: List of available action types
-        custom_plan_logic: Domain-specific planning logic
-        custom_rollout_logic: Domain-specific execution logic
-        env: The simulation environment
-        pln_ctx: The planning context
-        init_obs: Initial observation
-        recur_hl: Whether to use recurrent high-level policy (default: False)
-        label: Label for the plan (default: 'temp_plan')
-        
-    Returns:
-        The result of rollout_and_monitor_plan
+
+    record_data: If None, inferred from custom_rollout_logic (True when provided).
+    When record_data=True, custom_rollout_logic must be non-None.
     """
+    if record_data is None:
+        record_data = custom_rollout_logic is not None
     ot_objs = read_plan_from_files(domain_file, acts_file, problem_file, custom_plan_logic, pln_ctx)
-    return rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic, recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param, plan_lock=plan_lock, save_frames=save_frames)
+    return rollout_and_monitor_plan(
+        ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic,
+        recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param,
+        plan_lock=plan_lock, save_frames=save_frames, record_data=record_data
+    )
 
 
 def produce_symbolic_plan(domain_file, acts_file, problem_file, custom_plan_logic, env):

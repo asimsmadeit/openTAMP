@@ -41,30 +41,20 @@ class AbstractCustomRolloutLogic:
         task_object_select_arr = [0] * n
         return controls_task_params, task_object_select_arr
 
-    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_param_hist_arr, sample_dict):
+    def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
         """
         Populates sample and frame dictionaries with data collected during action execution.
-        
-        This hook method is called after each action is executed during rollout to collect
-        training data. It determines how observations, actions, and frames are organized
-        and stored in the sample and frame dictionaries for later use in training.
-        
-        The method can be overridden by subclasses to implement domain-specific logic
-        for data collection, such as:
-        - Filtering or preprocessing observations
-        - Organizing samples by action type
-        - Adding domain-specific metadata
-        - Implementing custom frame storage strategies
-        
+
         Args:
             plan: The plan object
+            env: Environment (or pln_ctx) with trajectory etc.
             act_idx: Index of the action that was just executed
             acts: List of actions in the plan
-            obs_hist_arr: List of observations collected during the action execution
-            task_param_hist_arr: List of task parameters collected during the action execution
+            hist_arr_dict: Dict with keys obs_hist, task_hist, task_object_select_hist,
+                task_param_hist, actions_hist (lists of collected data)
             sample_dict: Dictionary to store training samples, organized by action type
         """
-        pass # if not interested in training, this need not be implemented -- by default don't populate the sample_dict
+        pass  # if not interested in training, this need not be implemented
 
 
 class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
@@ -152,22 +142,29 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
     def env_step_rollout(self, env, plan, a_num):
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
     
-    def sample_pop_hook(self, plan, env, act_idx, acts, obs_hist_arr, task_hist_arr, task_object_select_hist_arr, task_param_hist_arr, actions_hist_arr, sample_dict):
+    def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
+        obs_hist_arr = hist_arr_dict['obs_hist']
+        task_hist_arr = hist_arr_dict['task_hist']
+        task_object_select_hist_arr = hist_arr_dict.get('task_object_select_hist', [0] * len(task_hist_arr))
+        task_param_hist_arr = hist_arr_dict['task_param_hist']
+        actions_hist_arr = hist_arr_dict['actions_hist']
         # Check if we have trajectory data with inputs for earliest fail event
-        if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
+        traj = getattr(env, 'trajectory', None)
+        if traj and traj.get('inputs_for_earliest_fail_event'):
             # Prepend the obs_hist_arr with the appropriate "inputs for earliest fail event"
             print('Prepending obs_hist_arr with inputs for earliest fail event')
-            prepended_obs_hist_arr = np.concatenate([env.trajectory['inputs_for_earliest_fail_event']['hl'], obs_hist_arr], axis=0)
+            prepended_obs_hist_arr = np.concatenate([traj['inputs_for_earliest_fail_event']['hl'], obs_hist_arr], axis=0)
         else:
             prepended_obs_hist_arr = obs_hist_arr
-        
-        if env.trajectory and env.trajectory['inputs_for_earliest_fail_event']:
-            hl_inputs_history = env.trajectory['inputs_for_earliest_fail_event']['hl']
-            prepend_tasks_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_actions_history']
-            prepend_task_param_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_param_history']
-            prepend_actions_arr = env.trajectory['inputs_for_earliest_fail_event']['ll_actions_history']
-            prepend_task_object_select_arr = env.trajectory['inputs_for_earliest_fail_event']['hl_selected_objects_history']
-            ts = list(range(env.trajectory['earliest_fail_idx'])) if env.trajectory['earliest_fail_idx'] is not None else list(range(len(prepend_tasks_arr)))
+
+        if traj and traj.get('inputs_for_earliest_fail_event'):
+            iff = traj['inputs_for_earliest_fail_event']
+            hl_inputs_history = iff['hl']
+            prepend_tasks_arr = iff['hl_actions_history']
+            prepend_task_param_arr = iff['hl_param_history']
+            prepend_actions_arr = iff['ll_actions_history']
+            prepend_task_object_select_arr = iff['hl_selected_objects_history']
+            ts = list(range(traj['earliest_fail_idx'])) if traj.get('earliest_fail_idx') is not None else list(range(len(prepend_tasks_arr)))
             built = FullobsNavCustomRolloutLogic.build_sample_entries(
                 acts,
                 hl_inputs_history,
