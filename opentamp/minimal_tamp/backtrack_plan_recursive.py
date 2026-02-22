@@ -13,6 +13,7 @@ import numpy as np
 ## TODO TEMPORARY IMPORT FOR MOCKING, DEBUG LATER WHEN MOD SPEC
 # from opentamp.minimal_tamp.newspec_sampler import newspec_sampler
 from opentamp.minimal_tamp.belief_domain_logic_pop import logic_pop_belief_domain
+from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 
 DEBUG = False
 MAX_REFINE_STEPS = 10
@@ -212,6 +213,29 @@ def refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act=0):
     else:
         # Yield each failure outcome immediately.
         yield plan, 0, cur_failure_info, pln_ctx
+
+
+def update_ot_objs_from_execution_failure(ot_objs, plan, act_idx):
+    """
+    Updates ot_objs with a new problem derived from execution failure at act_idx.
+    Modifies ot_objs.prob_str and ot_objs.problem in place.
+
+    Args:
+        ot_objs: OpenTAMP objects (domain, problem, hl_solver)
+        plan: The current plan
+        act_idx: Index of the action where execution failed
+
+    Returns:
+        new_abstract_state: The updated abstract state (for logging/debug)
+    """
+    fail_info = gather_failure_state_at_anum(plan, act_idx) 
+    ### TODO, should I add a modify failure info function here?
+    new_abstract_state = update_state_with_failure(fail_info)
+    new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, act_idx)
+    new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
+    ot_objs.prob_str = new_prob_str
+    ot_objs.problem = new_prob
+    return new_abstract_state
 
 
 def get_problem_from_abs_state(plan, prev_prob, abs_state, a_num):

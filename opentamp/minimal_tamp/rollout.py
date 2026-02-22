@@ -1,5 +1,4 @@
-from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_state_with_failure, get_problem_from_abs_state, FDPlanner
-from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
+from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_ot_objs_from_execution_failure, FDPlanner
 import numpy as np
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
@@ -185,12 +184,7 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
         if replan_attempts >= MAX_REPLAN_ATTEMPTS:
             return None, env, sample_dict, frame_hist_arr
 
-        fail_info = gather_failure_state_at_anum(plan, act_idx)
-        new_abstract_state = update_state_with_failure(fail_info)
-        new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, act_idx)
-        new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
-        ot_objs.prob_str = new_prob_str
-        ot_objs.problem = new_prob
+        new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx)
         start_act = act_idx
         if DEBUG:
             print('Replanning from failure point in execution monitoring: ', new_abstract_state)
