@@ -7,7 +7,6 @@ import copy
 import torch
 import os
 import threading
-from opentamp.minimal_tamp.rollout import retime_trajectory
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class
 
 IS_OPEN_WORLD = True
