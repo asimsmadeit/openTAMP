@@ -1,0 +1,990 @@
+"""
+2D navigation domain with room-based maps and doors.
+
+Map is defined by:
+- rooms: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned rectangles
+- doors: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned intervals (openings in walls)
+
+Default: two rooms (0,0)-(8,8) and (8,0)-(16,8), door at (8,3)-(8,5).
+
+Observation: concatenation of [egocentric view, full map view, coarse floorplan].
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import gymnasium as gym
+from gymnasium import spaces
+
+# Lazy pygame init on first render
+_pygame_inited = False
+
+
+def _ensure_pygame():
+    global _pygame_inited
+    if not _pygame_inited:
+        import pygame
+        pygame.init()
+        _pygame_inited = True
+
+
+# Default map: two rooms, one door
+DEFAULT_ROOMS = [
+    ((0.0, 0.0), (8.0, 8.0)),
+    ((8.0, 0.0), (16.0, 8.0)),
+]
+DEFAULT_DOORS = [
+    ((8.0, 3.0), (8.0, 5.0)),  # vertical door at x=8, y in [3,5]
+]
+
+
+def _procedural_generate_map(rng, max_rooms):
+    """
+    Procedurally generate rooms and doors.
+    Returns (rooms, doors) where rooms is list of ((x_lo,y_lo),(x_hi,y_hi)).
+    """
+    n_rooms = int(rng.integers(1, max_rooms + 1))
+    rooms = []
+    doors = []
+    DOOR_WIDTH = 1.0
+    MIN_DIM, MAX_DIM = 4, 12
+    MAX_PLACEMENT_ATTEMPTS = 50
+
+    for i in range(n_rooms):
+        w = float(rng.integers(MIN_DIM, MAX_DIM + 1))
+        h = float(rng.integers(MIN_DIM, MAX_DIM + 1))
+
+        if i == 0:
+            # First room: bottom-left at (0, 0)
+            room = ((0.0, 0.0), (w, h))
+            rooms.append(room)
+            continue
+
+        # Pick random existing room and edge to attach to
+        placed = False
+        for _ in range(MAX_PLACEMENT_ATTEMPTS):
+            parent_idx = int(rng.integers(0, len(rooms)))
+            parent = rooms[parent_idx]
+            (px_lo, py_lo), (px_hi, py_hi) = parent
+            edge = int(rng.integers(0, 4))  # 0=right, 1=left, 2=top, 3=bottom
+
+            if edge == 0:  # attach to right of parent
+                nx_lo, nx_hi = px_hi, px_hi + w
+                if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
+                    continue
+                ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
+                ny_hi = ny_lo + h
+                overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
+                if overlap[1] - overlap[0] < DOOR_WIDTH:
+                    continue
+                door_y = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
+                door = ((px_hi, door_y), (px_hi, door_y + DOOR_WIDTH))
+            elif edge == 1:  # attach to left of parent
+                nx_lo, nx_hi = px_lo - w, px_lo
+                if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
+                    continue
+                ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
+                ny_hi = ny_lo + h
+                overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
+                if overlap[1] - overlap[0] < DOOR_WIDTH:
+                    continue
+                door_y = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
+                door = ((px_lo, door_y), (px_lo, door_y + DOOR_WIDTH))
+            elif edge == 2:  # attach to top of parent
+                ny_lo, ny_hi = py_hi, py_hi + h
+                if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
+                    continue
+                nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
+                nx_hi = nx_lo + w
+                overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
+                if overlap[1] - overlap[0] < DOOR_WIDTH:
+                    continue
+                door_x = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
+                door = ((door_x, py_hi), (door_x + DOOR_WIDTH, py_hi))
+            else:  # edge == 3, attach to bottom of parent
+                ny_lo, ny_hi = py_lo - h, py_lo
+                if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
+                    continue
+                nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
+                nx_hi = nx_lo + w
+                overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
+                if overlap[1] - overlap[0] < DOOR_WIDTH:
+                    continue
+                door_x = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
+                door = ((door_x, py_lo), (door_x + DOOR_WIDTH, py_lo))
+
+            new_room = ((nx_lo, ny_lo), (nx_hi, ny_hi))
+
+            # Check no interior overlap with existing rooms
+            overlaps = False
+            for j, other in enumerate(rooms):
+                if j == parent_idx:
+                    continue
+                if _rects_overlap_interior(new_room, other):
+                    overlaps = True
+                    break
+            if overlaps:
+                continue
+
+            rooms.append(new_room)
+            doors.append(door)
+            placed = True
+            break
+
+        if not placed:
+            # Could not place room; stop early
+            break
+
+    # Translate so min corner is at (0,0)
+    all_lo = np.min([r[0] for r in rooms], axis=0)
+    shift = -all_lo
+
+    def transform(pt):
+        return (pt[0] + shift[0], pt[1] + shift[1])
+
+    rooms_out = []
+    for (x_lo, y_lo), (x_hi, y_hi) in rooms:
+        p0 = transform((x_lo, y_lo))
+        p1 = transform((x_hi, y_hi))
+        rooms_out.append((p0, p1))
+
+    doors_out = []
+    for (d0, d1) in doors:
+        doors_out.append((transform(d0), transform(d1)))
+
+    return rooms_out, doors_out
+
+
+def _point_in_rect(p, rect):
+    """Check if point p=(x,y) is inside rect ((x_lo,y_lo),(x_hi,y_hi))."""
+    (x_lo, y_lo), (x_hi, y_hi) = rect
+    return x_lo <= p[0] < x_hi and y_lo <= p[1] < y_hi
+
+
+def _rect_contains_point(rect, p, eps=1e-6):
+    """Check if rect contains point p (with small epsilon for boundaries)."""
+    (x_lo, y_lo), (x_hi, y_hi) = rect
+    return x_lo - eps <= p[0] <= x_hi + eps and y_lo - eps <= p[1] <= y_hi + eps
+
+
+def _rects_overlap_interior(r1, r2, eps=1e-6):
+    """True if the interiors of two axis-aligned rects overlap."""
+    (x1_lo, y1_lo), (x1_hi, y1_hi) = r1
+    (x2_lo, y2_lo), (x2_hi, y2_hi) = r2
+    return (max(x1_lo, x2_lo) + eps < min(x1_hi, x2_hi) - eps and
+            max(y1_lo, y2_lo) + eps < min(y1_hi, y2_hi) - eps)
+
+
+def _door_on_edge(door, room, eps=1e-6):
+    """
+    Check if door lies on an edge of room.
+    Door is axis-aligned: either vertical (x fixed) or horizontal (y fixed).
+    Returns which edge: 'left','right','bottom','top' or None.
+    """
+    (dx0, dy0), (dx1, dy1) = door
+    (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+
+    # Vertical door: x fixed
+    if abs(dx0 - dx1) < eps:
+        if abs(dx0 - rx_lo) < eps:  # left edge
+            if ry_lo <= dy0 <= ry_hi and ry_lo <= dy1 <= ry_hi:
+                return 'left'
+        if abs(dx0 - rx_hi) < eps:  # right edge
+            if ry_lo <= dy0 <= ry_hi and ry_lo <= dy1 <= ry_hi:
+                return 'right'
+        return None
+
+    # Horizontal door: y fixed
+    if abs(dy0 - dy1) < eps:
+        if abs(dy0 - ry_lo) < eps:  # bottom edge
+            if rx_lo <= dx0 <= rx_hi and rx_lo <= dx1 <= rx_hi:
+                return 'bottom'
+        if abs(dy0 - ry_hi) < eps:  # top edge
+            if rx_lo <= dx0 <= rx_hi and rx_lo <= dx1 <= rx_hi:
+                return 'top'
+        return None
+
+    return None
+
+
+def _compute_walls_and_door_connections(rooms, doors):
+    """
+    From rooms and doors, compute:
+    1. walls: list of ((x0,y0),(x1,y1)) line segments (excluding door openings)
+    2. door_connections: list of (room_i, room_j) for each door
+    """
+    walls = []
+    door_connections = []
+
+    for di, door in enumerate(doors):
+        (dx0, dy0), (dx1, dy1) = door
+        connected = []
+        for ri, room in enumerate(rooms):
+            (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+            # Door center
+            dc = ((dx0 + dx1) / 2, (dy0 + dy1) / 2)
+            # Check if door midpoint is on room boundary (within small margin)
+            if abs(dx0 - dx1) < 1e-6:  # vertical door
+                if abs(dx0 - rx_lo) < 1e-6 or abs(dx0 - rx_hi) < 1e-6:
+                    if ry_lo <= dc[1] <= ry_hi:
+                        connected.append(ri)
+            else:  # horizontal door
+                if abs(dy0 - dy1) < 1e-6:
+                    if abs(dy0 - ry_lo) < 1e-6 or abs(dy0 - ry_hi) < 1e-6:
+                        if rx_lo <= dc[0] <= rx_hi:
+                            connected.append(ri)
+        if len(connected) >= 2:
+            door_connections.append(tuple(connected[:2]))
+        else:
+            door_connections.append((connected[0], connected[0]) if connected else (0, 0))
+
+    # Build wall segments: for each room edge, subtract door openings
+    for ri, room in enumerate(rooms):
+        (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+        edges = [
+            ('bottom', (rx_lo, ry_lo), (rx_hi, ry_lo)),
+            ('top', (rx_lo, ry_hi), (rx_hi, ry_hi)),
+            ('left', (rx_lo, ry_lo), (rx_lo, ry_hi)),
+            ('right', (rx_hi, ry_lo), (rx_hi, ry_hi)),
+        ]
+        for edge_name, (ex0, ey0), (ex1, ey1) in edges:
+            gaps = []
+            for di, door in enumerate(doors):
+                which = _door_on_edge(door, room)
+                if which != edge_name:
+                    continue
+                (d0, d1) = door
+                if abs(d0[0] - d1[0]) < 1e-6:  # vertical door
+                    lo, hi = min(d0[1], d1[1]), max(d0[1], d1[1])
+                    gaps.append((lo, hi))
+                else:
+                    lo, hi = min(d0[0], d1[0]), max(d0[0], d1[0])
+                    gaps.append((lo, hi))
+
+            if not gaps:
+                walls.append(((ex0, ey0), (ex1, ey1)))
+            else:
+                # Sort gaps and build segments
+                if edge_name in ('bottom', 'top'):
+                    gaps = sorted(gaps, key=lambda g: g[0])
+                    prev = ex0
+                    for (g_lo, g_hi) in gaps:
+                        if prev < g_lo - 1e-6:
+                            walls.append(((prev, ey0), (g_lo, ey1)))
+                        prev = g_hi
+                    if prev < ex1 - 1e-6:
+                        walls.append(((prev, ey0), (ex1, ey1)))
+                else:
+                    gaps = sorted(gaps, key=lambda g: g[0])
+                    prev = ey0
+                    for (g_lo, g_hi) in gaps:
+                        if prev < g_lo - 1e-6:
+                            walls.append(((ex0, prev), (ex1, g_lo)))
+                        prev = g_hi
+                    if prev < ey1 - 1e-6:
+                        walls.append(((ex0, prev), (ex1, ey1)))
+
+    # Deduplicate wall segments (shared edges appear from both rooms)
+    seen = set()
+    walls_dedup = []
+    for w in walls:
+        (a, b) = w
+        key = tuple(
+            sorted([(round(a[0], 6), round(a[1], 6)), (round(b[0], 6), round(b[1], 6))])
+        )
+        if key not in seen:
+            seen.add(key)
+            walls_dedup.append(w)
+
+    return walls_dedup, door_connections
+
+
+def _point_to_segment_dist(p, a0, a1):
+    """Distance from point p to segment (a0,a1)."""
+    p, a0, a1 = np.asarray(p), np.asarray(a0), np.asarray(a1)
+    d = a1 - a0
+    seg_len = np.dot(d, d) + 1e-12
+    t = np.clip(np.dot(p - a0, d) / seg_len, 0, 1)
+    closest = a0 + t * d
+    return float(np.linalg.norm(p - closest))
+
+
+def _seg_seg_distance(a0, a1, b0, b1, n_sample=8):
+    """Min distance between segments (a0,a1) and (b0,b1) via sampling."""
+    a0, a1, b0, b1 = np.asarray(a0), np.asarray(a1), np.asarray(b0), np.asarray(b1)
+    best = float("inf")
+    for i in range(n_sample + 1):
+        s = i / n_sample
+        pt = a0 + s * (a1 - a0)
+        best = min(best, _point_to_segment_dist(pt, b0, b1))
+    return best
+
+
+class Nav2DRoomsEnv(gym.Env):
+    """
+    OpenAI Gym 2D navigation environment with rooms and doors.
+
+    Map: rooms (axis-aligned rectangles) + doors (axis-aligned intervals).
+    Robot navigates to reach a target object. Observation is a concatenation of
+    egocentric view (range 2), full map view, and coarse floorplan.
+    """
+
+    metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
+
+    def __init__(
+        self,
+        rooms=None,
+        doors=None,
+        procgen_map_maxnum=None,
+        max_steps=400,
+        view_range=2.0,
+        img_size=128,
+        obs_size=64,
+        floorplan_size=32,
+        action_scale=1.0,
+        movement_step_size=0.1,
+        robot_radius=0.15,
+        success_threshold=0.3,
+        unseen_targ=True,
+        ego_targ_visible_range=2.0,
+        is_manipulation=False,
+        seed=None,
+    ):
+        super().__init__()
+        self.procgen_map_maxnum = procgen_map_maxnum
+        self.unseen_targ = unseen_targ
+        self.is_manipulation = is_manipulation
+        self.ego_targ_visible_range = ego_targ_visible_range
+        self.rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
+        self.doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
+        self.max_steps = max_steps
+        self.view_range = view_range
+        self.img_size = img_size
+        self.obs_size = obs_size
+        self.floorplan_size = floorplan_size
+        self.action_scale = action_scale
+        self.movement_step_size = movement_step_size
+        self.robot_radius = robot_radius
+        self.success_threshold = success_threshold
+
+        self.walls, self.door_connections = _compute_walls_and_door_connections(
+            self.rooms, self.doors
+        )
+
+        # World bounds from rooms
+        all_lo = np.min([r[0] for r in self.rooms], axis=0)
+        all_hi = np.max([r[1] for r in self.rooms], axis=0)
+        self.low_bound = np.array(all_lo, dtype=np.float64)
+        self.high_bound = np.array(all_hi, dtype=np.float64)
+
+        # Observation: 3 images at obs_size (downsampled), floorplan at floorplan_size
+        obs_pixels = 3 * (obs_size * obs_size * 3) + (floorplan_size * floorplan_size * 3)
+        self.observation_space = spaces.Box(
+            low=0.0, high=255.0, shape=(obs_pixels,), dtype=np.float32
+        )
+        if is_manipulation:
+            # [dx, dy, d_arm, d_elbow, d_gripper, grab] - gripper spins independently
+            self.action_space = spaces.Box(
+                low=np.array([-1.0, -1.0, -1.0, -1.0, -1.0, 0.0]),
+                high=np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+                shape=(6,),
+                dtype=np.float32,
+            )
+            self.arm_len_upper = 0.4
+            self.arm_len_lower = 0.35
+            self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
+        else:
+            self.action_space = spaces.Box(
+                low=np.array([-1.0, -1.0]),
+                high=np.array([1.0, 1.0]),
+                shape=(2,),
+                dtype=np.float32,
+            )
+
+        self._state = None
+        self._target = None
+        self._object_pos = None  # object to pick (manipulation only)
+        self._possible_locations = None  # list of (x,y) when unseen_targ
+        self._arm_angle = 0.0
+        self._elbow_angle = 0.0
+        self._gripper_angle = 0.0
+        self._holding = False
+        self._step_count = 0
+        self._np_random = None
+
+        # Cached surfaces for efficiency
+        self._screen_ego = None
+        self._screen_full = None
+        self._screen_floor = None
+
+    def _sample_valid_position(self):
+        """Sample a position inside some room."""
+        room = self.rooms[self.np_random.integers(0, len(self.rooms))]
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        margin = self.robot_radius + 0.1
+        x = self.np_random.uniform(x_lo + margin, x_hi - margin)
+        y = self.np_random.uniform(y_lo + margin, y_hi - margin)
+        return np.array([x, y], dtype=np.float64)
+
+    def _point_in_some_room(self, p):
+        for room in self.rooms:
+            if _rect_contains_point(room, p):
+                return True
+        return False
+
+    def _compute_gripper_pos(self):
+        """Gripper world position from arm state (manipulation only)."""
+        elbow_x = self._state[0] + self.arm_len_upper * np.cos(self._arm_angle)
+        elbow_y = self._state[1] + self.arm_len_upper * np.sin(self._arm_angle)
+        gripper_x = elbow_x + self.arm_len_lower * np.cos(self._arm_angle + self._elbow_angle)
+        gripper_y = elbow_y + self.arm_len_lower * np.sin(self._arm_angle + self._elbow_angle)
+        return np.array([gripper_x, gripper_y], dtype=np.float64)
+
+    def _arm_collides_with_walls(self, arm_angle=None, elbow_angle=None, base_pos=None, arm_radius=0.03):
+        """Check if arm segments intersect walls. Uses current angles/base if not provided."""
+        a1 = self._arm_angle if arm_angle is None else arm_angle
+        a2 = self._elbow_angle if elbow_angle is None else elbow_angle
+        base = self._state if base_pos is None else base_pos
+        elbow = base + self.arm_len_upper * np.array([np.cos(a1), np.sin(a1)])
+        gripper = elbow + self.arm_len_lower * np.array([np.cos(a1 + a2), np.sin(a1 + a2)])
+        for (w0, w1) in self.walls:
+            if _seg_seg_distance(base, elbow, np.array(w0), np.array(w1)) < arm_radius:
+                return True
+            if _seg_seg_distance(elbow, gripper, np.array(w0), np.array(w1)) < arm_radius:
+                return True
+        return False
+
+    def _solve_ik(self, gripper_target):
+        """Solve 2R IK: arm angles to place gripper at target. Returns (arm_angle, elbow_angle) or None."""
+        d_vec = gripper_target - self._state
+        d = np.linalg.norm(d_vec) + 1e-12
+        L1, L2 = self.arm_len_upper, self.arm_len_lower
+        if d > L1 + L2 - 1e-6 or d < abs(L1 - L2) + 1e-6:
+            return None
+        c2 = (d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2)
+        c2 = np.clip(c2, -1, 1)
+        s2 = np.sqrt(max(0, 1 - c2 * c2))
+        elbow_angle = np.arctan2(s2, c2)
+        arm_angle = np.arctan2(d_vec[1], d_vec[0]) - np.arctan2(L2 * s2, L1 + L2 * c2)
+        return (float(arm_angle), float(elbow_angle))
+
+    def _wall_collides(self, p_from, p_to):
+        """Check if movement from p_from to p_to comes within robot_radius of a wall."""
+        for wall in self.walls:
+            (w0, w1) = wall
+            dist = _seg_seg_distance(p_from, p_to, w0, w1)
+            if dist < self.robot_radius:
+                return True
+        return False
+
+    def _in_same_room(self, p1, p2):
+        """Check if two points are in the same room (or connected via doors)."""
+        for room in self.rooms:
+            if _rect_contains_point(room, p1) and _rect_contains_point(room, p2):
+                return True
+        # Different rooms - could still be connected by door; for simplicity, different rooms
+        return False
+
+    def reset(self, seed=None, options=None):
+        super().reset(seed=seed)
+        self._np_random = np.random.default_rng(seed)
+
+        if self.procgen_map_maxnum is not None:
+            self.rooms, self.doors = _procedural_generate_map(
+                self._np_random, self.procgen_map_maxnum
+            )
+            self.walls, self.door_connections = _compute_walls_and_door_connections(
+                self.rooms, self.doors
+            )
+            all_lo = np.min([r[0] for r in self.rooms], axis=0)
+            all_hi = np.max([r[1] for r in self.rooms], axis=0)
+            self.low_bound = np.array(all_lo, dtype=np.float64)
+            self.high_bound = np.array(all_hi, dtype=np.float64)
+            # Invalidate cached surfaces (geometry changed)
+            self._screen_ego = None
+            self._screen_full = None
+            self._screen_floor = None
+
+        self._state = self._sample_valid_position()
+
+        if self.is_manipulation:
+            # Object to pick, target = drop-off (always visible)
+            self._object_pos = self._sample_valid_position()
+            self._target = self._sample_valid_position()
+            for _ in range(50):
+                if (np.linalg.norm(self._target - self._state) > 1.0 and
+                    np.linalg.norm(self._object_pos - self._state) > 0.5 and
+                    np.linalg.norm(self._target - self._object_pos) > 1.0):
+                    break
+                self._object_pos = self._sample_valid_position()
+                self._target = self._sample_valid_position()
+            if self.unseen_targ:
+                n_possible = int(self._np_random.integers(2, 7))
+                possible = []
+                for _ in range(n_possible):
+                    p = self._sample_valid_position()
+                    possible.append(tuple(p))
+                obj_idx = int(self._np_random.integers(0, len(possible)))
+                self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
+                self._possible_locations = possible
+            else:
+                self._possible_locations = None
+            self._arm_angle = 0.0
+            self._elbow_angle = 0.0
+            self._gripper_angle = 0.0
+            self._holding = False
+        else:
+            self._object_pos = None
+            self._target = self._sample_valid_position()
+            for _ in range(50):
+                if np.linalg.norm(self._target - self._state) > 1.0:
+                    break
+                self._target = self._sample_valid_position()
+            if self.unseen_targ:
+                n_possible = int(self._np_random.integers(2, 7))
+                possible = []
+                for _ in range(n_possible):
+                    p = self._sample_valid_position()
+                    possible.append(tuple(p))
+                target_idx = int(self._np_random.integers(0, len(possible)))
+                self._target = np.array(possible[target_idx], dtype=np.float64)
+                self._possible_locations = possible
+            else:
+                self._possible_locations = None
+
+        self._step_count = 0
+        self._prev_state = self._state.copy()
+
+        obs = self._get_observation()
+        return obs.astype(np.float32), {}
+
+    def step(self, action):
+        self._prev_state = self._state.copy()
+        action = np.asarray(action, dtype=np.float64)
+        if self.is_manipulation:
+            action = np.clip(action, [-1, -1, -1, -1, -1, 0], [1, 1, 1, 1, 1, 1])
+            dx, dy = action[:2] * self.action_scale * self.movement_step_size
+            d_arm, d_elbow, d_gripper = action[2:5] * 0.15
+            suction = action[5]  # 1 = suction on (hold to carry), 0 = release
+        else:
+            action = np.clip(action[:2], -1.0, 1.0)
+            dx, dy = action * self.action_scale * self.movement_step_size
+
+        new_pos = self._state + np.array([dx, dy])
+
+        # Clamp to world bounds
+        new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
+
+        # Wall collision
+        if self._wall_collides(self._state, new_pos):
+            new_pos = self._state.copy()
+
+        # Must be inside a room
+        if not self._point_in_some_room(new_pos):
+            new_pos = self._state.copy()
+
+        # Object collision when not holding (robot cannot push object)
+        if self.is_manipulation and not self._holding:
+            obj_dist = _point_to_segment_dist(
+                self._object_pos, self._state, new_pos
+            )
+            if obj_dist < self.robot_radius + self.object_radius:
+                new_pos = self._state.copy()
+
+        if self.is_manipulation:
+            new_arm = (self._arm_angle + d_arm) % (2 * np.pi)
+            new_elbow = np.clip(self._elbow_angle + d_elbow, -np.pi * 0.8, np.pi * 0.8)
+            arm_collides = self._arm_collides_with_walls(
+                arm_angle=new_arm, elbow_angle=new_elbow, base_pos=new_pos
+            )
+            if arm_collides:
+                # No movement at all when arm would collide with wall
+                pass
+            else:
+                self._state = new_pos
+                self._arm_angle = new_arm
+                self._elbow_angle = new_elbow
+                self._gripper_angle = (self._gripper_angle + d_gripper) % (2 * np.pi)
+        else:
+            self._state = new_pos
+
+        if self.is_manipulation:
+            gripper_pos = self._compute_gripper_pos()
+            grab_dist = self.object_radius + 0.08  # gripper must be close to object
+
+            if suction > 0.5:
+                if not self._holding and np.linalg.norm(gripper_pos - self._object_pos) < grab_dist:
+                    self._holding = True
+            else:
+                if self._holding:
+                    self._holding = False
+                    self._object_pos = gripper_pos.copy()
+
+            if self._holding:
+                self._object_pos = gripper_pos.copy()
+
+            # Success: object at drop-off target (robot need not be at target)
+            dist_obj_to_targ = np.linalg.norm(self._object_pos - self._target)
+            success = dist_obj_to_targ < self.success_threshold
+            reward = -dist_obj_to_targ
+            if success:
+                reward += 10.0
+        else:
+            dist = np.linalg.norm(self._target - self._state)
+            success = dist < self.success_threshold
+            reward = -dist
+            if success:
+                reward += 10.0
+
+        self._step_count += 1
+        terminated = success or self._step_count >= self.max_steps
+        truncated = False
+
+        obs = self._get_observation()
+        info = {"is_success": success, "distance": float(np.linalg.norm(self._target - (self._object_pos if self.is_manipulation else self._state)))}
+
+        return obs.astype(np.float32), float(reward), terminated, truncated, info
+
+    def get_state(self):
+        """Return full state for planning/rollout. When manipulation: [robot, object, target]."""
+        if self.is_manipulation:
+            return np.concatenate([self._state, self._object_pos, self._target]).astype(np.float64)
+        return np.concatenate([self._state, self._target]).astype(np.float64)
+
+    def get_possible_locations(self):
+        """When unseen_targ, return list of (x,y) possible target locations."""
+        return list(self._possible_locations) if self._possible_locations else []
+
+    def _downsample(self, img, target_size):
+        """Downsample img (H,W,3) to target_size x target_size via 2x2 block averaging."""
+        h, w = img.shape[:2]
+        if h == target_size and w == target_size:
+            return img.astype(np.float32)
+        # Block average: reshape and mean over 2x2 blocks
+        scale = h // target_size
+        if scale <= 1:
+            return img.astype(np.float32)
+        new_h, new_w = target_size, target_size
+        img = img[: new_h * scale, : new_w * scale]
+        img = img.reshape(new_h, scale, new_w, scale, 3).mean(axis=(1, 3))
+        return img.astype(np.float32)
+
+    def _get_observation(self):
+        """Concatenate egocentric, full map, and floorplan (obs at obs_size, downsampled)."""
+        ego = self._render_egocentric()
+        full = self._render_full_map()
+        floor = self._render_floorplan()
+        ego_obs = self._downsample(ego, self.obs_size)
+        full_obs = self._downsample(full, self.obs_size)
+        floor_obs = self._downsample(floor, self.floorplan_size)
+        return np.concatenate([ego_obs.flatten(), full_obs.flatten(), floor_obs.flatten()])
+
+    def _world_to_ego_pixel(self, pos):
+        """Map world pos to pixel in egocentric view (robot at center, range view_range)."""
+        sx = self.img_size
+        rel = pos - self._state
+        px = int((rel[0] / self.view_range + 1) * 0.5 * (sx - 2) + 1)
+        py = int((1 - (rel[1] / self.view_range + 1) * 0.5) * (sx - 2) + 1)
+        return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
+
+    def _world_to_full_pixel(self, pos):
+        """Map world pos to pixel in full map view."""
+        sx = self.img_size
+        rx = (pos[0] - self.low_bound[0]) / (self.high_bound[0] - self.low_bound[0] + 1e-9)
+        ry = (pos[1] - self.low_bound[1]) / (self.high_bound[1] - self.low_bound[1] + 1e-9)
+        px = int(rx * (sx - 2) + 1)
+        py = int((1 - ry) * (sx - 2) + 1)
+        return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
+
+    def _world_to_floorplan_pixel(self, pos):
+        """Map world pos to pixel in floorplan view."""
+        fs = self.floorplan_size
+        rx = (pos[0] - self.low_bound[0]) / (self.high_bound[0] - self.low_bound[0] + 1e-9)
+        ry = (pos[1] - self.low_bound[1]) / (self.high_bound[1] - self.low_bound[1] + 1e-9)
+        px = int(rx * (fs - 2) + 1)
+        py = int((1 - ry) * (fs - 2) + 1)
+        return (np.clip(px, 0, fs - 1), np.clip(py, 0, fs - 1))
+
+    def _draw_arm_on_surface(self, screen, world_to_pixel_fn, line_w=2):
+        """Draw arm - simple two-segment lines (manipulation only)."""
+        import pygame
+        elbow_x = self._state[0] + self.arm_len_upper * np.cos(self._arm_angle)
+        elbow_y = self._state[1] + self.arm_len_upper * np.sin(self._arm_angle)
+        gripper_pos = self._compute_gripper_pos()
+        p0 = world_to_pixel_fn(self._state)
+        p_elbow = world_to_pixel_fn(np.array([elbow_x, elbow_y]))
+        p1 = world_to_pixel_fn(gripper_pos)
+        pygame.draw.line(screen, (120, 125, 135), p0, p_elbow, max(1, line_w))
+        pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
+
+    def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0):
+        """Draw mixture-of-Gaussians prior as blurred circles at possible locations."""
+        import pygame
+        for (cx, cy) in self._possible_locations:
+            center = world_to_pixel_fn(np.array([cx, cy]))
+            r_max = max(4, int(radius_scale * 8))
+            for r in range(r_max, 0, -2):
+                alpha = int(40 * np.exp(-(r / r_max) ** 2))
+                if alpha < 5:
+                    continue
+                s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+                s.fill((0, 0, 0, 0))
+                pygame.draw.circle(s, (200, 130, 70), (r + 1, r + 1), r)
+                s.set_alpha(alpha)
+                screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
+
+    def _render_egocentric(self):
+        _ensure_pygame()
+        import pygame
+
+        sx = self.img_size
+        if self._screen_ego is None or self._screen_ego.get_width() != sx:
+            self._screen_ego = pygame.Surface((sx, sx))
+
+        screen = self._screen_ego
+        screen.fill((22, 24, 28))  # Dark background
+
+        # Plain solid floor per room (higher contrast)
+        room_colors = [(72, 76, 84), (62, 66, 74)]
+        for ri, room in enumerate(self.rooms):
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            p_tl = self._world_to_ego_pixel(np.array([x_lo, y_hi]))
+            p_br = self._world_to_ego_pixel(np.array([x_hi, y_lo]))
+            x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+            y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
+            if rect.width > 0 and rect.height > 0:
+                pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
+
+        # Door openings (light indicator)
+        for door in self.doors:
+            (d0, d1) = door
+            pd0 = self._world_to_ego_pixel(np.array(d0))
+            pd1 = self._world_to_ego_pixel(np.array(d1))
+            pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 2)
+        # Walls - thin to avoid overlap
+        wall_w = 2
+        for wall in self.walls:
+            (w0, w1) = wall
+            p0 = self._world_to_ego_pixel(np.array(w0))
+            p1 = self._world_to_ego_pixel(np.array(w1))
+            pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
+
+        # Target / object / prior (only when close enough - not at edge of screen)
+        inner_frac = 0.75
+        if self.is_manipulation:
+            targ_dist = np.linalg.norm(self._target - self._state)
+            if targ_dist < self.view_range * inner_frac:
+                pt = self._world_to_ego_pixel(self._target)
+                r = max(4, sx // 10)
+                for i in range(3, 0, -1):
+                    ri = r * i // 3
+                    c = (50, 200, 50) if i % 2 == 1 else (255, 255, 255)
+                    pygame.draw.circle(screen, c, pt, ri)
+                pygame.draw.circle(screen, (0, 180, 0), pt, max(1, r // 6))
+            if self._holding:
+                obj_pos = self._compute_gripper_pos()
+            else:
+                obj_pos = self._object_pos
+            if np.linalg.norm(obj_pos - self._state) < self.view_range * inner_frac:
+                po = self._world_to_ego_pixel(obj_pos)
+                r_obj = max(6, sx // 11)
+                pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
+                pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
+        else:
+            targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
+            if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
+                pt = self._world_to_ego_pixel(self._target)
+                r = max(4, sx // 10)
+                for i in range(3, 0, -1):
+                    ri = r * i // 3
+                    c = (255, 50, 50) if i % 2 == 1 else (255, 255, 255)
+                    pygame.draw.circle(screen, c, pt, ri)
+                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 6))
+
+        # Metallic bot - round body, eyes centered on head, pupils follow travel direction
+        cx, cy = sx // 2, sx // 2
+        r_body = max(4, sx // 12)
+        pygame.draw.circle(screen, (45, 48, 52), (cx + 1, cy + 1), r_body)
+        pygame.draw.circle(screen, (140, 145, 155), (cx, cy), r_body)
+        pygame.draw.circle(screen, (195, 200, 210), (cx - 1, cy - 1), max(2, r_body - 2))
+        eye_off = r_body // 4  # eyes closer together, more centered on head
+        eye_r = max(2, r_body // 4)
+        pygame.draw.circle(screen, (220, 225, 235), (cx - eye_off, cy - eye_off), eye_r)
+        pygame.draw.circle(screen, (220, 225, 235), (cx + eye_off, cy - eye_off), eye_r)
+        # Pupils start centered; offset in direction of past travel (world +y = up -> screen -y)
+        travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
+        n = np.linalg.norm(travel) + 1e-9
+        dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
+        if dy > 0:
+            dy *= 1.8  # cartoony: eyes drop even lower when going downward
+        p_off = max(1, eye_r * 2 // 3)  # larger offset for clearer direction
+        pl = (int(cx - eye_off + dx * p_off), int(cy - eye_off + dy * p_off))
+        pr_eye = (int(cx + eye_off + dx * p_off), int(cy - eye_off + dy * p_off))
+        pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
+        pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
+
+        if self.is_manipulation:
+            self._draw_arm_on_surface(screen, self._world_to_ego_pixel, line_w=2)
+
+        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
+        return np.clip(arr, 0, 255).astype(np.uint8)
+
+    def _render_full_map(self):
+        _ensure_pygame()
+        import pygame
+
+        sx = self.img_size
+        if self._screen_full is None or self._screen_full.get_width() != sx:
+            self._screen_full = pygame.Surface((sx, sx))
+
+        screen = self._screen_full
+        screen.fill((22, 24, 28))
+
+        # Plain solid floor per room (higher contrast)
+        room_colors = [(72, 76, 84), (62, 66, 74)]
+        for ri, room in enumerate(self.rooms):
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            p_tl = self._world_to_full_pixel(np.array([x_lo, y_hi]))
+            p_br = self._world_to_full_pixel(np.array([x_hi, y_lo]))
+            x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+            y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
+            if rect.width > 0 and rect.height > 0:
+                pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
+
+        # Door openings - draw as light lines to show passage locations
+        for door in self.doors:
+            (d0, d1) = door
+            pd0 = self._world_to_full_pixel(np.array(d0))
+            pd1 = self._world_to_full_pixel(np.array(d1))
+            # Light line to indicate "this is where you can pass"
+            pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 3)
+
+        # Walls - thin lines (1-2 px) to avoid overlap at corners
+        wall_w = 2
+        for wall in self.walls:
+            (w0, w1) = wall
+            p0 = self._world_to_full_pixel(np.array(w0))
+            p1 = self._world_to_full_pixel(np.array(w1))
+            pygame.draw.line(screen, (240, 242, 248), p0, p1, wall_w)
+
+        # Target / object / prior
+        pr = self._world_to_full_pixel(self._state)
+        r = max(3, sx // 16)
+        if self.is_manipulation:
+            pt = self._world_to_full_pixel(self._target)
+            pygame.draw.circle(screen, (40, 180, 40), pt, r)
+            pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+            pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
+            if self.unseen_targ and self._possible_locations:
+                self._draw_prior_on_surface(screen, self._world_to_full_pixel, radius_scale=sx / 32)
+        elif self.unseen_targ and self._possible_locations:
+            self._draw_prior_on_surface(screen, self._world_to_full_pixel, radius_scale=sx / 32)
+        else:
+            pt = self._world_to_full_pixel(self._target)
+            pygame.draw.circle(screen, (200, 40, 40), pt, r)
+            pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+            pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
+        # Metallic bot (no antennas) - eyes centered, pupils follow travel direction
+        pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r + 1)
+        pygame.draw.circle(screen, (140, 145, 155), pr, r + 1)
+        pygame.draw.circle(screen, (195, 200, 210), (pr[0] - 1, pr[1] - 1), r)
+        eye_r = max(2, r // 3)
+        eye_off = r // 4  # eyes closer together, more centered
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] - eye_off, pr[1] - eye_off), eye_r)
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] + eye_off, pr[1] - eye_off), eye_r)
+        travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
+        n = np.linalg.norm(travel) + 1e-9
+        dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
+        if dy > 0:
+            dy *= 1.8  # cartoony: eyes drop even lower when going downward
+        p_off = max(1, eye_r * 2 // 3)  # larger offset for clearer direction
+        pl = (int(pr[0] - eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
+        pr_eye = (int(pr[0] + eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
+        pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
+        pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
+
+        if self.is_manipulation:
+            self._draw_arm_on_surface(screen, self._world_to_full_pixel, line_w=2)
+
+        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
+        return np.clip(arr, 0, 255).astype(np.uint8)
+
+    def _render_floorplan(self):
+        _ensure_pygame()
+        import pygame
+
+        fs = self.floorplan_size
+        if self._screen_floor is None or self._screen_floor.get_width() != fs:
+            self._screen_floor = pygame.Surface((fs, fs))
+
+        screen = self._screen_floor
+        screen.fill((22, 24, 28))
+
+        room_colors = [(72, 76, 84), (62, 66, 74), (82, 86, 94), (92, 96, 104), (102, 106, 114)]
+        for ri, room in enumerate(self.rooms):
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            rx0, ry1 = self._world_to_floorplan_pixel(np.array([x_lo, y_lo]))
+            rx1, ry0 = self._world_to_floorplan_pixel(np.array([x_hi, y_hi]))
+            c = room_colors[ri % len(room_colors)]
+            pygame.draw.rect(screen, c, (rx0, ry0, max(1, rx1 - rx0), max(1, ry1 - ry0)))
+
+        for door in self.doors:
+            (d0, d1) = door
+            p0 = self._world_to_floorplan_pixel(np.array(d0))
+            p1 = self._world_to_floorplan_pixel(np.array(d1))
+            pygame.draw.line(screen, (200, 130, 70), p0, p1, 2)
+        for wall in self.walls:
+            (w0, w1) = wall
+            p0 = self._world_to_floorplan_pixel(np.array(w0))
+            p1 = self._world_to_floorplan_pixel(np.array(w1))
+            pygame.draw.line(screen, (200, 200, 200), p0, p1, 1)
+
+        pr = self._world_to_floorplan_pixel(self._state)
+        if self.is_manipulation:
+            pt = self._world_to_floorplan_pixel(self._target)
+            pygame.draw.circle(screen, (40, 180, 40), pt, 3)
+            pygame.draw.circle(screen, (255, 255, 255), pt, 2)
+            pygame.draw.circle(screen, (0, 150, 0), pt, 1)
+            if self.unseen_targ and self._possible_locations:
+                self._draw_prior_on_surface(screen, self._world_to_floorplan_pixel, radius_scale=2.0)
+        elif self.unseen_targ and self._possible_locations:
+            self._draw_prior_on_surface(screen, self._world_to_floorplan_pixel, radius_scale=2.0)
+        else:
+            pt = self._world_to_floorplan_pixel(self._target)
+            pygame.draw.circle(screen, (200, 40, 40), pt, 3)
+            pygame.draw.circle(screen, (255, 255, 255), pt, 2)
+            pygame.draw.circle(screen, (255, 0, 0), pt, 1)
+        pygame.draw.circle(screen, (140, 145, 155), pr, 2)
+        if self.is_manipulation:
+            self._draw_arm_on_surface(screen, self._world_to_floorplan_pixel, line_w=1)
+
+        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
+        return np.clip(arr, 0, 255).astype(np.uint8)
+
+    def render(self, obs_res=False):
+        """Return both images side by side. obs_res=True returns downsampled (obs_size)."""
+        ego = self._render_egocentric()
+        full = self._render_full_map()
+        if obs_res and self.img_size != self.obs_size:
+            ego = self._downsample(ego, self.obs_size).astype(np.uint8)
+            full = self._downsample(full, self.obs_size).astype(np.uint8)
+        return np.concatenate([ego, full], axis=1).astype(np.uint8)
+
+    def close(self):
+        self._screen_ego = None
+        self._screen_full = None
+        self._screen_floor = None
+
+
+if __name__ == "__main__":
+    # Quick smoke test
+    env = Nav2DRoomsEnv(max_steps=10)
+    obs, _ = env.reset(seed=0)
+    print("obs shape:", obs.shape, "state:", env.get_state())
+    for _ in range(5):
+        obs, r, term, trunc, info = env.step(env.action_space.sample())
+    print("after 5 steps:", env.get_state(), "reward:", r)
+    frame = env.render()
+    print("render shape:", frame.shape)
