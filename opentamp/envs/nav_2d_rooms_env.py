@@ -505,7 +505,18 @@ class Nav2DRoomsEnv(gym.Env):
             self._screen_full = None
             self._screen_floor = None
 
-        self._state = self._sample_valid_position()
+        if self.is_manipulation:
+            for _ in range(200):
+                candidate = self._sample_valid_position()
+                if not self._arm_collides_with_walls(
+                    arm_angle=0.0, elbow_angle=0.0, base_pos=candidate
+                ):
+                    self._state = candidate
+                    break
+            else:
+                self._state = self._sample_valid_position()
+        else:
+            self._state = self._sample_valid_position()
 
         if self.is_manipulation:
             # Object to pick, target = drop-off (always visible)
