@@ -657,10 +657,87 @@ class Nav2DRoomsEnv(gym.Env):
         return obs.astype(np.float32), float(reward), terminated, truncated, info
 
     def get_state(self):
-        """Return full state for planning/rollout. When manipulation: [robot, object, target]."""
+        """Return full state for planning/rollout. Includes pose and map (rooms, doors).
+        Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...]
+        Manipulation: robot, object, target. Nav: robot, target. Map appended for reset_to_state."""
         if self.is_manipulation:
-            return np.concatenate([self._state, self._object_pos, self._target]).astype(np.float64)
-        return np.concatenate([self._state, self._target]).astype(np.float64)
+            pose = np.concatenate([self._state, self._object_pos, self._target])
+        else:
+            pose = np.concatenate([self._state, self._target])
+        n_rooms = len(self.rooms)
+        n_doors = len(self.doors)
+        rooms_flat = np.array(
+            [[r[0][0], r[0][1], r[1][0], r[1][1]] for r in self.rooms],
+            dtype=np.float64,
+        ).flatten()
+        doors_flat = np.array(
+            [[d[0][0], d[0][1], d[1][0], d[1][1]] for d in self.doors],
+            dtype=np.float64,
+        ).flatten()
+        map_part = np.concatenate(
+            [[float(n_rooms), float(n_doors)], rooms_flat, doors_flat]
+        )
+        return np.concatenate([pose, map_part]).astype(np.float64)
+
+    def reset_to_state(self, state):
+        """Reset to a specific state. If state includes map (rooms, doors), restores map too.
+        Accepts short state [robot, object?, target] or full state with map appended."""
+        state = np.asarray(state, dtype=np.float64)
+        pose_len = 6 if self.is_manipulation else 4
+        pose = state[:pose_len]
+        self._state = pose[:2].copy()
+        if self.is_manipulation:
+            self._object_pos = pose[2:4].copy()
+            self._target = pose[4:6].copy()
+        else:
+            self._target = pose[2:4].copy()
+        self._prev_state = self._state.copy()
+        self._step_count = 0
+        if self.is_manipulation:
+            self._arm_angle = 0.0
+            self._elbow_angle = 0.0
+            self._gripper_angle = 0.0
+            self._holding = False
+        self._possible_locations = None
+
+        if len(state) >= pose_len + 2:
+            n_rooms = int(state[pose_len])
+            n_doors = int(state[pose_len + 1])
+            expected_len = pose_len + 2 + n_rooms * 4 + n_doors * 4
+            if n_rooms > 0 and n_doors >= 0 and len(state) >= expected_len:
+                rooms_flat = state[pose_len + 2 : pose_len + 2 + n_rooms * 4]
+                doors_flat = state[
+                    pose_len + 2 + n_rooms * 4 : pose_len + 2 + n_rooms * 4 + n_doors * 4
+                ]
+                rooms = [
+                    (
+                        (float(rooms_flat[i * 4]), float(rooms_flat[i * 4 + 1])),
+                        (float(rooms_flat[i * 4 + 2]), float(rooms_flat[i * 4 + 3])),
+                    )
+                    for i in range(n_rooms)
+                ]
+                doors = [
+                    (
+                        (float(doors_flat[i * 4]), float(doors_flat[i * 4 + 1])),
+                        (float(doors_flat[i * 4 + 2]), float(doors_flat[i * 4 + 3])),
+                    )
+                    for i in range(n_doors)
+                ]
+                self.rooms = [tuple(r) for r in rooms]
+                self.doors = [tuple(d) for d in doors]
+                self.walls, self.door_connections = _compute_walls_and_door_connections(
+                    self.rooms, self.doors
+                )
+                all_lo = np.min([r[0] for r in self.rooms], axis=0)
+                all_hi = np.max([r[1] for r in self.rooms], axis=0)
+                self.low_bound = np.array(all_lo, dtype=np.float64)
+                self.high_bound = np.array(all_hi, dtype=np.float64)
+                self._screen_ego = None
+                self._screen_full = None
+                self._screen_floor = None
+
+        obs = self._get_observation()
+        return obs.astype(np.float32), {}
 
     def get_possible_locations(self):
         """When unseen_targ, return list of (x,y) possible target locations."""
