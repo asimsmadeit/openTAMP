@@ -603,7 +603,10 @@ class Nav2DRoomsEnv(gym.Env):
 
     def get_episode_metrics(self):
         """Episode metrics for rppo_baseline tensorboard logging."""
-        return {"success": 1.0 if self._last_episode_success else 0.0}
+        return {
+            "success": 1.0 if self._last_episode_success else 0.0,
+            "final_dist_to_target": self._last_episode_final_dist,
+        }
 
     def step(self, action):
         # Distance before step (for reward = prev_dist - curr_dist)
@@ -720,6 +723,7 @@ class Nav2DRoomsEnv(gym.Env):
         truncated = False
         if terminated:
             self._last_episode_success = success
+            self._last_episode_final_dist = float(curr_dist)
 
         self._curr_dist_to_target = float(curr_dist)
 
