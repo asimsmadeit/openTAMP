@@ -7,7 +7,7 @@ Map is defined by:
 
 Default: two rooms (0,0)-(8,8) and (8,0)-(16,8), door at (8,3)-(8,5).
 
-Observation: concatenation of [egocentric view, full map view, coarse floorplan].
+Observation: concatenation of [egocentric view, full map view].
 """
 
 from __future__ import annotations
@@ -326,7 +326,7 @@ class Nav2DRoomsEnv(gym.Env):
 
     Map: rooms (axis-aligned rectangles) + doors (axis-aligned intervals).
     Robot navigates to reach a target object. Observation is a concatenation of
-    egocentric view (range 2), full map view, and coarse floorplan.
+    egocentric view (range 2) and full map view.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
@@ -340,7 +340,6 @@ class Nav2DRoomsEnv(gym.Env):
         view_range=2.0,
         img_size=128,
         obs_size=64,
-        floorplan_size=32,
         action_scale=1.0,
         movement_step_size=0.1,
         robot_radius=0.15,
@@ -348,6 +347,7 @@ class Nav2DRoomsEnv(gym.Env):
         unseen_targ=True,
         ego_targ_visible_range=2.0,
         is_manipulation=False,
+        num_obstacles=0,
         seed=None,
     ):
         super().__init__()
@@ -355,13 +355,14 @@ class Nav2DRoomsEnv(gym.Env):
         self.unseen_targ = unseen_targ
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
+        assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
+        self.num_obstacles = num_obstacles if is_manipulation else 0
         self.rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
         self.doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
         self.max_steps = max_steps
         self.view_range = view_range
         self.img_size = img_size
         self.obs_size = obs_size
-        self.floorplan_size = floorplan_size
         self.action_scale = action_scale
         self.movement_step_size = movement_step_size
         self.robot_radius = robot_radius
@@ -377,8 +378,8 @@ class Nav2DRoomsEnv(gym.Env):
         self.low_bound = np.array(all_lo, dtype=np.float64)
         self.high_bound = np.array(all_hi, dtype=np.float64)
 
-        # Observation: 3 images at obs_size (downsampled), floorplan at floorplan_size
-        obs_pixels = 3 * (obs_size * obs_size * 3) + (floorplan_size * floorplan_size * 3)
+        # Observation: 2 images at obs_size (downsampled)
+        obs_pixels = 2 * (obs_size * obs_size * 3)
         self.observation_space = spaces.Box(
             low=0.0, high=255.0, shape=(obs_pixels,), dtype=np.float32
         )
@@ -393,6 +394,7 @@ class Nav2DRoomsEnv(gym.Env):
             self.arm_len_upper = 0.4
             self.arm_len_lower = 0.35
             self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
+            self.obstacle_radius = 0.10  # red obstacles, slightly smaller than object
         else:
             self.action_space = spaces.Box(
                 low=np.array([-1.0, -1.0]),
@@ -404,6 +406,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._state = None
         self._target = None
         self._object_pos = None  # object to pick (manipulation only)
+        self._obstacle_positions = None  # list of (x,y) when num_obstacles > 0
+        self._holding_obstacle_idx = None  # which obstacle held, or None
         self._possible_locations = None  # list of (x,y) when unseen_targ
         self._arm_angle = 0.0
         self._elbow_angle = 0.0
@@ -415,7 +419,6 @@ class Nav2DRoomsEnv(gym.Env):
         # Cached surfaces for efficiency
         self._screen_ego = None
         self._screen_full = None
-        self._screen_floor = None
 
     def _sample_valid_position(self):
         """Sample a position inside some room."""
@@ -425,6 +428,14 @@ class Nav2DRoomsEnv(gym.Env):
         x = self.np_random.uniform(x_lo + margin, x_hi - margin)
         y = self.np_random.uniform(y_lo + margin, y_hi - margin)
         return np.array([x, y], dtype=np.float64)
+
+    def _sample_valid_position_avoiding(self, avoid_positions, min_dist=0.5):
+        """Sample position inside a room, avoiding positions in avoid_positions."""
+        for _ in range(100):
+            p = self._sample_valid_position()
+            if all(np.linalg.norm(p - a) >= min_dist for a in avoid_positions):
+                return p
+        return self._sample_valid_position()
 
     def _point_in_some_room(self, p):
         for room in self.rooms:
@@ -503,7 +514,6 @@ class Nav2DRoomsEnv(gym.Env):
             # Invalidate cached surfaces (geometry changed)
             self._screen_ego = None
             self._screen_full = None
-            self._screen_floor = None
 
         if self.is_manipulation:
             for _ in range(200):
@@ -544,8 +554,21 @@ class Nav2DRoomsEnv(gym.Env):
             self._elbow_angle = 0.0
             self._gripper_angle = 0.0
             self._holding = False
+            self._holding_obstacle_idx = None
+            if self.num_obstacles > 0:
+                avoid = [self._state, self._object_pos, self._target]
+                self._obstacle_positions = []
+                for _ in range(self.num_obstacles):
+                    p = self._sample_valid_position_avoiding(
+                        avoid, min_dist=self.robot_radius + self.obstacle_radius + 0.15
+                    )
+                    self._obstacle_positions.append(p.copy())
+                    avoid.append(p)
+            else:
+                self._obstacle_positions = []
         else:
             self._object_pos = None
+            self._obstacle_positions = []
             self._target = self._sample_valid_position()
             for _ in range(50):
                 if np.linalg.norm(self._target - self._state) > 1.0:
@@ -602,6 +625,16 @@ class Nav2DRoomsEnv(gym.Env):
             if obj_dist < self.robot_radius + self.object_radius:
                 new_pos = self._state.copy()
 
+        # Obstacle collision: robot cannot move through obstacles (unless holding one)
+        if self.is_manipulation and self._obstacle_positions:
+            for i, obs_pos in enumerate(self._obstacle_positions):
+                if self._holding_obstacle_idx == i:
+                    continue
+                obs_dist = _point_to_segment_dist(obs_pos, self._state, new_pos)
+                if obs_dist < self.robot_radius + self.obstacle_radius:
+                    new_pos = self._state.copy()
+                    break
+
         if self.is_manipulation:
             new_arm = (self._arm_angle + d_arm) % (2 * np.pi)
             new_elbow = np.clip(self._elbow_angle + d_elbow, -np.pi * 0.8, np.pi * 0.8)
@@ -621,18 +654,34 @@ class Nav2DRoomsEnv(gym.Env):
 
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
-            grab_dist = self.object_radius + 0.08  # gripper must be close to object
+            grab_dist_obj = self.object_radius + 0.08
+            grab_dist_obs = self.obstacle_radius + 0.08
 
             if suction > 0.5:
-                if not self._holding and np.linalg.norm(gripper_pos - self._object_pos) < grab_dist:
-                    self._holding = True
+                if not self._holding:
+                    if np.linalg.norm(gripper_pos - self._object_pos) < grab_dist_obj:
+                        self._holding = True
+                        self._holding_obstacle_idx = None
+                    elif self._obstacle_positions:
+                        for i, obs_pos in enumerate(self._obstacle_positions):
+                            if np.linalg.norm(gripper_pos - obs_pos) < grab_dist_obs:
+                                self._holding = True
+                                self._holding_obstacle_idx = i
+                                break
             else:
                 if self._holding:
+                    if self._holding_obstacle_idx is not None:
+                        self._obstacle_positions[self._holding_obstacle_idx] = gripper_pos.copy()
+                    else:
+                        self._object_pos = gripper_pos.copy()
                     self._holding = False
-                    self._object_pos = gripper_pos.copy()
+                    self._holding_obstacle_idx = None
 
             if self._holding:
-                self._object_pos = gripper_pos.copy()
+                if self._holding_obstacle_idx is not None:
+                    self._obstacle_positions[self._holding_obstacle_idx] = gripper_pos.copy()
+                else:
+                    self._object_pos = gripper_pos.copy()
 
             # Success: object at drop-off target (robot need not be at target)
             dist_obj_to_targ = np.linalg.norm(self._object_pos - self._target)
@@ -698,12 +747,16 @@ class Nav2DRoomsEnv(gym.Env):
             self._elbow_angle = 0.0
             self._gripper_angle = 0.0
             self._holding = False
+            self._holding_obstacle_idx = None
+            self._obstacle_positions = []
         self._possible_locations = None
 
+        map_end = pose_len
         if len(state) >= pose_len + 2:
             n_rooms = int(state[pose_len])
             n_doors = int(state[pose_len + 1])
-            expected_len = pose_len + 2 + n_rooms * 4 + n_doors * 4
+            map_end = pose_len + 2 + n_rooms * 4 + n_doors * 4
+            expected_len = map_end
             if n_rooms > 0 and n_doors >= 0 and len(state) >= expected_len:
                 rooms_flat = state[pose_len + 2 : pose_len + 2 + n_rooms * 4]
                 doors_flat = state[
@@ -734,7 +787,16 @@ class Nav2DRoomsEnv(gym.Env):
                 self.high_bound = np.array(all_hi, dtype=np.float64)
                 self._screen_ego = None
                 self._screen_full = None
-                self._screen_floor = None
+
+            # Obstacles (manipulation only, after map)
+            if self.is_manipulation and len(state) >= map_end + 1:
+                n_obs = int(state[map_end])
+                if n_obs > 0 and len(state) >= map_end + 1 + n_obs * 2:
+                    obs_flat = state[map_end + 1 : map_end + 1 + n_obs * 2]
+                    self._obstacle_positions = [
+                        np.array([obs_flat[i * 2], obs_flat[i * 2 + 1]], dtype=np.float64)
+                        for i in range(n_obs)
+                    ]
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
@@ -758,14 +820,16 @@ class Nav2DRoomsEnv(gym.Env):
         return img.astype(np.float32)
 
     def _get_observation(self):
-        """Concatenate egocentric, full map, and floorplan (obs at obs_size, downsampled)."""
+        """Two-image obs for PPO baseline: [full_map, egocentric] in CHW format, flattened.
+        Matches FloorplanEnvTworoom / PairImageFusionCNNFeatureExtractor convention."""
         ego = self._render_egocentric()
         full = self._render_full_map()
-        floor = self._render_floorplan()
-        ego_obs = self._downsample(ego, self.obs_size)
-        full_obs = self._downsample(full, self.obs_size)
-        floor_obs = self._downsample(floor, self.floorplan_size)
-        return np.concatenate([ego_obs.flatten(), full_obs.flatten(), floor_obs.flatten()])
+        ego_obs = self._downsample(ego, self.obs_size)  # (H,W,C)
+        full_obs = self._downsample(full, self.obs_size)  # (H,W,C)
+        # Transpose HWC -> CHW, then flatten; order [full, ego] per floorplan_env_tworoom
+        full_chw = full_obs.transpose(2, 0, 1).astype(np.float32).flatten()
+        ego_chw = ego_obs.transpose(2, 0, 1).astype(np.float32).flatten()
+        return np.concatenate([full_chw, ego_chw])
 
     def _world_to_ego_pixel(self, pos):
         """Map world pos to pixel in egocentric view (robot at center, range view_range)."""
@@ -783,15 +847,6 @@ class Nav2DRoomsEnv(gym.Env):
         px = int(rx * (sx - 2) + 1)
         py = int((1 - ry) * (sx - 2) + 1)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
-
-    def _world_to_floorplan_pixel(self, pos):
-        """Map world pos to pixel in floorplan view."""
-        fs = self.floorplan_size
-        rx = (pos[0] - self.low_bound[0]) / (self.high_bound[0] - self.low_bound[0] + 1e-9)
-        ry = (pos[1] - self.low_bound[1]) / (self.high_bound[1] - self.low_bound[1] + 1e-9)
-        px = int(rx * (fs - 2) + 1)
-        py = int((1 - ry) * (fs - 2) + 1)
-        return (np.clip(px, 0, fs - 1), np.clip(py, 0, fs - 1))
 
     def _draw_arm_on_surface(self, screen, world_to_pixel_fn, line_w=2):
         """Draw arm - simple two-segment lines (manipulation only)."""
@@ -889,6 +944,15 @@ class Nav2DRoomsEnv(gym.Env):
                     c = (255, 50, 50) if i % 2 == 1 else (255, 255, 255)
                     pygame.draw.circle(screen, c, pt, ri)
                 pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 6))
+
+        # Obstacles: red circles, visible only in egocentric view when in range
+        if self.is_manipulation and self._obstacle_positions:
+            for obs_pos in self._obstacle_positions:
+                if np.linalg.norm(obs_pos - self._state) < self.view_range * inner_frac:
+                    po = self._world_to_ego_pixel(obs_pos)
+                    r_obs = max(5, sx // 12)
+                    pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
+                    pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
 
         # Metallic bot - round body, eyes centered on head, pupils follow travel direction
         cx, cy = sx // 2, sx // 2
@@ -999,58 +1063,6 @@ class Nav2DRoomsEnv(gym.Env):
         arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
         return np.clip(arr, 0, 255).astype(np.uint8)
 
-    def _render_floorplan(self):
-        _ensure_pygame()
-        import pygame
-
-        fs = self.floorplan_size
-        if self._screen_floor is None or self._screen_floor.get_width() != fs:
-            self._screen_floor = pygame.Surface((fs, fs))
-
-        screen = self._screen_floor
-        screen.fill((22, 24, 28))
-
-        room_colors = [(72, 76, 84), (62, 66, 74), (82, 86, 94), (92, 96, 104), (102, 106, 114)]
-        for ri, room in enumerate(self.rooms):
-            (x_lo, y_lo), (x_hi, y_hi) = room
-            rx0, ry1 = self._world_to_floorplan_pixel(np.array([x_lo, y_lo]))
-            rx1, ry0 = self._world_to_floorplan_pixel(np.array([x_hi, y_hi]))
-            c = room_colors[ri % len(room_colors)]
-            pygame.draw.rect(screen, c, (rx0, ry0, max(1, rx1 - rx0), max(1, ry1 - ry0)))
-
-        for door in self.doors:
-            (d0, d1) = door
-            p0 = self._world_to_floorplan_pixel(np.array(d0))
-            p1 = self._world_to_floorplan_pixel(np.array(d1))
-            pygame.draw.line(screen, (200, 130, 70), p0, p1, 2)
-        for wall in self.walls:
-            (w0, w1) = wall
-            p0 = self._world_to_floorplan_pixel(np.array(w0))
-            p1 = self._world_to_floorplan_pixel(np.array(w1))
-            pygame.draw.line(screen, (200, 200, 200), p0, p1, 1)
-
-        pr = self._world_to_floorplan_pixel(self._state)
-        if self.is_manipulation:
-            pt = self._world_to_floorplan_pixel(self._target)
-            pygame.draw.circle(screen, (40, 180, 40), pt, 3)
-            pygame.draw.circle(screen, (255, 255, 255), pt, 2)
-            pygame.draw.circle(screen, (0, 150, 0), pt, 1)
-            if self.unseen_targ and self._possible_locations:
-                self._draw_prior_on_surface(screen, self._world_to_floorplan_pixel, radius_scale=2.0)
-        elif self.unseen_targ and self._possible_locations:
-            self._draw_prior_on_surface(screen, self._world_to_floorplan_pixel, radius_scale=2.0)
-        else:
-            pt = self._world_to_floorplan_pixel(self._target)
-            pygame.draw.circle(screen, (200, 40, 40), pt, 3)
-            pygame.draw.circle(screen, (255, 255, 255), pt, 2)
-            pygame.draw.circle(screen, (255, 0, 0), pt, 1)
-        pygame.draw.circle(screen, (140, 145, 155), pr, 2)
-        if self.is_manipulation:
-            self._draw_arm_on_surface(screen, self._world_to_floorplan_pixel, line_w=1)
-
-        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
-        return np.clip(arr, 0, 255).astype(np.uint8)
-
     def render(self, obs_res=False):
         """Return both images side by side. obs_res=True returns downsampled (obs_size)."""
         ego = self._render_egocentric()
@@ -1063,7 +1075,6 @@ class Nav2DRoomsEnv(gym.Env):
     def close(self):
         self._screen_ego = None
         self._screen_full = None
-        self._screen_floor = None
 
 
 if __name__ == "__main__":

@@ -262,6 +262,13 @@ def main():
         action="store_true",
         help="Manipulation mode: pick object, bring to target (arm + gripper)",
     )
+    parser.add_argument(
+        "--num_obstacles",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Number of red obstacles (manipulation only): invisible on map, visible in ego, must grab to move",
+    )
     args = parser.parse_args()
 
     env = Nav2DRoomsEnv(
@@ -269,6 +276,7 @@ def main():
         procgen_map_maxnum=args.procgen,
         unseen_targ=args.unseen_targ,
         is_manipulation=args.is_manipulation,
+        num_obstacles=args.num_obstacles,
         movement_step_size=args.path_step_size if args.path else 0.1,
     )
 
@@ -296,7 +304,8 @@ def main():
         print(f"\n--- GIF {gif_idx + 1}/{args.num_gifs} ---")
         print(f"Nav2DRoomsEnv: {len(env.rooms)} rooms, {len(env.doors)} doors" +
               (f" (procgen max={args.procgen})" if args.procgen else "") +
-              (" [manipulation]" if env.is_manipulation else ""))
+              (" [manipulation]" if env.is_manipulation else "") +
+              (f" {env.num_obstacles} obstacles" if env.num_obstacles else ""))
         print(f"Robot start: {start}")
         if env.is_manipulation:
             if args.unseen_targ and env.get_possible_locations():
