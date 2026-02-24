@@ -344,7 +344,7 @@ class Nav2DRoomsEnv(gym.Env):
         rooms=None,
         doors=None,
         procgen_map_maxnum=None,
-        max_steps=400,
+        max_steps=600,
         view_range=2.0,
         img_size=128,
         obs_size=64,
@@ -1188,26 +1188,20 @@ class Nav2DRoomsEnv(gym.Env):
         self._screen_full.blit(self._full_static_cache[sx], (0, 0))
 
         screen = self._screen_full
-        r = max(3, sx // 16)
-        pr = full_pixel(self._state)
-        # Metallic bot (no antennas) - eyes centered, pupils follow travel direction
-        pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r + 1)
-        pygame.draw.circle(screen, (140, 145, 155), pr, r + 1)
-        pygame.draw.circle(screen, (195, 200, 210), (pr[0] - 1, pr[1] - 1), r)
-        eye_r = max(2, r // 3)
-        eye_off = r // 4  # eyes closer together, more centered
-        pygame.draw.circle(screen, (220, 225, 235), (pr[0] - eye_off, pr[1] - eye_off), eye_r)
-        pygame.draw.circle(screen, (220, 225, 235), (pr[0] + eye_off, pr[1] - eye_off), eye_r)
-        travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
-        n = np.linalg.norm(travel) + 1e-9
-        dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
-        if dy > 0:
-            dy *= 1.8  # cartoony: eyes drop even lower when going downward
-        p_off = max(1, eye_r * 2 // 3)  # larger offset for clearer direction
-        pl = (int(pr[0] - eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
-        pr_eye = (int(pr[0] + eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
-        pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
-        pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
+        # Highlight current room (robot location) with semi-transparent overlay so prior shows through
+        for ri, room in enumerate(self.rooms):
+            if _rect_contains_point(room, self._state):
+                (x_lo, y_lo), (x_hi, y_hi) = room
+                p_tl = full_pixel(np.array([x_lo, y_hi]))
+                p_br = full_pixel(np.array([x_hi, y_lo]))
+                x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+                y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+                rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
+                if rect.width > 0 and rect.height > 0:
+                    overlay = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+                    overlay.fill((240, 220, 100, 95))  # yellow highlight, ~37% opacity
+                    screen.blit(overlay, (rect.x, rect.y))
+                break
 
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, full_pixel, line_w=2)
