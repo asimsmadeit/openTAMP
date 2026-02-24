@@ -1203,6 +1203,27 @@ class Nav2DRoomsEnv(gym.Env):
                     screen.blit(overlay, (rect.x, rect.y))
                 break
 
+        # Robot in map view
+        r = max(3, sx // 16)
+        pr = full_pixel(self._state)
+        pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r + 1)
+        pygame.draw.circle(screen, (140, 145, 155), pr, r + 1)
+        pygame.draw.circle(screen, (195, 200, 210), (pr[0] - 1, pr[1] - 1), r)
+        eye_r = max(2, r // 3)
+        eye_off = r // 4
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] - eye_off, pr[1] - eye_off), eye_r)
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] + eye_off, pr[1] - eye_off), eye_r)
+        travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
+        n = np.linalg.norm(travel) + 1e-9
+        dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
+        if dy > 0:
+            dy *= 1.8
+        p_off = max(1, eye_r * 2 // 3)
+        pl = (int(pr[0] - eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
+        pr_eye = (int(pr[0] + eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
+        pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
+        pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
+
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, full_pixel, line_w=2)
 
