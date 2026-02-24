@@ -592,10 +592,19 @@ class Nav2DRoomsEnv(gym.Env):
                 draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
                 self._prior_draw_sample = self._prior_particles[draw_idx].copy()
                 self._full_static_cache.clear()
+                # is_visited: True if particle in view at reset
+                n_prior = len(self._prior_draw_sample)
+                self._prior_is_visited = [False] * n_prior
+                for i in range(n_prior):
+                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                        self._prior_is_visited[i] = True
+                self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
                 self._prior_particles = None
                 self._prior_draw_sample = None
+                self._prior_is_visited = None
+                self._target_seen_this_episode = False
                 self._full_static_cache.clear()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
@@ -646,10 +655,19 @@ class Nav2DRoomsEnv(gym.Env):
                 draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
                 self._prior_draw_sample = self._prior_particles[draw_idx].copy()
                 self._full_static_cache.clear()
+                # is_visited: True if particle in view at reset
+                n_prior = len(self._prior_draw_sample)
+                self._prior_is_visited = [False] * n_prior
+                for i in range(n_prior):
+                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                        self._prior_is_visited[i] = True
+                self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
                 self._prior_particles = None
                 self._prior_draw_sample = None
+                self._prior_is_visited = None
+                self._target_seen_this_episode = False
                 self._full_static_cache.clear()
 
         self._step_count = 0
@@ -783,6 +801,21 @@ class Nav2DRoomsEnv(gym.Env):
             if success:
                 reward += 10.0
 
+        # Prior particle visibility: update is_visited when particles come into view
+        if self.unseen_targ and self._prior_draw_sample is not None and self._prior_is_visited is not None:
+            for i in range(len(self._prior_is_visited)):
+                if not self._prior_is_visited[i]:
+                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                        self._prior_is_visited[i] = True
+            # Target first seen: set all remaining to True, add exploration bonus
+            targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
+            if targ_in_view and not self._target_seen_this_episode:
+                self._target_seen_this_episode = True
+                num_unseen = sum(1 for v in self._prior_is_visited if not v)
+                reward += 0.05 * num_unseen  # bonus for exploring unseen particles
+                for i in range(len(self._prior_is_visited)):
+                    self._prior_is_visited[i] = True
+
         self._step_count += 1
         terminated = success or self._step_count >= self.max_steps
         truncated = False
@@ -798,8 +831,9 @@ class Nav2DRoomsEnv(gym.Env):
         return obs.astype(np.float32), float(reward), terminated, truncated, info
 
     def get_state(self):
-        """Return full state for planning/rollout. Includes pose and map (rooms, doors).
-        Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...]
+        """Return full state for planning/rollout. Includes pose, map (rooms, doors), prior particles and is_visited.
+        Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...,
+                 n_prior?, prior_flat?, prior_is_visited?]
         Manipulation: robot, object, target. Nav: robot, target. Map appended for reset_to_state."""
         if self.is_manipulation:
             pose = np.concatenate([self._state, self._object_pos, self._target])
@@ -818,7 +852,13 @@ class Nav2DRoomsEnv(gym.Env):
         map_part = np.concatenate(
             [[float(n_rooms), float(n_doors)], rooms_flat, doors_flat]
         )
-        return np.concatenate([pose, map_part]).astype(np.float64)
+        out = [pose, map_part]
+        if self._prior_draw_sample is not None and self._prior_is_visited is not None:
+            n_prior = len(self._prior_draw_sample)
+            prior_flat = self._prior_draw_sample.flatten()
+            is_visited_flat = np.array([1.0 if v else 0.0 for v in self._prior_is_visited], dtype=np.float64)
+            out.append(np.concatenate([[float(n_prior)], prior_flat, is_visited_flat]))
+        return np.concatenate(out).astype(np.float64)
 
     def reset_to_state(self, state):
         """Reset to a specific state. If state includes map (rooms, doors), restores map too.
@@ -880,8 +920,20 @@ class Nav2DRoomsEnv(gym.Env):
                 self._screen_ego = None
                 self._screen_full = None
 
-            # Obstacles (manipulation only, after map)
-            if self.is_manipulation and len(state) >= map_end + 1:
+            # Prior particles and is_visited (unseen_targ mode; from get_state)
+            if self.unseen_targ and len(state) >= map_end + 1:
+                n_prior = int(state[map_end])
+                prior_len = 1 + n_prior * 2 + n_prior
+                if n_prior > 0 and len(state) >= map_end + prior_len:
+                    prior_flat = state[map_end + 1 : map_end + 1 + n_prior * 2]
+                    is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
+                    self._prior_draw_sample = prior_flat.reshape(n_prior, 2).copy()
+                    self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
+                    self._target_seen_this_episode = all(self._prior_is_visited)
+                    self._full_static_cache.clear()
+                    map_end = map_end + prior_len
+            # Obstacles (manipulation only, after map; when prior not present)
+            elif self.is_manipulation and len(state) >= map_end + 1:
                 n_obs = int(state[map_end])
                 if n_obs > 0 and len(state) >= map_end + 1 + n_obs * 2:
                     obs_flat = state[map_end + 1 : map_end + 1 + n_obs * 2]
