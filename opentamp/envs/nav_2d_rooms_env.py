@@ -1099,6 +1099,13 @@ class Nav2DRoomsEnv(gym.Env):
         self._screen_ego = None
         self._screen_full = None
 
+    def __getstate__(self):
+        """Exclude pygame Surfaces for pickle (recreated on next render)."""
+        state = self.__dict__.copy()
+        state["_screen_ego"] = None
+        state["_screen_full"] = None
+        return state
+
 
 class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms."""
