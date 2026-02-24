@@ -940,26 +940,22 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
 
     def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0):
-        """Draw prior as blurred circles. Uses _prior_draw_sample (100 subsampled particles) when available."""
+        """Draw prior as one low-opacity circle per particle. Uses _prior_draw_sample (100 subsampled) when available."""
         import pygame
         locs = self._prior_draw_sample if self._prior_draw_sample is not None else (
             [np.array(p) for p in (self._possible_locations or [])]
         )
         if len(locs) == 0:
             return
+        r = max(3, int(radius_scale * 4))
+        color = (200, 130, 70)
         for pt in locs:
             pos = np.asarray(pt, dtype=np.float64).reshape(2)
             center = world_to_pixel_fn(pos)
-            r_max = max(4, int(radius_scale * 8))
-            for r in range(r_max, 0, -2):
-                alpha = int(40 * np.exp(-(r / r_max) ** 2))
-                if alpha < 5:
-                    continue
-                s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-                s.fill((0, 0, 0, 0))
-                pygame.draw.circle(s, (200, 130, 70), (r + 1, r + 1), r)
-                s.set_alpha(alpha)
-                screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
+            s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            s.fill((0, 0, 0, 0))
+            pygame.draw.circle(s, (*color, 60), (r + 1, r + 1), r)
+            screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
     def _render_egocentric(self, size=None):
         """Render egocentric view at given size. size=None uses self.img_size."""
