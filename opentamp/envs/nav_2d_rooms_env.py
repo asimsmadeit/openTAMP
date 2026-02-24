@@ -404,9 +404,10 @@ class Nav2DRoomsEnv(gym.Env):
             self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
             self.obstacle_radius = 0.10  # red obstacles, slightly smaller than object
         else:
+            # Action in [-1,1]; displacement = action * action_scale * movement_step_size
             self.action_space = spaces.Box(
-                low=np.array([-movement_step_size, -movement_step_size]),
-                high=np.array([movement_step_size, movement_step_size]),
+                low=np.array([-1.0, -1.0]),
+                high=np.array([1.0, 1.0]),
                 shape=(2,),
                 dtype=np.float32,
             )
@@ -702,15 +703,13 @@ class Nav2DRoomsEnv(gym.Env):
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
         if self.is_manipulation:
-            m = self.movement_step_size
-            action = np.clip(action, [-m, -m, -1, -1, -1, 0], [m, m, 1, 1, 1, 1])
-            dx, dy = action[:2] * self.action_scale
+            action = np.clip(action, [-1, -1, -1, -1, -1, 0], [1, 1, 1, 1, 1, 1])
+            dx, dy = action[:2] * self.action_scale * self.movement_step_size
             d_arm, d_elbow, d_gripper = action[2:5] * 0.15
             suction = action[5]  # 1 = suction on (hold to carry), 0 = release
         else:
-            m = self.movement_step_size
-            action = np.clip(action[:2], -m, m)
-            dx, dy = action * self.action_scale
+            action = np.clip(action[:2], -1.0, 1.0)
+            dx, dy = action * self.action_scale * self.movement_step_size
 
         new_pos = self._state + np.array([dx, dy])
 
