@@ -420,6 +420,12 @@ class Nav2DRoomsEnv(gym.Env):
         # Cached surfaces for efficiency
         self._screen_ego = None
         self._screen_full = None
+        # Cached static geometry per episode (full map: floor, doors, walls, prior)
+        # Key: size -> pygame.Surface; invalidated on reset
+        self._full_static_cache = {}
+        # Prior: 5000 particles, draw 100 subsampled (fixed per episode)
+        self._prior_particles = None  # (5000, 2) when unseen_targ
+        self._prior_draw_sample = None  # (100, 2) subsample for drawing
 
     def _sample_valid_position(self):
         """Sample a position inside some room."""
@@ -549,8 +555,26 @@ class Nav2DRoomsEnv(gym.Env):
                 obj_idx = int(self._np_random.integers(0, len(possible)))
                 self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
                 self._possible_locations = possible
+                # 5000 prior particles from mixture at possible locations; subsample 100 for drawing
+                means = np.array(possible, dtype=np.float64)
+                self._prior_particles = np.zeros((5000, 2), dtype=np.float64)
+                for i in range(5000):
+                    m = means[self._np_random.integers(0, len(means))]
+                    self._prior_particles[i] = self._np_random.normal(m, 0.25)
+                self._prior_particles[:, 0] = np.clip(
+                    self._prior_particles[:, 0], self.low_bound[0] + 0.05, self.high_bound[0] - 0.05
+                )
+                self._prior_particles[:, 1] = np.clip(
+                    self._prior_particles[:, 1], self.low_bound[1] + 0.05, self.high_bound[1] - 0.05
+                )
+                draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
+                self._prior_draw_sample = self._prior_particles[draw_idx].copy()
+                self._full_static_cache.clear()
             else:
                 self._possible_locations = None
+                self._prior_particles = None
+                self._prior_draw_sample = None
+                self._full_static_cache.clear()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
             self._gripper_angle = 0.0
@@ -584,8 +608,27 @@ class Nav2DRoomsEnv(gym.Env):
                 target_idx = int(self._np_random.integers(0, len(possible)))
                 self._target = np.array(possible[target_idx], dtype=np.float64)
                 self._possible_locations = possible
+                # 5000 prior particles from mixture at possible locations; subsample 100 for drawing
+                means = np.array(possible, dtype=np.float64)
+                self._prior_particles = np.zeros((5000, 2), dtype=np.float64)
+                for i in range(5000):
+                    m = means[self._np_random.integers(0, len(means))]
+                    self._prior_particles[i] = self._np_random.normal(m, 0.25)
+                # Clip to world bounds
+                self._prior_particles[:, 0] = np.clip(
+                    self._prior_particles[:, 0], self.low_bound[0] + 0.05, self.high_bound[0] - 0.05
+                )
+                self._prior_particles[:, 1] = np.clip(
+                    self._prior_particles[:, 1], self.low_bound[1] + 0.05, self.high_bound[1] - 0.05
+                )
+                draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
+                self._prior_draw_sample = self._prior_particles[draw_idx].copy()
+                self._full_static_cache.clear()
             else:
                 self._possible_locations = None
+                self._prior_particles = None
+                self._prior_draw_sample = None
+                self._full_static_cache.clear()
 
         self._step_count = 0
         self._prev_state = self._state.copy()
@@ -875,10 +918,16 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
 
     def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0):
-        """Draw mixture-of-Gaussians prior as blurred circles at possible locations."""
+        """Draw prior as blurred circles. Uses _prior_draw_sample (100 subsampled particles) when available."""
         import pygame
-        for (cx, cy) in self._possible_locations:
-            center = world_to_pixel_fn(np.array([cx, cy]))
+        locs = self._prior_draw_sample if self._prior_draw_sample is not None else (
+            [np.array(p) for p in (self._possible_locations or [])]
+        )
+        if len(locs) == 0:
+            return
+        for pt in locs:
+            pos = np.asarray(pt, dtype=np.float64).reshape(2)
+            center = world_to_pixel_fn(pos)
             r_max = max(4, int(radius_scale * 8))
             for r in range(r_max, 0, -2):
                 alpha = int(40 * np.exp(-(r / r_max) ** 2))
@@ -998,8 +1047,56 @@ class Nav2DRoomsEnv(gym.Env):
         arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
         return np.clip(arr, 0, 255).astype(np.uint8)
 
+    def _build_full_static_surface(self, size):
+        """Build cached static layer: floor, doors, walls, prior, target. Per size, per episode."""
+        _ensure_pygame()
+        import pygame
+        sx = size
+        full_pixel = lambda pos: self._world_to_full_pixel(pos, size=sx)
+        surf = pygame.Surface((sx, sx))
+        surf.fill((22, 24, 28))
+
+        # Plain solid floor per room
+        room_colors = [(72, 76, 84), (62, 66, 74)]
+        for ri, room in enumerate(self.rooms):
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            p_tl = full_pixel(np.array([x_lo, y_hi]))
+            p_br = full_pixel(np.array([x_hi, y_lo]))
+            x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+            y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(surf.get_rect())
+            if rect.width > 0 and rect.height > 0:
+                pygame.draw.rect(surf, room_colors[ri % len(room_colors)], rect)
+
+        for door in self.doors:
+            (d0, d1) = door
+            pd0 = full_pixel(np.array(d0))
+            pd1 = full_pixel(np.array(d1))
+            pygame.draw.line(surf, (200, 130, 70), pd0, pd1, 3)
+
+        wall_w = 2
+        for wall in self.walls:
+            (w0, w1) = wall
+            p0 = full_pixel(np.array(w0))
+            p1 = full_pixel(np.array(w1))
+            pygame.draw.line(surf, (240, 242, 248), p0, p1, wall_w)
+
+        r = max(3, sx // 16)
+        if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
+            self._draw_prior_on_surface(surf, full_pixel, radius_scale=sx / 32)
+        pt = full_pixel(self._target)
+        if self.is_manipulation:
+            pygame.draw.circle(surf, (40, 180, 40), pt, r)
+            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+            pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
+        else:
+            pygame.draw.circle(surf, (200, 40, 40), pt, r)
+            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+            pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
+        return surf
+
     def _render_full_map(self, size=None):
-        """Render full map view at given size. size=None uses self.img_size."""
+        """Render full map view at given size. Uses cached static geometry (floor, doors, walls, prior, target)."""
         _ensure_pygame()
         import pygame
 
@@ -1008,54 +1105,14 @@ class Nav2DRoomsEnv(gym.Env):
         if self._screen_full is None or self._screen_full.get_width() != sx:
             self._screen_full = pygame.Surface((sx, sx))
 
+        # Blit cached static layer (floor, doors, walls, prior, target)
+        if sx not in self._full_static_cache:
+            self._full_static_cache[sx] = self._build_full_static_surface(sx)
+        self._screen_full.blit(self._full_static_cache[sx], (0, 0))
+
         screen = self._screen_full
-        screen.fill((22, 24, 28))
-
-        # Plain solid floor per room (higher contrast)
-        room_colors = [(72, 76, 84), (62, 66, 74)]
-        for ri, room in enumerate(self.rooms):
-            (x_lo, y_lo), (x_hi, y_hi) = room
-            p_tl = full_pixel(np.array([x_lo, y_hi]))
-            p_br = full_pixel(np.array([x_hi, y_lo]))
-            x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
-            y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
-            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
-            if rect.width > 0 and rect.height > 0:
-                pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
-
-        # Door openings - draw as light lines to show passage locations
-        for door in self.doors:
-            (d0, d1) = door
-            pd0 = full_pixel(np.array(d0))
-            pd1 = full_pixel(np.array(d1))
-            # Light line to indicate "this is where you can pass"
-            pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 3)
-
-        # Walls - thin lines (1-2 px) to avoid overlap at corners
-        wall_w = 2
-        for wall in self.walls:
-            (w0, w1) = wall
-            p0 = full_pixel(np.array(w0))
-            p1 = full_pixel(np.array(w1))
-            pygame.draw.line(screen, (240, 242, 248), p0, p1, wall_w)
-
-        # Target / object / prior
-        pr = full_pixel(self._state)
         r = max(3, sx // 16)
-        if self.is_manipulation:
-            pt = full_pixel(self._target)
-            pygame.draw.circle(screen, (40, 180, 40), pt, r)
-            pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
-            if self.unseen_targ and self._possible_locations:
-                self._draw_prior_on_surface(screen, full_pixel, radius_scale=sx / 32)
-        elif self.unseen_targ and self._possible_locations:
-            self._draw_prior_on_surface(screen, full_pixel, radius_scale=sx / 32)
-        else:
-            pt = full_pixel(self._target)
-            pygame.draw.circle(screen, (200, 40, 40), pt, r)
-            pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
+        pr = full_pixel(self._state)
         # Metallic bot (no antennas) - eyes centered, pupils follow travel direction
         pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r + 1)
         pygame.draw.circle(screen, (140, 145, 155), pr, r + 1)
@@ -1100,6 +1157,7 @@ class Nav2DRoomsEnv(gym.Env):
         state = self.__dict__.copy()
         state["_screen_ego"] = None
         state["_screen_full"] = None
+        state["_full_static_cache"] = {}
         return state
 
 
