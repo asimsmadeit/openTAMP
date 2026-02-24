@@ -319,7 +319,6 @@ def _seg_seg_distance(a0, a1, b0, b1, n_sample=8):
         best = min(best, _point_to_segment_dist(pt, b0, b1))
     return best
 
-
 class Nav2DRoomsEnv(gym.Env):
     """
     OpenAI Gym 2D navigation environment with rooms and doors.
@@ -1075,6 +1074,19 @@ class Nav2DRoomsEnv(gym.Env):
     def close(self):
         self._screen_ego = None
         self._screen_full = None
+
+
+class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_maxnum=8,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            **kwargs,
+        )
 
 
 if __name__ == "__main__":
