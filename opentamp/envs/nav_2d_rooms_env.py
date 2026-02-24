@@ -832,43 +832,30 @@ class Nav2DRoomsEnv(gym.Env):
         """When unseen_targ, return list of (x,y) possible target locations."""
         return list(self._possible_locations) if self._possible_locations else []
 
-    def _downsample(self, img, target_size):
-        """Downsample img (H,W,3) to target_size x target_size via 2x2 block averaging."""
-        h, w = img.shape[:2]
-        if h == target_size and w == target_size:
-            return img.astype(np.float32)
-        # Block average: reshape and mean over 2x2 blocks
-        scale = h // target_size
-        if scale <= 1:
-            return img.astype(np.float32)
-        new_h, new_w = target_size, target_size
-        img = img[: new_h * scale, : new_w * scale]
-        img = img.reshape(new_h, scale, new_w, scale, 3).mean(axis=(1, 3))
-        return img.astype(np.float32)
-
     def _get_observation(self):
         """Two-image obs for PPO baseline: [full_map, egocentric] in CHW format, flattened.
-        Matches FloorplanEnvTworoom / PairImageFusionCNNFeatureExtractor convention."""
-        ego = self._render_egocentric()
-        full = self._render_full_map()
-        ego_obs = self._downsample(ego, self.obs_size)  # (H,W,C)
-        full_obs = self._downsample(full, self.obs_size)  # (H,W,C)
+        Matches FloorplanEnvTworoom / PairImageFusionCNNFeatureExtractor convention.
+        Renders directly at obs_size (no downsampling)."""
+        ego = self._render_egocentric(self.obs_size)
+        full = self._render_full_map(self.obs_size)
+        ego_obs = ego.astype(np.float32)
+        full_obs = full.astype(np.float32)
         # Transpose HWC -> CHW, then flatten; order [full, ego] per floorplan_env_tworoom
-        full_chw = full_obs.transpose(2, 0, 1).astype(np.float32).flatten()
-        ego_chw = ego_obs.transpose(2, 0, 1).astype(np.float32).flatten()
+        full_chw = full_obs.transpose(2, 0, 1).flatten()
+        ego_chw = ego_obs.transpose(2, 0, 1).flatten()
         return np.concatenate([full_chw, ego_chw])
 
-    def _world_to_ego_pixel(self, pos):
+    def _world_to_ego_pixel(self, pos, size=None):
         """Map world pos to pixel in egocentric view (robot at center, range view_range)."""
-        sx = self.img_size
+        sx = size if size is not None else self.img_size
         rel = pos - self._state
         px = int((rel[0] / self.view_range + 1) * 0.5 * (sx - 2) + 1)
         py = int((1 - (rel[1] / self.view_range + 1) * 0.5) * (sx - 2) + 1)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
-    def _world_to_full_pixel(self, pos):
+    def _world_to_full_pixel(self, pos, size=None):
         """Map world pos to pixel in full map view."""
-        sx = self.img_size
+        sx = size if size is not None else self.img_size
         rx = (pos[0] - self.low_bound[0]) / (self.high_bound[0] - self.low_bound[0] + 1e-9)
         ry = (pos[1] - self.low_bound[1]) / (self.high_bound[1] - self.low_bound[1] + 1e-9)
         px = int(rx * (sx - 2) + 1)
@@ -903,11 +890,13 @@ class Nav2DRoomsEnv(gym.Env):
                 s.set_alpha(alpha)
                 screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
-    def _render_egocentric(self):
+    def _render_egocentric(self, size=None):
+        """Render egocentric view at given size. size=None uses self.img_size."""
         _ensure_pygame()
         import pygame
 
-        sx = self.img_size
+        sx = size if size is not None else self.img_size
+        ego_pixel = lambda pos: self._world_to_ego_pixel(pos, size=sx)
         if self._screen_ego is None or self._screen_ego.get_width() != sx:
             self._screen_ego = pygame.Surface((sx, sx))
 
@@ -918,8 +907,8 @@ class Nav2DRoomsEnv(gym.Env):
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
             (x_lo, y_lo), (x_hi, y_hi) = room
-            p_tl = self._world_to_ego_pixel(np.array([x_lo, y_hi]))
-            p_br = self._world_to_ego_pixel(np.array([x_hi, y_lo]))
+            p_tl = ego_pixel(np.array([x_lo, y_hi]))
+            p_br = ego_pixel(np.array([x_hi, y_lo]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
             y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
             rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
@@ -929,15 +918,15 @@ class Nav2DRoomsEnv(gym.Env):
         # Door openings (light indicator)
         for door in self.doors:
             (d0, d1) = door
-            pd0 = self._world_to_ego_pixel(np.array(d0))
-            pd1 = self._world_to_ego_pixel(np.array(d1))
+            pd0 = ego_pixel(np.array(d0))
+            pd1 = ego_pixel(np.array(d1))
             pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 2)
         # Walls - thin to avoid overlap
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
-            p0 = self._world_to_ego_pixel(np.array(w0))
-            p1 = self._world_to_ego_pixel(np.array(w1))
+            p0 = ego_pixel(np.array(w0))
+            p1 = ego_pixel(np.array(w1))
             pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
 
         # Target / object / prior (only when close enough - not at edge of screen)
@@ -945,7 +934,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             targ_dist = np.linalg.norm(self._target - self._state)
             if targ_dist < self.view_range * inner_frac:
-                pt = self._world_to_ego_pixel(self._target)
+                pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
                 for i in range(3, 0, -1):
                     ri = r * i // 3
@@ -957,14 +946,14 @@ class Nav2DRoomsEnv(gym.Env):
             else:
                 obj_pos = self._object_pos
             if np.linalg.norm(obj_pos - self._state) < self.view_range * inner_frac:
-                po = self._world_to_ego_pixel(obj_pos)
+                po = ego_pixel(obj_pos)
                 r_obj = max(6, sx // 11)
                 pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
                 pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
         else:
             targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
             if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
-                pt = self._world_to_ego_pixel(self._target)
+                pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
                 for i in range(3, 0, -1):
                     ri = r * i // 3
@@ -976,7 +965,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation and self._obstacle_positions:
             for obs_pos in self._obstacle_positions:
                 if np.linalg.norm(obs_pos - self._state) < self.view_range * inner_frac:
-                    po = self._world_to_ego_pixel(obs_pos)
+                    po = ego_pixel(obs_pos)
                     r_obs = max(5, sx // 12)
                     pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
                     pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
@@ -1004,16 +993,18 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
 
         if self.is_manipulation:
-            self._draw_arm_on_surface(screen, self._world_to_ego_pixel, line_w=2)
+            self._draw_arm_on_surface(screen, ego_pixel, line_w=2)
 
         arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
         return np.clip(arr, 0, 255).astype(np.uint8)
 
-    def _render_full_map(self):
+    def _render_full_map(self, size=None):
+        """Render full map view at given size. size=None uses self.img_size."""
         _ensure_pygame()
         import pygame
 
-        sx = self.img_size
+        sx = size if size is not None else self.img_size
+        full_pixel = lambda pos: self._world_to_full_pixel(pos, size=sx)
         if self._screen_full is None or self._screen_full.get_width() != sx:
             self._screen_full = pygame.Surface((sx, sx))
 
@@ -1024,8 +1015,8 @@ class Nav2DRoomsEnv(gym.Env):
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
             (x_lo, y_lo), (x_hi, y_hi) = room
-            p_tl = self._world_to_full_pixel(np.array([x_lo, y_hi]))
-            p_br = self._world_to_full_pixel(np.array([x_hi, y_lo]))
+            p_tl = full_pixel(np.array([x_lo, y_hi]))
+            p_br = full_pixel(np.array([x_hi, y_lo]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
             y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
             rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
@@ -1035,8 +1026,8 @@ class Nav2DRoomsEnv(gym.Env):
         # Door openings - draw as light lines to show passage locations
         for door in self.doors:
             (d0, d1) = door
-            pd0 = self._world_to_full_pixel(np.array(d0))
-            pd1 = self._world_to_full_pixel(np.array(d1))
+            pd0 = full_pixel(np.array(d0))
+            pd1 = full_pixel(np.array(d1))
             # Light line to indicate "this is where you can pass"
             pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 3)
 
@@ -1044,24 +1035,24 @@ class Nav2DRoomsEnv(gym.Env):
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
-            p0 = self._world_to_full_pixel(np.array(w0))
-            p1 = self._world_to_full_pixel(np.array(w1))
+            p0 = full_pixel(np.array(w0))
+            p1 = full_pixel(np.array(w1))
             pygame.draw.line(screen, (240, 242, 248), p0, p1, wall_w)
 
         # Target / object / prior
-        pr = self._world_to_full_pixel(self._state)
+        pr = full_pixel(self._state)
         r = max(3, sx // 16)
         if self.is_manipulation:
-            pt = self._world_to_full_pixel(self._target)
+            pt = full_pixel(self._target)
             pygame.draw.circle(screen, (40, 180, 40), pt, r)
             pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
             pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
             if self.unseen_targ and self._possible_locations:
-                self._draw_prior_on_surface(screen, self._world_to_full_pixel, radius_scale=sx / 32)
+                self._draw_prior_on_surface(screen, full_pixel, radius_scale=sx / 32)
         elif self.unseen_targ and self._possible_locations:
-            self._draw_prior_on_surface(screen, self._world_to_full_pixel, radius_scale=sx / 32)
+            self._draw_prior_on_surface(screen, full_pixel, radius_scale=sx / 32)
         else:
-            pt = self._world_to_full_pixel(self._target)
+            pt = full_pixel(self._target)
             pygame.draw.circle(screen, (200, 40, 40), pt, r)
             pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
             pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
@@ -1085,18 +1076,19 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
 
         if self.is_manipulation:
-            self._draw_arm_on_surface(screen, self._world_to_full_pixel, line_w=2)
+            self._draw_arm_on_surface(screen, full_pixel, line_w=2)
 
         arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
         return np.clip(arr, 0, 255).astype(np.uint8)
 
     def render(self, obs_res=False):
-        """Return both images side by side. obs_res=True returns downsampled (obs_size)."""
-        ego = self._render_egocentric()
-        full = self._render_full_map()
-        if obs_res and self.img_size != self.obs_size:
-            ego = self._downsample(ego, self.obs_size).astype(np.uint8)
-            full = self._downsample(full, self.obs_size).astype(np.uint8)
+        """Return both images side by side. obs_res=True uses obs_size; else img_size."""
+        if obs_res:
+            ego = self._render_egocentric(self.obs_size)
+            full = self._render_full_map(self.obs_size)
+        else:
+            ego = self._render_egocentric(self.img_size)
+            full = self._render_full_map(self.img_size)
         return np.concatenate([ego, full], axis=1).astype(np.uint8)
 
     def close(self):
