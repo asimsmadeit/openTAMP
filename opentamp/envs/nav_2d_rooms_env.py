@@ -459,6 +459,19 @@ class Nav2DRoomsEnv(gym.Env):
                 return True
         return False
 
+    def _rect_in_ego_view(self, x_lo, y_lo, x_hi, y_hi):
+        """True if rect overlaps ego view frustum (square centered on robot, half-size view_range)."""
+        cx, cy = self._state[0], self._state[1]
+        vx_lo, vx_hi = cx - self.view_range, cx + self.view_range
+        vy_lo, vy_hi = cy - self.view_range, cy + self.view_range
+        return not (x_hi < vx_lo or x_lo > vx_hi or y_hi < vy_lo or y_lo > vy_hi)
+
+    def _segment_in_ego_view(self, p0, p1):
+        """True if segment (p0,p1) intersects ego view frustum (uses segment bbox overlap)."""
+        sx_lo, sx_hi = min(p0[0], p1[0]), max(p0[0], p1[0])
+        sy_lo, sy_hi = min(p0[1], p1[1]), max(p0[1], p1[1])
+        return self._rect_in_ego_view(sx_lo, sy_lo, sx_hi, sy_hi)
+
     def _compute_gripper_pos(self):
         """Gripper world position from arm state (manipulation only)."""
         elbow_x = self._state[0] + self.arm_len_upper * np.cos(self._arm_angle)
@@ -961,10 +974,12 @@ class Nav2DRoomsEnv(gym.Env):
         screen = self._screen_ego
         screen.fill((22, 24, 28))  # Dark background
 
-        # Plain solid floor per room (higher contrast)
+        # Plain solid floor per room (higher contrast) - cull rooms outside ego view
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
             (x_lo, y_lo), (x_hi, y_hi) = room
+            if not self._rect_in_ego_view(x_lo, y_lo, x_hi, y_hi):
+                continue
             p_tl = ego_pixel(np.array([x_lo, y_hi]))
             p_br = ego_pixel(np.array([x_hi, y_lo]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
@@ -973,16 +988,20 @@ class Nav2DRoomsEnv(gym.Env):
             if rect.width > 0 and rect.height > 0:
                 pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
 
-        # Door openings (light indicator)
+        # Door openings (light indicator) - cull doors outside ego view
         for door in self.doors:
             (d0, d1) = door
+            if not self._segment_in_ego_view(np.array(d0), np.array(d1)):
+                continue
             pd0 = ego_pixel(np.array(d0))
             pd1 = ego_pixel(np.array(d1))
             pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 2)
-        # Walls - thin to avoid overlap
+        # Walls - thin to avoid overlap, cull walls outside ego view
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
+            if not self._segment_in_ego_view(np.array(w0), np.array(w1)):
+                continue
             p0 = ego_pixel(np.array(w0))
             p1 = ego_pixel(np.array(w1))
             pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
