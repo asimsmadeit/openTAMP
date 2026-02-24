@@ -414,6 +414,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._holding = False
         self._step_count = 0
         self._np_random = None
+        self._last_episode_success = False
+        self._curr_dist_to_target = 0.0
 
         # Cached surfaces for efficiency
         self._screen_ego = None
@@ -587,11 +589,29 @@ class Nav2DRoomsEnv(gym.Env):
 
         self._step_count = 0
         self._prev_state = self._state.copy()
+        if self.is_manipulation:
+            self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
+        else:
+            self._curr_dist_to_target = float(np.linalg.norm(self._target - self._state))
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
 
+    def get_step_metrics(self):
+        """Step metrics for rppo_baseline tensorboard logging."""
+        return {"dist_to_target": self._curr_dist_to_target}
+
+    def get_episode_metrics(self):
+        """Episode metrics for rppo_baseline tensorboard logging."""
+        return {"success": 1.0 if self._last_episode_success else 0.0}
+
     def step(self, action):
+        # Distance before step (for reward = prev_dist - curr_dist)
+        if self.is_manipulation:
+            prev_dist = np.linalg.norm(self._target - self._object_pos)
+        else:
+            prev_dist = np.linalg.norm(self._target - self._state)
+
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
         if self.is_manipulation:
@@ -683,24 +703,28 @@ class Nav2DRoomsEnv(gym.Env):
                     self._object_pos = gripper_pos.copy()
 
             # Success: object at drop-off target (robot need not be at target)
-            dist_obj_to_targ = np.linalg.norm(self._object_pos - self._target)
-            success = dist_obj_to_targ < self.success_threshold
-            reward = -dist_obj_to_targ
+            curr_dist = np.linalg.norm(self._object_pos - self._target)
+            success = curr_dist < self.success_threshold
+            reward = prev_dist - curr_dist
             if success:
                 reward += 10.0
         else:
-            dist = np.linalg.norm(self._target - self._state)
-            success = dist < self.success_threshold
-            reward = -dist
+            curr_dist = np.linalg.norm(self._target - self._state)
+            success = curr_dist < self.success_threshold
+            reward = prev_dist - curr_dist
             if success:
                 reward += 10.0
 
         self._step_count += 1
         terminated = success or self._step_count >= self.max_steps
         truncated = False
+        if terminated:
+            self._last_episode_success = success
+
+        self._curr_dist_to_target = float(curr_dist)
 
         obs = self._get_observation()
-        info = {"is_success": success, "distance": float(np.linalg.norm(self._target - (self._object_pos if self.is_manipulation else self._state)))}
+        info = {"is_success": success, "distance": float(curr_dist)}
 
         return obs.astype(np.float32), float(reward), terminated, truncated, info
 
