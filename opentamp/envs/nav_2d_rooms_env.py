@@ -424,6 +424,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._np_random = None
         self._last_episode_success = False
+        self._last_episode_final_dist = 0.0
         self._curr_dist_to_target = 0.0
 
         # Cached surfaces for efficiency
