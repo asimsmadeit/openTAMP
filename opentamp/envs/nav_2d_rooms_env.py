@@ -1055,10 +1055,12 @@ class Nav2DRoomsEnv(gym.Env):
             pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
 
         # Target / object / prior (only when close enough - not at edge of screen)
+        # unseen_targ: target shown in egocentric only when sufficiently close; never in map view
         inner_frac = 0.75
+        targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
         if self.is_manipulation:
             targ_dist = np.linalg.norm(self._target - self._state)
-            if targ_dist < self.view_range * inner_frac:
+            if targ_dist < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
                 for i in range(3, 0, -1):
@@ -1076,7 +1078,6 @@ class Nav2DRoomsEnv(gym.Env):
                 pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
                 pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
         else:
-            targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
             if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
@@ -1159,15 +1160,16 @@ class Nav2DRoomsEnv(gym.Env):
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(surf, full_pixel, radius_scale=sx / 32)
-        pt = full_pixel(self._target)
-        if self.is_manipulation:
-            pygame.draw.circle(surf, (40, 180, 40), pt, r)
-            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
-        else:
-            pygame.draw.circle(surf, (200, 40, 40), pt, r)
-            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
+        if not self.unseen_targ:
+            pt = full_pixel(self._target)
+            if self.is_manipulation:
+                pygame.draw.circle(surf, (40, 180, 40), pt, r)
+                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
+            else:
+                pygame.draw.circle(surf, (200, 40, 40), pt, r)
+                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
         return surf
 
     def _render_full_map(self, size=None):
