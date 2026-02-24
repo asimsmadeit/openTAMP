@@ -16,16 +16,25 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
-# Lazy pygame init on first render
+# Lazy pygame init on first render (pygame-ce recommended for optimizations)
 _pygame_inited = False
 
 
 def _ensure_pygame():
     global _pygame_inited
     if not _pygame_inited:
+        import os
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")  # headless
         import pygame
         pygame.init()
         _pygame_inited = True
+
+
+def _surface_to_array(screen):
+    """Zero-copy view via get_view('3'), then copy to release lock. Returns (H, W, 3) uint8."""
+    view = screen.get_view("3")  # (W, H, 3) RGB
+    arr = np.asarray(view, dtype=np.uint8).transpose((1, 0, 2)).copy()
+    return np.clip(arr, 0, 255).astype(np.uint8)
 
 
 # Default map: two rooms, one door
@@ -1044,8 +1053,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, ego_pixel, line_w=2)
 
-        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
-        return np.clip(arr, 0, 255).astype(np.uint8)
+        return _surface_to_array(screen)
 
     def _build_full_static_surface(self, size):
         """Build cached static layer: floor, doors, walls, prior, target. Per size, per episode."""
@@ -1135,8 +1143,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, full_pixel, line_w=2)
 
-        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
-        return np.clip(arr, 0, 255).astype(np.uint8)
+        return _surface_to_array(screen)
 
     def render(self, obs_res=False):
         """Return both images side by side. obs_res=True uses obs_size; else img_size."""
