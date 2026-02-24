@@ -810,6 +810,7 @@ class Nav2DRoomsEnv(gym.Env):
                 if not self._prior_is_visited[i]:
                     if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
                         self._prior_is_visited[i] = True
+                        reward += 0.05 
             # Target first seen: set all remaining to True, add exploration bonus
             targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
             if targ_in_view and not self._target_seen_this_episode:
