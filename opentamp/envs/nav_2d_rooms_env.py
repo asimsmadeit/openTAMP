@@ -799,25 +799,29 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             curr_dist = np.linalg.norm(self._target - self._state)
             success = curr_dist < self.success_threshold
-            reward = prev_dist - curr_dist
+            reward = 0.0
+            # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
+            if self.unseen_targ and (self._prior_draw_sample is None or self._prior_is_visited is None):
+                if np.linalg.norm(self._target - self._state) < self.view_range:
+                    self._target_seen_this_episode = True
+            if self.unseen_targ and self._prior_draw_sample is not None and self._prior_is_visited is not None:
+                for i in range(len(self._prior_is_visited)):
+                    if not self._prior_is_visited[i]:
+                        if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                            self._prior_is_visited[i] = True
+                            reward += 0.05
+                targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
+                if targ_in_view and not self._target_seen_this_episode:
+                    self._target_seen_this_episode = True
+                    num_unseen = sum(1 for v in self._prior_is_visited if not v)
+                    reward += 0.05 * num_unseen
+                    for i in range(len(self._prior_is_visited)):
+                        self._prior_is_visited[i] = True
+            # Distance reward only when target has been seen; else purely particle exploration
+            if (not self.unseen_targ) or self._target_seen_this_episode:
+                reward += prev_dist - curr_dist
             if success:
                 reward += 10.0
-
-        # Prior particle visibility: update is_visited when particles come into view
-        if self.unseen_targ and self._prior_draw_sample is not None and self._prior_is_visited is not None:
-            for i in range(len(self._prior_is_visited)):
-                if not self._prior_is_visited[i]:
-                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
-                        self._prior_is_visited[i] = True
-                        reward += 0.05 
-            # Target first seen: set all remaining to True, add exploration bonus
-            targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
-            if targ_in_view and not self._target_seen_this_episode:
-                self._target_seen_this_episode = True
-                num_unseen = sum(1 for v in self._prior_is_visited if not v)
-                reward += 0.05 * num_unseen  # bonus for exploring unseen particles
-                for i in range(len(self._prior_is_visited)):
-                    self._prior_is_visited[i] = True
 
         self._step_count += 1
         terminated = success or self._step_count >= self.max_steps
