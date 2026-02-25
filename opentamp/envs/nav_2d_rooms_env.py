@@ -817,9 +817,8 @@ class Nav2DRoomsEnv(gym.Env):
                     reward += 0.05 * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
-            # Distance reward only when target has been seen; else purely particle exploration
-            if (not self.unseen_targ) or self._target_seen_this_episode:
-                reward += prev_dist - curr_dist
+            # Distance reward always (including before target found); plus particle exploration bonuses
+            reward += prev_dist - curr_dist
             if success:
                 reward += 10.0
 
