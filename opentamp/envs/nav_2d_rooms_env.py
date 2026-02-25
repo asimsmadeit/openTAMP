@@ -16,16 +16,25 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
-# Lazy pygame init on first render
+# Lazy pygame init on first render (pygame-ce recommended for optimizations)
 _pygame_inited = False
 
 
 def _ensure_pygame():
     global _pygame_inited
     if not _pygame_inited:
+        import os
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")  # headless
         import pygame
         pygame.init()
         _pygame_inited = True
+
+
+def _surface_to_array(screen):
+    """Zero-copy view via get_view('3'), then copy to release lock. Returns (H, W, 3) uint8."""
+    view = screen.get_view("3")  # (W, H, 3) RGB
+    arr = np.asarray(view, dtype=np.uint8).transpose((1, 0, 2)).copy()
+    return np.clip(arr, 0, 255).astype(np.uint8)
 
 
 # Default map: two rooms, one door
@@ -335,7 +344,7 @@ class Nav2DRoomsEnv(gym.Env):
         rooms=None,
         doors=None,
         procgen_map_maxnum=None,
-        max_steps=400,
+        max_steps=600,
         view_range=2.0,
         img_size=128,
         obs_size=64,
@@ -395,6 +404,7 @@ class Nav2DRoomsEnv(gym.Env):
             self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
             self.obstacle_radius = 0.10  # red obstacles, slightly smaller than object
         else:
+            # Action in [-1,1]; displacement = action * action_scale * movement_step_size
             self.action_space = spaces.Box(
                 low=np.array([-1.0, -1.0]),
                 high=np.array([1.0, 1.0]),
@@ -415,6 +425,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._np_random = None
         self._last_episode_success = False
+        self._last_episode_final_dist = 0.0
         self._curr_dist_to_target = 0.0
 
         # Cached surfaces for efficiency
@@ -449,6 +460,19 @@ class Nav2DRoomsEnv(gym.Env):
             if _rect_contains_point(room, p):
                 return True
         return False
+
+    def _rect_in_ego_view(self, x_lo, y_lo, x_hi, y_hi):
+        """True if rect overlaps ego view frustum (square centered on robot, half-size view_range)."""
+        cx, cy = self._state[0], self._state[1]
+        vx_lo, vx_hi = cx - self.view_range, cx + self.view_range
+        vy_lo, vy_hi = cy - self.view_range, cy + self.view_range
+        return not (x_hi < vx_lo or x_lo > vx_hi or y_hi < vy_lo or y_lo > vy_hi)
+
+    def _segment_in_ego_view(self, p0, p1):
+        """True if segment (p0,p1) intersects ego view frustum (uses segment bbox overlap)."""
+        sx_lo, sx_hi = min(p0[0], p1[0]), max(p0[0], p1[0])
+        sy_lo, sy_hi = min(p0[1], p1[1]), max(p0[1], p1[1])
+        return self._rect_in_ego_view(sx_lo, sy_lo, sx_hi, sy_hi)
 
     def _compute_gripper_pos(self):
         """Gripper world position from arm state (manipulation only)."""
@@ -570,10 +594,19 @@ class Nav2DRoomsEnv(gym.Env):
                 draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
                 self._prior_draw_sample = self._prior_particles[draw_idx].copy()
                 self._full_static_cache.clear()
+                # is_visited: True if particle in view at reset
+                n_prior = len(self._prior_draw_sample)
+                self._prior_is_visited = [False] * n_prior
+                for i in range(n_prior):
+                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                        self._prior_is_visited[i] = True
+                self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
                 self._prior_particles = None
                 self._prior_draw_sample = None
+                self._prior_is_visited = None
+                self._target_seen_this_episode = False
                 self._full_static_cache.clear()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
@@ -624,10 +657,19 @@ class Nav2DRoomsEnv(gym.Env):
                 draw_idx = self._np_random.choice(5000, size=min(100, 5000), replace=False)
                 self._prior_draw_sample = self._prior_particles[draw_idx].copy()
                 self._full_static_cache.clear()
+                # is_visited: True if particle in view at reset
+                n_prior = len(self._prior_draw_sample)
+                self._prior_is_visited = [False] * n_prior
+                for i in range(n_prior):
+                    if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                        self._prior_is_visited[i] = True
+                self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
                 self._prior_particles = None
                 self._prior_draw_sample = None
+                self._prior_is_visited = None
+                self._target_seen_this_episode = False
                 self._full_static_cache.clear()
 
         self._step_count = 0
@@ -757,7 +799,26 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             curr_dist = np.linalg.norm(self._target - self._state)
             success = curr_dist < self.success_threshold
-            reward = prev_dist - curr_dist
+            reward = 0.0
+            # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
+            if self.unseen_targ and (self._prior_draw_sample is None or self._prior_is_visited is None):
+                if np.linalg.norm(self._target - self._state) < self.view_range:
+                    self._target_seen_this_episode = True
+            if self.unseen_targ and self._prior_draw_sample is not None and self._prior_is_visited is not None:
+                for i in range(len(self._prior_is_visited)):
+                    if not self._prior_is_visited[i]:
+                        if np.linalg.norm(self._prior_draw_sample[i] - self._state) < self.view_range:
+                            self._prior_is_visited[i] = True
+                            reward += 0.05
+                targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
+                if targ_in_view and not self._target_seen_this_episode:
+                    self._target_seen_this_episode = True
+                    num_unseen = sum(1 for v in self._prior_is_visited if not v)
+                    reward += 0.05 * num_unseen
+                    for i in range(len(self._prior_is_visited)):
+                        self._prior_is_visited[i] = True
+            # Distance reward always (including before target found); plus particle exploration bonuses
+            reward += prev_dist - curr_dist
             if success:
                 reward += 10.0
 
@@ -776,8 +837,9 @@ class Nav2DRoomsEnv(gym.Env):
         return obs.astype(np.float32), float(reward), terminated, truncated, info
 
     def get_state(self):
-        """Return full state for planning/rollout. Includes pose and map (rooms, doors).
-        Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...]
+        """Return full state for planning/rollout. Includes pose, map (rooms, doors), prior particles and is_visited.
+        Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...,
+                 n_prior?, prior_flat?, prior_is_visited?]
         Manipulation: robot, object, target. Nav: robot, target. Map appended for reset_to_state."""
         if self.is_manipulation:
             pose = np.concatenate([self._state, self._object_pos, self._target])
@@ -796,7 +858,13 @@ class Nav2DRoomsEnv(gym.Env):
         map_part = np.concatenate(
             [[float(n_rooms), float(n_doors)], rooms_flat, doors_flat]
         )
-        return np.concatenate([pose, map_part]).astype(np.float64)
+        out = [pose, map_part]
+        if self._prior_draw_sample is not None and self._prior_is_visited is not None:
+            n_prior = len(self._prior_draw_sample)
+            prior_flat = self._prior_draw_sample.flatten()
+            is_visited_flat = np.array([1.0 if v else 0.0 for v in self._prior_is_visited], dtype=np.float64)
+            out.append(np.concatenate([[float(n_prior)], prior_flat, is_visited_flat]))
+        return np.concatenate(out).astype(np.float64)
 
     def reset_to_state(self, state):
         """Reset to a specific state. If state includes map (rooms, doors), restores map too.
@@ -858,8 +926,20 @@ class Nav2DRoomsEnv(gym.Env):
                 self._screen_ego = None
                 self._screen_full = None
 
-            # Obstacles (manipulation only, after map)
-            if self.is_manipulation and len(state) >= map_end + 1:
+            # Prior particles and is_visited (unseen_targ mode; from get_state)
+            if self.unseen_targ and len(state) >= map_end + 1:
+                n_prior = int(state[map_end])
+                prior_len = 1 + n_prior * 2 + n_prior
+                if n_prior > 0 and len(state) >= map_end + prior_len:
+                    prior_flat = state[map_end + 1 : map_end + 1 + n_prior * 2]
+                    is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
+                    self._prior_draw_sample = prior_flat.reshape(n_prior, 2).copy()
+                    self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
+                    self._target_seen_this_episode = all(self._prior_is_visited)
+                    self._full_static_cache.clear()
+                    map_end = map_end + prior_len
+            # Obstacles (manipulation only, after map; when prior not present)
+            elif self.is_manipulation and len(state) >= map_end + 1:
                 n_obs = int(state[map_end])
                 if n_obs > 0 and len(state) >= map_end + 1 + n_obs * 2:
                     obs_flat = state[map_end + 1 : map_end + 1 + n_obs * 2]
@@ -918,26 +998,22 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
 
     def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0):
-        """Draw prior as blurred circles. Uses _prior_draw_sample (100 subsampled particles) when available."""
+        """Draw prior as one low-opacity circle per particle. Uses _prior_draw_sample (100 subsampled) when available."""
         import pygame
         locs = self._prior_draw_sample if self._prior_draw_sample is not None else (
             [np.array(p) for p in (self._possible_locations or [])]
         )
         if len(locs) == 0:
             return
+        r = max(3, int(radius_scale * 4))
+        color = (200, 130, 70)
         for pt in locs:
             pos = np.asarray(pt, dtype=np.float64).reshape(2)
             center = world_to_pixel_fn(pos)
-            r_max = max(4, int(radius_scale * 8))
-            for r in range(r_max, 0, -2):
-                alpha = int(40 * np.exp(-(r / r_max) ** 2))
-                if alpha < 5:
-                    continue
-                s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-                s.fill((0, 0, 0, 0))
-                pygame.draw.circle(s, (200, 130, 70), (r + 1, r + 1), r)
-                s.set_alpha(alpha)
-                screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
+            s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            s.fill((0, 0, 0, 0))
+            pygame.draw.circle(s, (*color, 60), (r + 1, r + 1), r)
+            screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
     def _render_egocentric(self, size=None):
         """Render egocentric view at given size. size=None uses self.img_size."""
@@ -952,10 +1028,12 @@ class Nav2DRoomsEnv(gym.Env):
         screen = self._screen_ego
         screen.fill((22, 24, 28))  # Dark background
 
-        # Plain solid floor per room (higher contrast)
+        # Plain solid floor per room (higher contrast) - cull rooms outside ego view
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
             (x_lo, y_lo), (x_hi, y_hi) = room
+            if not self._rect_in_ego_view(x_lo, y_lo, x_hi, y_hi):
+                continue
             p_tl = ego_pixel(np.array([x_lo, y_hi]))
             p_br = ego_pixel(np.array([x_hi, y_lo]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
@@ -964,25 +1042,31 @@ class Nav2DRoomsEnv(gym.Env):
             if rect.width > 0 and rect.height > 0:
                 pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
 
-        # Door openings (light indicator)
+        # Door openings (light indicator) - cull doors outside ego view
         for door in self.doors:
             (d0, d1) = door
+            if not self._segment_in_ego_view(np.array(d0), np.array(d1)):
+                continue
             pd0 = ego_pixel(np.array(d0))
             pd1 = ego_pixel(np.array(d1))
             pygame.draw.line(screen, (200, 130, 70), pd0, pd1, 2)
-        # Walls - thin to avoid overlap
+        # Walls - thin to avoid overlap, cull walls outside ego view
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
+            if not self._segment_in_ego_view(np.array(w0), np.array(w1)):
+                continue
             p0 = ego_pixel(np.array(w0))
             p1 = ego_pixel(np.array(w1))
             pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
 
         # Target / object / prior (only when close enough - not at edge of screen)
+        # unseen_targ: target shown in egocentric only when sufficiently close; never in map view
         inner_frac = 0.75
+        targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
         if self.is_manipulation:
             targ_dist = np.linalg.norm(self._target - self._state)
-            if targ_dist < self.view_range * inner_frac:
+            if targ_dist < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
                 for i in range(3, 0, -1):
@@ -1000,7 +1084,6 @@ class Nav2DRoomsEnv(gym.Env):
                 pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
                 pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
         else:
-            targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
             if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
                 r = max(4, sx // 10)
@@ -1044,8 +1127,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, ego_pixel, line_w=2)
 
-        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
-        return np.clip(arr, 0, 255).astype(np.uint8)
+        return _surface_to_array(screen)
 
     def _build_full_static_surface(self, size):
         """Build cached static layer: floor, doors, walls, prior, target. Per size, per episode."""
@@ -1084,15 +1166,16 @@ class Nav2DRoomsEnv(gym.Env):
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(surf, full_pixel, radius_scale=sx / 32)
-        pt = full_pixel(self._target)
-        if self.is_manipulation:
-            pygame.draw.circle(surf, (40, 180, 40), pt, r)
-            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
-        else:
-            pygame.draw.circle(surf, (200, 40, 40), pt, r)
-            pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-            pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
+        if not self.unseen_targ:
+            pt = full_pixel(self._target)
+            if self.is_manipulation:
+                pygame.draw.circle(surf, (40, 180, 40), pt, r)
+                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
+            else:
+                pygame.draw.circle(surf, (200, 40, 40), pt, r)
+                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
         return surf
 
     def _render_full_map(self, size=None):
@@ -1111,22 +1194,37 @@ class Nav2DRoomsEnv(gym.Env):
         self._screen_full.blit(self._full_static_cache[sx], (0, 0))
 
         screen = self._screen_full
+        # Highlight current room (robot location) with semi-transparent overlay so prior shows through
+        for ri, room in enumerate(self.rooms):
+            if _rect_contains_point(room, self._state):
+                (x_lo, y_lo), (x_hi, y_hi) = room
+                p_tl = full_pixel(np.array([x_lo, y_hi]))
+                p_br = full_pixel(np.array([x_hi, y_lo]))
+                x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+                y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+                rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
+                if rect.width > 0 and rect.height > 0:
+                    overlay = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+                    overlay.fill((240, 220, 100, 95))  # yellow highlight, ~37% opacity
+                    screen.blit(overlay, (rect.x, rect.y))
+                break
+
+        # Robot in map view
         r = max(3, sx // 16)
         pr = full_pixel(self._state)
-        # Metallic bot (no antennas) - eyes centered, pupils follow travel direction
         pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r + 1)
         pygame.draw.circle(screen, (140, 145, 155), pr, r + 1)
         pygame.draw.circle(screen, (195, 200, 210), (pr[0] - 1, pr[1] - 1), r)
         eye_r = max(2, r // 3)
-        eye_off = r // 4  # eyes closer together, more centered
+        eye_off = r // 4
         pygame.draw.circle(screen, (220, 225, 235), (pr[0] - eye_off, pr[1] - eye_off), eye_r)
         pygame.draw.circle(screen, (220, 225, 235), (pr[0] + eye_off, pr[1] - eye_off), eye_r)
         travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
         n = np.linalg.norm(travel) + 1e-9
         dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
         if dy > 0:
-            dy *= 1.8  # cartoony: eyes drop even lower when going downward
-        p_off = max(1, eye_r * 2 // 3)  # larger offset for clearer direction
+            dy *= 1.8
+        p_off = max(1, eye_r * 2 // 3)
         pl = (int(pr[0] - eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
         pr_eye = (int(pr[0] + eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
         pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
@@ -1135,8 +1233,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, full_pixel, line_w=2)
 
-        arr = np.transpose(pygame.surfarray.array3d(screen), (1, 0, 2))
-        return np.clip(arr, 0, 255).astype(np.uint8)
+        return _surface_to_array(screen)
 
     def render(self, obs_res=False):
         """Return both images side by side. obs_res=True uses obs_size; else img_size."""
