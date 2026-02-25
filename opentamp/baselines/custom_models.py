@@ -414,6 +414,54 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
             activation_fn=self.activation_fn,
             device=self.device,
         )
+
+
+class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
+    """
+    Policy with auxiliary prediction head for domain facts (room_index, target_seen, etc.).
+    Aux head is placed after features + LSTM, before actor/critic.
+    aux_target_dims: dict e.g. {'room_index': 2, 'target_seen': 1} meaning room_index has 2 classes, target_seen is binary.
+    """
+    def __init__(self, *args, aux_target_dims=None, **kwargs):
+        self.aux_target_dims = aux_target_dims or {}
+        super().__init__(*args, **kwargs)
+
+    def _build_mlp_extractor(self) -> None:
+        super()._build_mlp_extractor()
+        latent_dim = self.lstm_output_dim + self.features_dim
+        # aux_target_dims: {'room_index': 2, 'target_seen': 1} -> room_index: 2 logits (CE), target_seen: 1 logit (BCE)
+        num_aux_outputs = sum(self.aux_target_dims.values())
+        if num_aux_outputs > 0:
+            self.aux_head = nn.Sequential(
+                nn.Linear(latent_dim, 64),
+                nn.ReLU(inplace=True),
+                nn.Linear(64, num_aux_outputs),
+            )
+        else:
+            self.aux_head = None
+
+    def _get_actor_latent(self, obs, lstm_states, episode_starts):
+        """Extract latent used for actor (before action distribution)."""
+        features = self.extract_features(obs)
+        if self.share_features_extractor:
+            pi_features = features
+        else:
+            pi_features = features[0]
+        latent_pi, _ = self._process_sequence(pi_features, lstm_states.pi, episode_starts, self.lstm_actor)
+        if len(pi_features.shape) == 3:
+            final_pi_features = pi_features[:, -1, :]
+        else:
+            final_pi_features = pi_features
+        latent = th.cat([latent_pi, final_pi_features], dim=-1)
+        latent = self.concat_layer_norm(latent)
+        return latent
+
+    def get_auxiliary_prediction(self, obs, lstm_states, episode_starts):
+        """Predict auxiliary targets from latent. Returns dict of tensors."""
+        if self.aux_head is None:
+            return {}
+        latent = self._get_actor_latent(obs, lstm_states, episode_starts)
+        return self.aux_head(latent)
     
     def forward(
         self,

@@ -49,12 +49,22 @@ from sb3_contrib import RecurrentPPO
 from stable_baselines3 import PPO  # Add import for regular PPO
 
 from stable_baselines3.common.monitor import Monitor
+from opentamp.baselines.auxiliary_ppo import (
+    AuxiliaryRecurrentPPO,
+    DEFAULT_AUX_TARGET_DIMS,
+)
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecNormalize
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.logger import configure
 #from stable_baselines3.common.utils import linear_schedule
 
-from opentamp.baselines.custom_models import ImageCNNFeatureExtractor, PairImageCNNFeatureExtractor, PairImageVecCNNFeatureExtractor, PairImageFusionCNNFeatureExtractor
+from opentamp.baselines.custom_models import (
+    ImageCNNFeatureExtractor,
+    PairImageCNNFeatureExtractor,
+    PairImageVecCNNFeatureExtractor,
+    PairImageFusionCNNFeatureExtractor,
+    AuxiliaryFeedforwardMlpLSTMPolicy,
+)
 
 DETERMINISTIC_ROLLOUT = False
 
@@ -248,13 +258,21 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
     tensorboard_log = os.path.join(trial_dir, 'tensorboard_logs')
 
     # Determine which algorithm to use
-    model_class = PPO if hyperparams.get('non_recurrent', False) else RecurrentPPO
+    use_aux = hyperparams.get('aux', False)
+    if hyperparams.get('non_recurrent', False):
+        model_class = PPO
+    elif use_aux:
+        model_class = AuxiliaryRecurrentPPO
+    else:
+        model_class = RecurrentPPO
     
     if load:
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)]} 
+        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)]}
+        if use_aux:
+            policy_kwargs['aux_target_dims'] = DEFAULT_AUX_TARGET_DIMS
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
@@ -262,7 +280,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
                 'features_extractor_kwargs': {'features_dim': 128},
             })
         model_params = {
-            'policy': hyperparams['policy'],
+            'policy': AuxiliaryFeedforwardMlpLSTMPolicy if use_aux else hyperparams['policy'],
             'env': env,
             'verbose': hyperparams['verbose'],
             'batch_size': hyperparams['batch_size'],
@@ -277,6 +295,9 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'device': 'cuda',
             'tensorboard_log': tensorboard_log
         }
+        if use_aux:
+            model_params['aux_target_dims'] = DEFAULT_AUX_TARGET_DIMS
+            model_params['aux_coef'] = hyperparams.get('aux_coef', 0.1)
         
         try:
             model = model_class(**model_params)
@@ -460,6 +481,8 @@ if __name__ == '__main__':
     parser.add_argument('--lr', default=3e-4, type=float)
     parser.add_argument('--ent_coef', default=0.05, type=float)
     parser.add_argument('--max_grad_norm', default=0.5, type=float)
+    parser.add_argument('--aux', action="store_true", default=False, help="Use auxiliary prediction loss (room_index, target_seen). Env must provide info['aux_targets'].")
+    parser.add_argument('--aux_coef', default=0.1, type=float, help="Coefficient for auxiliary loss when --aux is set.")
 
     args = parser.parse_args()
 
@@ -502,6 +525,8 @@ if __name__ == '__main__':
             'max_grad_norm': args.max_grad_norm,
             'non_recurrent': args.non_recurrent,
             'pixel_feat': args.pixel_feat,
+            'aux': args.aux,
+            'aux_coef': args.aux_coef,
         }
         train_baseline(
             trial_name, trial_dir, 
