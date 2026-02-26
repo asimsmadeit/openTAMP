@@ -328,6 +328,82 @@ def _seg_seg_distance(a0, a1, b0, b1, n_sample=8):
         best = min(best, _point_to_segment_dist(pt, b0, b1))
     return best
 
+
+def _heuristic_dist_rooms(pos, target, rooms, doors, door_connections):
+    """
+    Heuristic distance from pos to target accounting for doors and room geometry.
+    Uses Dijkstra on a small graph: pos, target, and door centers.
+    Same room -> Euclidean; else shortest path through doors.
+    """
+    pos = np.asarray(pos, dtype=np.float64)
+    target = np.asarray(target, dtype=np.float64)
+
+    def room_of(p):
+        for ri, room in enumerate(rooms):
+            if _rect_contains_point(room, p):
+                return ri
+        return None
+
+    def door_center(d):
+        (d0, d1) = d
+        return ((d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2)
+
+    r_pos = room_of(pos)
+    r_targ = room_of(target)
+    if r_pos is None or r_targ is None:
+        return float(np.linalg.norm(target - pos))
+    if r_pos == r_targ:
+        return float(np.linalg.norm(target - pos))
+
+    n_doors = len(doors)
+    dc = [door_center(d) for d in doors]
+    INF = 1e12
+
+    # Dijkstra: 0=pos, 1=target, 2..n_doors+1=door centers
+    dist = [INF] * (2 + n_doors)
+    dist[0] = 0.0
+    done = [False] * (2 + n_doors)
+
+    def eucl(a, b):
+        return float(np.linalg.norm(np.array(a) - np.array(b)))
+
+    for _ in range(2 + n_doors):
+        u = min((i for i in range(2 + n_doors) if not done[i]), key=lambda i: dist[i], default=-1)
+        if u < 0 or dist[u] >= INF:
+            break
+        done[u] = True
+        if u == 1:
+            return dist[1]
+
+        if u == 0:
+            for di in range(n_doors):
+                ri, rj = door_connections[di]
+                if ri == r_pos or rj == r_pos:
+                    d_new = dist[0] + eucl(pos, dc[di])
+                    if d_new < dist[2 + di]:
+                        dist[2 + di] = d_new
+        elif u == 1:
+            pass
+        else:
+            di = u - 2
+            ri, rj = door_connections[di]
+            if ri == r_targ or rj == r_targ:
+                d_new = dist[u] + eucl(dc[di], target)
+                if d_new < dist[1]:
+                    dist[1] = d_new
+            for dj in range(n_doors):
+                if dj == di:
+                    continue
+                rj0, rj1 = door_connections[dj]
+                shared = {ri, rj} & {rj0, rj1}
+                if shared:
+                    d_new = dist[u] + eucl(dc[di], dc[dj])
+                    if d_new < dist[2 + dj]:
+                        dist[2 + dj] = d_new
+
+    return dist[1] if dist[1] < INF else float(np.linalg.norm(target - pos))
+
+
 class Nav2DRoomsEnv(gym.Env):
     """
     OpenAI Gym 2D navigation environment with rooms and doors.
@@ -527,6 +603,12 @@ class Nav2DRoomsEnv(gym.Env):
         # Different rooms - could still be connected by door; for simplicity, different rooms
         return False
 
+    def _heuristic_dist_to_target(self, pos, target):
+        """Heuristic distance from pos to target, accounting for doors and room geometry."""
+        return _heuristic_dist_rooms(
+            pos, target, self.rooms, self.doors, self.door_connections
+        )
+
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         self._np_random = np.random.default_rng(seed)
@@ -698,7 +780,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             prev_dist = np.linalg.norm(self._target - self._object_pos)
         else:
-            prev_dist = np.linalg.norm(self._target - self._state)
+            prev_dist = self._heuristic_dist_to_target(self._state, self._target)
 
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
@@ -797,7 +879,8 @@ class Nav2DRoomsEnv(gym.Env):
             if success:
                 reward += 10.0
         else:
-            curr_dist = np.linalg.norm(self._target - self._state)
+            curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
+            curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
             success = curr_dist < self.success_threshold
             reward = 0.0
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
@@ -817,8 +900,8 @@ class Nav2DRoomsEnv(gym.Env):
                     reward += 0.05 * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
-            # Distance reward always (including before target found); plus particle exploration bonuses
-            reward += prev_dist - curr_dist
+            # Distance reward uses heuristic (doors + room geometry); success/metrics use Euclidean
+            reward += prev_dist - curr_dist_heuristic
             if success:
                 reward += 10.0
 
