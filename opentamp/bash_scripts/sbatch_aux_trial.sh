@@ -6,6 +6,8 @@
 #SBATCH --mem=512G
 #SBATCH --gres=gpu:l40s:2
 #SBATCH --time=05:30:00
+#SBATCH --output=logs/aux_trial_%j.out
+#SBATCH --error=logs/aux_trial_%j.err
 
 # Adjust for your cluster: --partition=, --account=, etc.
 
@@ -13,7 +15,7 @@ set -e
 cd "$(dirname "$0")/../.."
 ROOT="$(pwd)"
 
-mkdir -p logs
+# mkdir -p logs
 source "$ROOT/.venv/bin/activate" 2>/dev/null || true
 export PYTHONPATH="$ROOT:$PYTHONPATH"
 
