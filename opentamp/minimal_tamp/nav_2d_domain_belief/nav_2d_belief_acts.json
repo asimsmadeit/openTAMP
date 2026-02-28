@@ -1,0 +1,73 @@
+{
+  "nav_to_targ_and_observe": {
+    "params": [
+      ["?robot", "Robot"],
+      ["?target", "Target"],
+      ["?room", "Room"]
+    ],
+    "horizon": 20,
+    "pre": [
+      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0]},
+      {"type": "TargetInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0]}
+    ],
+    "eff": [
+      {"type": "RobotAtTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
+      {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]},
+      {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [19, 18]}
+    ],
+    "param_groups": [
+      {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
+    ]
+  },
+  "nav_to_certain_targ": {
+    "params": [
+      ["?robot", "Robot"],
+      ["?target", "Target"],
+      ["?room", "Room"]
+    ],
+    "horizon": 20,
+    "pre": [
+      {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [0, 0]},
+      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0]},
+      {"type": "TargetInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0]}
+    ],
+    "eff": [
+      {"type": "RobotAtCertainTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
+      {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
+    ],
+    "param_groups": [
+      {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
+    ]
+  },
+  "navigate_to_other_room": {
+    "params": [
+      ["?robot", "Robot"],
+      ["?room", "Room"],
+      ["?other_room", "Room"],
+      ["?door", "Door"],
+      ["?vantage_room", "VantagePoint"],
+      ["?vantage_other", "VantagePoint"]
+    ],
+    "horizon": 20,
+    "pre": [
+      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0]},
+      {"type": "~RobotInRoom", "args": ["?robot", "?other_room"], "active_timesteps": [0, 0]},
+      {"type": "DoorConnectsRooms", "args": ["?door", "?room", "?other_room"], "active_timesteps": [0, 0]},
+      {"type": "DoorConnectsVantages", "args": ["?door", "?vantage_room", "?vantage_other"], "active_timesteps": [0, 0]},
+      {"type": "VantageInRoom", "args": ["?vantage_room", "?room"], "active_timesteps": [0, 0]},
+      {"type": "VantageInRoom", "args": ["?vantage_other", "?other_room"], "active_timesteps": [0, 0]}
+    ],
+    "eff": [
+      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 12]},
+      {"type": "RobotAtVantage", "args": ["?robot", "?vantage_room"], "active_timesteps": [12, 12]},
+      {"type": "~RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [15, 19]},
+      {"type": "RobotInRoom", "args": ["?robot", "?other_room"], "active_timesteps": [15, 19]},
+      {"type": "~RobotAtVantage", "args": ["?robot", "?vantage_room"], "active_timesteps": [19, 19]},
+      {"type": "RobotAtVantage", "args": ["?robot", "?vantage_other"], "active_timesteps": [19, 19]},
+      {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
+    ],
+    "param_groups": [
+      {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
+    ]
+  }
+}

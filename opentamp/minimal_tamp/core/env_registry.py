@@ -7,6 +7,7 @@ ENV_REGISTRY = {
     "oneroom": "opentamp.envs.floorplan_env_oneroom.FloorplanEnvOneroom",
     "fourroom": "opentamp.envs.floorplan_env_fourroom_new.FloorplanEnvFourroom",
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecGymEnv",
+    "nav_2d": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen",
 }
 
 PLAN_LOGIC_REGISTRY = {
@@ -14,6 +15,8 @@ PLAN_LOGIC_REGISTRY = {
     "simple_nav_tworoom": "opentamp.minimal_tamp.custom_plan_logic.SimpleNavCustomPlanLogicTwoRoom",
     "random_floorplan": "opentamp.minimal_tamp.custom_plan_logic.RandomFloorplanNavCustomPlanLogic",
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomPlanLogic",
+    "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.Nav2DCustomPlanLogic",
+    "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.Nav2DBeliefCustomPlanLogic",
 }
 
 ROLLOUT_LOGIC_REGISTRY = {
@@ -26,6 +29,8 @@ PLAN_CONTEXT_REGISTRY = {
     "grid_belief": "opentamp.minimal_tamp.configs.grid_env_config.get_plan_ctx",
     "newspec": "opentamp.minimal_tamp.env_registry.get_plan_ctx",
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.get_plan_ctx",
+    "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.get_plan_ctx",
+    "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.get_plan_ctx",
 }
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
     belief_dict = OrderedDict()

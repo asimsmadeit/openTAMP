@@ -1,0 +1,238 @@
+"""
+Planning domain elements for the 2D navigation environment (nav_2d_rooms).
+"""
+import numpy as np
+
+from opentamp.envs.nav_2d_rooms_env import _compute_walls_and_door_connections
+from opentamp.minimal_tamp.custom_plan_logic import AbstractCustomPlanLogic
+
+
+class TestSpenPlnCtx:
+    """Planning context for nav_2d: stores initial state x0 from env.get_state()."""
+
+    def __init__(self, x0):
+        self.x0 = np.array(x0, dtype=np.float64)
+        self.state = self.x0.copy()
+
+    def get_state_inds(self):
+        """State indices for solver: robot pose 0:2, target value 2:4."""
+        return {
+            ("rob", "pose"): np.arange(2),
+            ("ml_targ", "value"): np.arange(2, 4),
+        }
+
+
+def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+    """Create TestSpenPlnCtx from env state."""
+    x0 = env.get_state()
+    pln_ctx = TestSpenPlnCtx(x0)
+    env.pln_ctx = pln_ctx
+    return pln_ctx
+
+
+def _parse_rooms_doors_from_state(state):
+    """
+    Parse rooms and doors from nav_2d state vector.
+    State layout: [robot(2), target(2) or robot(2),object(2),target(2), n_rooms, n_doors, rooms_flat..., doors_flat...]
+    Returns (pose_len, rooms, doors, door_connections).
+    """
+    state = np.asarray(state, dtype=np.float64)
+    # Infer pose_len: nav=4, manipulation=6
+    pose_len = 4
+    if len(state) >= 8:
+        n_at_4 = int(state[4])
+        n_at_6 = int(state[6]) if len(state) >= 8 else -1
+        if 0 <= n_at_6 <= 50 and (n_at_4 < 0 or n_at_4 > 50):
+            pose_len = 6
+    if len(state) < pose_len + 2:
+        return pose_len, [], [], []
+
+    n_rooms = int(state[pose_len])
+    n_doors = int(state[pose_len + 1])
+    if n_rooms <= 0:
+        return pose_len, [], [], []
+
+    map_start = pose_len + 2
+    rooms_flat = state[map_start : map_start + n_rooms * 4]
+    doors_flat = state[map_start + n_rooms * 4 : map_start + n_rooms * 4 + n_doors * 4]
+
+    rooms = [
+        (
+            (float(rooms_flat[i * 4]), float(rooms_flat[i * 4 + 1])),
+            (float(rooms_flat[i * 4 + 2]), float(rooms_flat[i * 4 + 3])),
+        )
+        for i in range(n_rooms)
+    ]
+    doors = [
+        (
+            (float(doors_flat[i * 4]), float(doors_flat[i * 4 + 1])),
+            (float(doors_flat[i * 4 + 2]), float(doors_flat[i * 4 + 3])),
+        )
+        for i in range(n_doors)
+    ]
+    rooms = [tuple(r) for r in rooms]
+    doors = [tuple(d) for d in doors]
+    _, door_connections = _compute_walls_and_door_connections(rooms, doors)
+    return pose_len, rooms, doors, door_connections
+
+
+def _point_to_room_name(point, rooms):
+    """Return room name (room1, room2, ...) if point is inside a room, else None."""
+    x, y = float(point[0]), float(point[1])
+    for i, room in enumerate(rooms):
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        if x_lo <= x <= x_hi and y_lo <= y <= y_hi:
+            return f"room{i + 1}"
+    return None
+
+
+class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
+    """Custom plan logic for nav_2d: uses defaults except populate_problem_file for rooms/doors."""
+
+    def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+        return get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks)
+
+    def populate_problem_file(self, problem_file, pln_ctx):
+        """Populate problem file with rob/ml_targ attrs and room + door objects from pln_ctx.state."""
+        state = np.asarray(pln_ctx.state, dtype=np.float64)
+        if len(state) < 4:
+            return
+        plan_attrs = {
+            ("rob", "pose"): state[:2].tolist(),
+            ("ml_targ", "value"): state[2:4].tolist(),
+        }
+
+        # Update existing init_objs with plan attrs (legacy NavEnv pattern)
+        for obj in problem_file.get("init_objs", []):
+            for attr in ("pose", "value"):
+                key = (obj["name"], attr)
+                if key in plan_attrs:
+                    obj[attr] = plan_attrs[key]
+
+        # Parse rooms and doors from state
+        _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
+        if not rooms:
+            return
+
+        # Remove existing Room, Door, VantagePoint, RobotInRoom, TargetInRoom, DoorConnectsRooms, DoorConnectsVantages, VantageInRoom
+        init_objs = problem_file.setdefault("init_objs", [])
+        init_objs[:] = [o for o in init_objs if o.get("type") not in ("Room", "Door", "VantagePoint")]
+        preds = problem_file.setdefault("init_preds", [])
+        preds[:] = [
+            p
+            for p in preds
+            if p.get("type") not in ("DoorConnectsRooms", "DoorConnectsVantages", "RobotInRoom", "TargetInRoom", "VantageInRoom")
+        ]
+
+        # Add Room objects: room1, room2, ...
+        for i, room in enumerate(rooms):
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            centroid = [(x_lo + x_hi) / 2.0, (y_lo + y_hi) / 2.0]
+            init_objs.append({
+                "name": f"room{i + 1}",
+                "type": "Room",
+                "value": centroid,
+                "low_bound": [x_lo, y_lo],
+                "high_bound": [x_hi, y_hi],
+            })
+
+        def _door_vantage_points(door):
+            """Two points 1.0 from door center along axis perpendicular to door."""
+            (dx0, dy0), (dx1, dy1) = door
+            cx = (dx0 + dx1) / 2.0
+            cy = (dy0 + dy1) / 2.0
+            if abs(dx1 - dx0) < 1e-8:  # vertical door
+                return ([cx + 1.0, cy], [cx - 1.0, cy])
+            else:  # horizontal door
+                return ([cx, cy + 1.0], [cx, cy - 1.0])
+
+        # Add Door objects (value only), VantagePoints, DoorConnectsRooms, DoorConnectsVantages, VantageInRoom
+        for di, door in enumerate(doors):
+            (dx0, dy0), (dx1, dy1) = door
+            door_center = [(dx0 + dx1) / 2.0, (dy0 + dy1) / 2.0]
+            vp_a, vp_b = _door_vantage_points(door)
+            if di < len(door_connections):
+                ri, rj = door_connections[di]
+                ra = f"room{ri + 1}"
+                rb = f"room{rj + 1}"
+                door_name = f"door_{ra}_{rb}"
+            else:
+                door_name = f"door_{di + 1}"
+            init_objs.append({
+                "name": door_name,
+                "type": "Door",
+                "value": door_center,
+            })
+            # Assign vantages to rooms by which side they lie on
+            room_a = _point_to_room_name(vp_a, rooms)
+            room_b = _point_to_room_name(vp_b, rooms)
+            vp_a_name = f"vantage_{door_name}_a"
+            vp_b_name = f"vantage_{door_name}_b"
+            init_objs.append({"name": vp_a_name, "type": "VantagePoint", "value": vp_a})
+            init_objs.append({"name": vp_b_name, "type": "VantagePoint", "value": vp_b})
+            if room_a:
+                preds.append({"type": "VantageInRoom", "args": [vp_a_name, room_a]})
+            if room_b:
+                preds.append({"type": "VantageInRoom", "args": [vp_b_name, room_b]})
+            if di < len(door_connections):
+                ri, rj = door_connections[di]
+                ra, rb = f"room{ri + 1}", f"room{rj + 1}"
+                preds.append({"type": "DoorConnectsRooms", "args": [door_name, ra, rb]})
+                preds.append({"type": "DoorConnectsRooms", "args": [door_name, rb, ra]})
+                # DoorConnectsVantages(door, v_ra, v_rb): v_ra in ra, v_rb in rb
+                v_ra = vp_a_name if room_a == ra else vp_b_name
+                v_rb = vp_b_name if room_a == ra else vp_a_name
+                preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_ra, v_rb]})
+                preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_rb, v_ra]})
+
+        # Add RobotInRoom and TargetInRoom from initial state
+        rob_pos = state[:2]
+        targ_pos = state[2:4]
+        rob_room = _point_to_room_name(rob_pos, rooms)
+        targ_room = _point_to_room_name(targ_pos, rooms)
+        if rob_room:
+            preds.append({"type": "RobotInRoom", "args": ["rob", rob_room]})
+        if targ_room:
+            preds.append({"type": "TargetInRoom", "args": ["ml_targ", targ_room]})
+
+    def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
+        """Convert planned pose trajectory to low-level [dx, dy] actions for nav_2d env.
+        Retimes the path so each step has magnitude 0.3, following the original path exactly."""
+        action = plan.actions[act_idx]
+        ts = action.active_timesteps
+        rob = plan.params["rob"]
+        pose = rob.pose[:, ts[0] : ts[1] + 1]  # (2, T+1)
+        step_magnitude = 0.3
+
+        # Build cumulative arc-length along path
+        seg_lengths = []
+        for i in range(pose.shape[1] - 1):
+            d = np.linalg.norm(pose[:, i + 1] - pose[:, i])
+            seg_lengths.append(d)
+        cum_lengths = np.concatenate([[0], np.cumsum(seg_lengths)])
+        total_length = cum_lengths[-1]
+
+        if total_length < 1e-8:
+            return [np.array([0.0, 0.0], dtype=np.float32)]
+
+        # Walk along path in increments of step_magnitude
+        controls = []
+        s = 0.0
+        while s < total_length - 1e-8:
+            step = min(step_magnitude, total_length - s)
+            # Find segment containing s
+            seg_idx = np.searchsorted(cum_lengths, s, side="right") - 1
+            seg_idx = min(seg_idx, len(seg_lengths) - 1)
+            if seg_lengths[seg_idx] < 1e-8:
+                s += step
+                controls.append(np.array([0.0, 0.0], dtype=np.float32))
+                continue
+            # Direction of this segment (unit tangent)
+            p0 = pose[:, seg_idx]
+            p1 = pose[:, seg_idx + 1]
+            direction = (p1 - p0) / seg_lengths[seg_idx]
+            # Step along path (magnitude step_magnitude, or remainder at end)
+            act = (direction * step).astype(np.float32)
+            controls.append(act)
+            s += step
+        return controls if controls else [np.array([0.0, 0.0], dtype=np.float32)]

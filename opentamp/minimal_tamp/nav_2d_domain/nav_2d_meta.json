@@ -1,0 +1,30 @@
+{
+  "attribute_imports": {
+    "opentamp.core.util_classes.matrix": ["Vector2d"]
+  },
+  "predicates_import_path": "opentamp.core.util_classes.sample_domain_predicates",
+  "samplers_import_path": "opentamp.minimal_tamp.nav_2d_domain.nav_2d_sampler",
+  "types": ["Robot", "Target", "Room", "Door", "VantagePoint"],
+  "type_attrs": {
+    "Robot": {"pose": "Vector2d"},
+    "Target": {"value": "Vector2d"},
+    "Room": {
+      "value": "Vector2d",
+      "low_bound": "Vector2d",
+      "high_bound": "Vector2d"
+    },
+    "Door": {"value": "Vector2d"},
+    "VantagePoint": {"value": "Vector2d"}
+  },
+  "predicates": {
+    "IsMP": ["Robot"],
+    "RobotAtTarget": ["Robot", "Target"],
+    "RobotInRoom": ["Robot", "Room"],
+    "TargetInRoom": ["Target", "Room"],
+    "DoorConnectsRooms": ["Door", "Room", "Room"],
+    "DoorConnectsVantages": ["Door", "VantagePoint", "VantagePoint"],
+    "VantageInRoom": ["VantagePoint", "Room"],
+    "RobotAtVantage": ["Robot", "VantagePoint"],
+    "AtRoomCenter": ["Robot", "Room"]
+  }
+}
