@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=rppo_baseline
-#SBATCH --output=logs/rppo_baseline_%j.out
-#SBATCH --error=logs/rppo_baseline_%j.err
-#SBATCH --time=24:00:00
-#SBATCH --gres=gpu:1
-#SBATCH --mem=32G
-#SBATCH --cpus-per-task=8
+#SBATCH -p mit_normal_gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=32
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=512G
+#SBATCH --gres=gpu:l40s:2
+#SBATCH --time=05:30:00
 
 # Adjust for your cluster: --partition=, --account=, etc.
 
