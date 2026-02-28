@@ -503,6 +503,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._last_episode_success = False
         self._last_episode_final_dist = 0.0
         self._curr_dist_to_target = 0.0
+        self._cached_heuristic_dist = None  # prev step's heuristic (nav only); avoids recompute
 
         # Cached surfaces for efficiency
         self._screen_ego = None
@@ -731,12 +732,12 @@ class Nav2DRoomsEnv(gym.Env):
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
-                # is_visited: True if particle in view at reset (all 5000 particles)
+                # is_visited: True if particle in view at reset (vectorized, squared dist)
                 n_prior = len(self._prior_particles)
-                self._prior_is_visited = [False] * n_prior
-                for i in range(n_prior):
-                    if np.linalg.norm(self._prior_particles[i] - self._state) < self.view_range:
-                        self._prior_is_visited[i] = True
+                view_range_sq = self.view_range ** 2
+                diff = self._prior_particles - self._state
+                dist_sq = np.sum(diff ** 2, axis=1)
+                self._prior_is_visited = [d < view_range_sq for d in dist_sq]
                 self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
@@ -784,12 +785,12 @@ class Nav2DRoomsEnv(gym.Env):
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
-                # is_visited: True if particle in view at reset (all 5000 particles)
+                # is_visited: True if particle in view at reset (vectorized, squared dist)
                 n_prior = len(self._prior_particles)
-                self._prior_is_visited = [False] * n_prior
-                for i in range(n_prior):
-                    if np.linalg.norm(self._prior_particles[i] - self._state) < self.view_range:
-                        self._prior_is_visited[i] = True
+                view_range_sq = self.view_range ** 2
+                diff = self._prior_particles - self._state
+                dist_sq = np.sum(diff ** 2, axis=1)
+                self._prior_is_visited = [d < view_range_sq for d in dist_sq]
                 self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
@@ -805,6 +806,7 @@ class Nav2DRoomsEnv(gym.Env):
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
         else:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._state))
+            self._cached_heuristic_dist = self._heuristic_dist_to_target(self._state, self._target)
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
@@ -825,7 +827,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             prev_dist = np.linalg.norm(self._target - self._object_pos)
         else:
-            prev_dist = self._heuristic_dist_to_target(self._state, self._target)
+            prev_dist = self._cached_heuristic_dist
 
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
@@ -925,6 +927,7 @@ class Nav2DRoomsEnv(gym.Env):
                 reward += 10.0
         else:
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
+            self._cached_heuristic_dist = curr_dist_heuristic
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
             success = curr_dist < self.success_threshold
             reward = 0.0
@@ -933,11 +936,13 @@ class Nav2DRoomsEnv(gym.Env):
                 if np.linalg.norm(self._target - self._state) < self.view_range:
                     self._target_seen_this_episode = True
             if self.unseen_targ and self._prior_particles is not None and self._prior_is_visited is not None:
-                for i in range(len(self._prior_is_visited)):
-                    if not self._prior_is_visited[i]:
-                        if np.linalg.norm(self._prior_particles[i] - self._state) < self.view_range:
-                            self._prior_is_visited[i] = True
-                            reward += 0.05
+                view_range_sq = self.view_range ** 2
+                unseen_idx = [i for i in range(len(self._prior_is_visited)) if not self._prior_is_visited[i]]
+                for i in unseen_idx:
+                    d = self._prior_particles[i] - self._state
+                    if d[0] * d[0] + d[1] * d[1] < view_range_sq:
+                        self._prior_is_visited[i] = True
+                        reward += 0.05
                 targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
                 if targ_in_view and not self._target_seen_this_episode:
                     self._target_seen_this_episode = True
@@ -1076,6 +1081,11 @@ class Nav2DRoomsEnv(gym.Env):
                         np.array([obs_flat[i * 2], obs_flat[i * 2 + 1]], dtype=np.float64)
                         for i in range(n_obs)
                     ]
+
+        if not self.is_manipulation:
+            self._cached_heuristic_dist = self._heuristic_dist_to_target(
+                self._state, self._target
+            )
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
