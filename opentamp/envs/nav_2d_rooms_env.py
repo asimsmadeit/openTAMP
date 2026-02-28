@@ -575,6 +575,32 @@ class Nav2DRoomsEnv(gym.Env):
         idx = self._np_random.integers(0, len(all_in_room), size=n_particles)
         return all_in_room[idx].copy()
 
+    def _build_prior_draw_sample(self, locations):
+        """Build draw sample: use locations directly when provided, else 50 farthest-apart particles."""
+        if locations:
+            return np.array([np.asarray(loc, dtype=np.float64).reshape(2) for loc in locations])
+        return self._build_prior_draw_sample_from_particles()
+
+    def _build_prior_draw_sample_from_particles(self):
+        """Select 50 particles that are farthest apart (greedy farthest-point sampling) for visualization."""
+        if self._prior_particles is None or len(self._prior_particles) == 0:
+            return None
+        n_select = min(50, len(self._prior_particles))
+        pts = np.asarray(self._prior_particles, dtype=np.float64)
+        # Greedy farthest-point sampling: start with random, then add point farthest from selected
+        idx = self._np_random.integers(0, len(pts))
+        selected = [idx]
+        for _ in range(n_select - 1):
+            # For each unselected point, min dist to any selected
+            dists = np.min(
+                np.linalg.norm(pts[np.newaxis, :, :] - pts[selected][:, np.newaxis, :], axis=2),
+                axis=0,
+            )
+            dists[selected] = -1  # exclude already selected
+            next_idx = int(np.argmax(dists))
+            selected.append(next_idx)
+        return pts[selected].copy()
+
     def _rect_in_ego_view(self, x_lo, y_lo, x_hi, y_hi):
         """True if rect overlaps ego view frustum (square centered on robot, half-size view_range)."""
         cx, cy = self._state[0], self._state[1]
@@ -703,7 +729,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_particles = self._sample_prior_particles_in_rooms(
                     possible, n_particles=5000, sigma=0.25
                 )
-                self._prior_draw_sample = self._prior_particles.copy()
+                self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
                 # is_visited: True if particle in view at reset (all 5000 particles)
                 n_prior = len(self._prior_particles)
@@ -756,7 +782,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_particles = self._sample_prior_particles_in_rooms(
                     possible, n_particles=5000, sigma=0.25
                 )
-                self._prior_draw_sample = self._prior_particles.copy()
+                self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
                 # is_visited: True if particle in view at reset (all 5000 particles)
                 n_prior = len(self._prior_particles)
@@ -1037,7 +1063,7 @@ class Nav2DRoomsEnv(gym.Env):
                     is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
                     self._prior_particles = prior_flat.reshape(n_prior, 2).copy()
                     self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
-                    self._prior_draw_sample = self._prior_particles.copy()
+                    self._prior_draw_sample = self._build_prior_draw_sample_from_particles()
                     self._target_seen_this_episode = all(self._prior_is_visited)
                     self._full_static_cache.clear()
                     map_end = map_end + prior_len
@@ -1108,22 +1134,19 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
 
     def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0, size=None):
-        """Draw prior as one low-opacity circle per particle. Uses _prior_draw_sample (100 subsampled) when available.
-        Only draws particles whose full circle fits inside a room (no spill into background).
-        When size is given (map view), radius is scaled from world units to match room scale."""
+        """Draw prior/possible locations: same pixel size as robot in map view.
+        When size is given (map view), uses r = max(3, size // 16) to match robot exactly."""
         import pygame
-        locs = self._prior_draw_sample if self._prior_draw_sample is not None else (
-            [np.array(p) for p in (self._possible_locations or [])]
-        )
+        if self._prior_draw_sample is not None:
+            locs = self._prior_draw_sample
+        elif self._possible_locations:
+            locs = self._build_prior_draw_sample(self._possible_locations)
+        else:
+            locs = []
         if len(locs) == 0:
             return
         if size is not None:
-            world_w = self.high_bound[0] - self.low_bound[0] + 1e-9
-            world_h = self.high_bound[1] - self.low_bound[1] + 1e-9
-            max_ext = max(world_w, world_h)
-            scale = (size - 2) / max_ext
-            world_radius = 1.05
-            r = max(2, int(world_radius * scale))
+            r = max(3, size // 16)
         else:
             r = max(3, int(radius_scale * 4))
         color = (200, 130, 70)
@@ -1133,20 +1156,10 @@ class Nav2DRoomsEnv(gym.Env):
             if room is None:
                 continue
             center = world_to_pixel_fn(pos)
-            # Only draw if the full circle fits inside the room's pixel rect (no spill to background)
-            (x_lo, y_lo), (x_hi, y_hi) = room
-            p_tl = world_to_pixel_fn(np.array([x_lo, y_hi]))
-            p_br = world_to_pixel_fn(np.array([x_hi, y_lo]))
-            room_left = min(p_tl[0], p_br[0])
-            room_right = max(p_tl[0], p_br[0])
-            room_top = min(p_tl[1], p_br[1])
-            room_bottom = max(p_tl[1], p_br[1])
             cx, cy = int(center[0]), int(center[1])
-            if cx - r < room_left or cx + r > room_right or cy - r < room_top or cy + r > room_bottom:
-                continue
             s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
             s.fill((0, 0, 0, 0))
-            pygame.draw.circle(s, (*color, 95), (r + 1, r + 1), r)
+            pygame.draw.circle(s, (*color, 255), (r + 1, r + 1), r)
             screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
     def _render_egocentric(self, size=None):
@@ -1202,7 +1215,7 @@ class Nav2DRoomsEnv(gym.Env):
             targ_dist = np.linalg.norm(self._target - self._state)
             if targ_dist < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
-                r = max(4, sx // 10)
+                r = max(4, sx // 16)
                 for i in range(3, 0, -1):
                     ri = r * i // 3
                     c = (50, 200, 50) if i % 2 == 1 else (255, 255, 255)
@@ -1214,13 +1227,13 @@ class Nav2DRoomsEnv(gym.Env):
                 obj_pos = self._object_pos
             if np.linalg.norm(obj_pos - self._state) < self.view_range * inner_frac:
                 po = ego_pixel(obj_pos)
-                r_obj = max(6, sx // 11)
+                r_obj = max(4, sx // 16)
                 pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
                 pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
         else:
             if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
                 pt = ego_pixel(self._target)
-                r = max(4, sx // 10)
+                r = max(4, sx // 16)
                 for i in range(3, 0, -1):
                     ri = r * i // 3
                     c = (255, 50, 50) if i % 2 == 1 else (255, 255, 255)
@@ -1232,13 +1245,13 @@ class Nav2DRoomsEnv(gym.Env):
             for obs_pos in self._obstacle_positions:
                 if np.linalg.norm(obs_pos - self._state) < self.view_range * inner_frac:
                     po = ego_pixel(obs_pos)
-                    r_obs = max(5, sx // 12)
+                    r_obs = max(4, sx // 16)
                     pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
                     pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
 
         # Metallic bot - round body, eyes centered on head, pupils follow travel direction
         cx, cy = sx // 2, sx // 2
-        r_body = max(4, sx // 12)
+        r_body = max(4, sx // 16)
         pygame.draw.circle(screen, (45, 48, 52), (cx + 1, cy + 1), r_body)
         pygame.draw.circle(screen, (140, 145, 155), (cx, cy), r_body)
         pygame.draw.circle(screen, (195, 200, 210), (cx - 1, cy - 1), max(2, r_body - 2))
@@ -1406,7 +1419,7 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
             procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
-            movement_step_size=1.0,
+            movement_step_size=0.3,
             **kwargs,
         )
 

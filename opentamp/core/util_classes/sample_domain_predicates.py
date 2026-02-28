@@ -86,6 +86,48 @@ class RobotAtTarget(ExprPredicate):
             priority=-1
         )
 
+
+class RobotAtCertainTarget(ExprPredicate):
+    """Robot is near the 0th particle in the belief. Uses test() to enforce; refinement uses same attr_inds as RobotAtTarget."""
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.location) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
+        b = np.zeros((2, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((2, 1))
+        e = EqExpr(dummy_expr, val)
+        super(RobotAtCertainTarget, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=None):
+        """Check if robot is near the 0th particle in the belief."""
+        if self.env is None or not hasattr(self.env, "belief"):
+            result = False
+        else:
+            belief = np.asarray(self.env.belief, dtype=np.float64)
+            if belief is None or len(belief) == 0:
+                result = False
+            else:
+                rob_pos = self.robot.pose[:, time].flatten()
+                targ_pos = belief[0].flatten()
+                dist = np.linalg.norm(rob_pos - targ_pos)
+                result = dist <= NEAR_TOL
+        if negated:
+            return not result
+        return result
+
+
 class IsStationary(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot,) = params
@@ -555,6 +597,72 @@ class DoorConnectsRooms(ExprPredicate):
             priority=-1
         )
 
+
+class CertainTargLoc(ExprPredicate):
+    """Target location is certain: belief falls within a 0.25x0.25 grid.
+    Uses dummy constraint so refinement never enforces it; test() checks plan_context.belief."""
+    CERTAINTY_GRID_SIZE = 0.25
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target,) = params
+        attr_inds = OrderedDict(
+            [(self.target, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1, 2))
+        b = np.zeros((1, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(CertainTargLoc, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+    def test(self, time, negated=False, tol=None):
+        """Check if plan_context's belief all falls within a 0.25x0.25 grid."""
+        if self.env is None or not hasattr(self.env, "belief"):
+            result = False
+        else:
+            belief = np.asarray(self.env.belief, dtype=np.float64)
+            if belief is None or len(belief) == 0:
+                result = False
+            else:
+                x_range = np.max(belief[:, 0]) - np.min(belief[:, 0])
+                y_range = np.max(belief[:, 1]) - np.min(belief[:, 1])
+                result = x_range <= self.CERTAINTY_GRID_SIZE and y_range <= self.CERTAINTY_GRID_SIZE
+        if negated:
+            return not result
+        return result
+
+
+class DoorConnectsVantages(ExprPredicate):
+    """Logical predicate: (Door, VantagePoint, VantagePoint) - door connects these two vantages."""
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.door, self.vantage1, self.vantage2) = params
+        attr_inds = OrderedDict(
+            [(self.door, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.vantage1, [("value", np.array([0, 1], dtype=np.int_))]),
+             (self.vantage2, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1, 6))
+        b = np.zeros((1, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(DoorConnectsVantages, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
 
 
 class CertainTargPosition(ExprPredicate):
