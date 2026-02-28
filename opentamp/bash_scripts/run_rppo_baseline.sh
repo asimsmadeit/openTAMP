@@ -1,10 +1,8 @@
 #!/bin/bash
-# Run the RPPO baseline with the FloorplanEnvThreeroom environment
-#!/bin/bash
-# Run the RPPO baseline with the FloorplanEnvThreeroom environment
+# Run the RPPO baseline with Nav2DRoomsEnv8RoomProcUnseen
 
 # Set the environment class
-ENV_CLASS="opentamp.envs.floorplan_env_oneroom.FloorplanEnvOneroom"
+ENV_CLASS="opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen"
 
 # Set the number of environments, timesteps, and episodes
 NUM_ENVS=64
@@ -17,7 +15,7 @@ NUM_TRIALS=1
 
 for i in $(seq 1 $NUM_TRIALS); do
     # Set the trial name with index
-    TRIAL_NAME="oneroom_skipconnect_networktest_${i}"
+    TRIAL_NAME="nav2d_8room_procunseen_${i}"
     
     echo "Starting trial $i of $NUM_TRIALS: $TRIAL_NAME"
     
