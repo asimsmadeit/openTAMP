@@ -481,7 +481,7 @@ if __name__ == '__main__':
     parser.add_argument('--lr', default=3e-4, type=float)
     parser.add_argument('--ent_coef', default=0.05, type=float)
     parser.add_argument('--max_grad_norm', default=0.5, type=float)
-    parser.add_argument('--aux', action="store_true", default=False, help="Use auxiliary prediction loss (room_index, target_seen). Env must provide info['aux_targets'].")
+    parser.add_argument('--aux', action="store_true", default=False, help="Use auxiliary prediction loss (pct_explored_current_room, pct_explored_total). Env must provide info['aux_targets'].")
     parser.add_argument('--aux_coef', default=0.1, type=float, help="Coefficient for auxiliary loss when --aux is set.")
 
     args = parser.parse_args()

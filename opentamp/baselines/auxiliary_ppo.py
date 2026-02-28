@@ -1,6 +1,6 @@
 """
 Auxiliary prediction loss for RecurrentPPO.
-Adds an auxiliary head that predicts domain facts (room_index, target_seen, etc.)
+Adds an auxiliary head that predicts domain facts (pct_explored_current_room, pct_explored_total, etc.)
 from the policy representation, with loss added to the PPO training objective.
 """
 
@@ -22,15 +22,16 @@ from sb3_contrib.common.recurrent.type_aliases import RNNStates
 from sb3_contrib.ppo_recurrent import RecurrentPPO
 
 
-# Default aux_target_dims for FloorplanEnvWrapper: room_index (2 classes), target_seen (binary)
-DEFAULT_AUX_TARGET_DIMS = {"room_index": 2, "target_seen": 1}
+# Default aux_target_dims for FloorplanEnvWrapper:
+#   pct_explored_current_room (0-1), pct_explored_total (0-1)
+DEFAULT_AUX_TARGET_DIMS = {"pct_explored_current_room": 1, "pct_explored_total": 1}
 
 
 def _extract_aux_targets(infos, aux_target_dims):
     """
     Extract aux_targets from env step infos into a numpy array.
     infos: list of dicts (one per env)
-    aux_target_dims: {'room_index': 2, 'target_seen': 1}
+    aux_target_dims: {'pct_explored_current_room': 1, 'pct_explored_total': 1}
     Returns: (n_envs, num_aux) array
     """
     n_envs = len(infos)
@@ -163,7 +164,7 @@ class AuxiliaryRecurrentRolloutBuffer(RecurrentRolloutBuffer):
 class AuxiliaryRecurrentPPO(RecurrentPPO):
     """
     RecurrentPPO with auxiliary prediction loss.
-    Env must provide info['aux_targets'] dict (e.g. room_index, target_seen).
+    Env must provide info['aux_targets'] dict (e.g. pct_explored_current_room, pct_explored_total).
     """
 
     def __init__(
@@ -406,8 +407,8 @@ class AuxiliaryRecurrentPPO(RecurrentPPO):
                                     pred_slice, target_classes
                                 )
                             else:
-                                # Binary/continuous target -> BCE with logits
-                                aux_loss = aux_loss + th.nn.functional.binary_cross_entropy_with_logits(
+                                # Continuous target [0,1] -> MSE
+                                aux_loss = aux_loss + th.nn.functional.mse_loss(
                                     pred_slice.squeeze(-1), target_slice.squeeze(-1)
                                 )
                             idx += dim

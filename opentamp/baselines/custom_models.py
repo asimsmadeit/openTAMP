@@ -674,9 +674,9 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
 
 class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
     """
-    Policy with auxiliary prediction head for domain facts (room_index, target_seen, etc.).
+    Policy with auxiliary prediction head for domain facts (pct_explored_current_room, pct_explored_total, etc.).
     Aux head is placed after features + LSTM, before actor/critic.
-    aux_target_dims: dict e.g. {'room_index': 2, 'target_seen': 1} meaning room_index has 2 classes, target_seen is binary.
+    aux_target_dims: dict e.g. {'pct_explored_current_room': 1, 'pct_explored_total': 1} meaning each is continuous [0,1].
     """
     def __init__(self, *args, aux_target_dims=None, **kwargs):
         self.aux_target_dims = aux_target_dims or {}
@@ -685,7 +685,7 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
     def _build_mlp_extractor(self) -> None:
         super()._build_mlp_extractor()
         latent_dim = self.lstm_output_dim + self.features_dim
-        # aux_target_dims: {'room_index': 2, 'target_seen': 1} -> room_index: 2 logits (CE), target_seen: 1 logit (BCE)
+        # aux_target_dims: {'pct_explored_current_room': 1, 'pct_explored_total': 1} -> each: 1 output (MSE)
         num_aux_outputs = sum(self.aux_target_dims.values())
         if num_aux_outputs > 0:
             self.aux_head = nn.Sequential(
