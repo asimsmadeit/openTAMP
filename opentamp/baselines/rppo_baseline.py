@@ -33,7 +33,15 @@
 #
 
 import os
-import sys 
+import sys
+
+# Headless: set before any env imports that use pygame/glfw
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("MPLBACKEND", "Agg")
+os.environ.setdefault("XDG_RUNTIME_DIR", "/tmp")
+if "DISPLAY" not in os.environ:
+    os.environ["DISPLAY"] = ""
+
 import argparse
 import datetime 
 import importlib
@@ -270,7 +278,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': [dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)]}
+        policy_kwargs = {'net_arch': dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)}
         if use_aux:
             policy_kwargs['aux_target_dims'] = DEFAULT_AUX_TARGET_DIMS
         

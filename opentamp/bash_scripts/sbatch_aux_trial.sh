@@ -12,14 +12,20 @@
 # Adjust for your cluster: --partition=, --account=, etc.
 
 set -e
-cd "$(dirname "$0")/../.."
-ROOT="$(pwd)"
+ROOT="${SLURM_SUBMIT_DIR:-$(pwd)}"
+cd "$ROOT"
+
+# Headless: no display on compute nodes
+export SDL_VIDEODRIVER=dummy
+export DISPLAY=""
+export MPLBACKEND=Agg
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 # mkdir -p logs
-source "$ROOT/.venv/bin/activate" 2>/dev/null || true
 export PYTHONPATH="$ROOT:$PYTHONPATH"
 
-python -m opentamp.baselines.rppo_baseline \
+# Use venv python directly (activation can fail under sbatch/conda)
+"$ROOT/.venv/bin/python" -m opentamp.baselines.rppo_baseline \
     --trial_name aux_pct_explored_10M \
     --env opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper \
     --num_envs 32 \

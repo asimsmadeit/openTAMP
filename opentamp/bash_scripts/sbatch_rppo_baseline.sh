@@ -6,16 +6,24 @@
 #SBATCH --mem=512G
 #SBATCH --gres=gpu:l40s:2
 #SBATCH --time=05:30:00
+#SBATCH --output=logs/rppo_baseline_%j.out
+#SBATCH --error=logs/rppo_baseline_%j.err
 
 # Adjust for your cluster: --partition=, --account=, etc.
 
 set -e
-cd "$(dirname "$0")/../.."
-ROOT="$(pwd)"
+ROOT="${SLURM_SUBMIT_DIR:-$(pwd)}"
+cd "$ROOT"
+
+# Headless: no display on compute nodes
+export SDL_VIDEODRIVER=dummy
+export DISPLAY=""
+export MPLBACKEND=Agg
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 mkdir -p logs
-source "$ROOT/.venv/bin/activate" 2>/dev/null || true
 export PYTHONPATH="$ROOT:$PYTHONPATH"
+export PATH="$ROOT/.venv/bin:$PATH"
 
-# Uses run_rppo_baseline.sh config (FloorplanEnvOneroom, 5M steps, pixel_feat)
+# Uses run_rppo_baseline.sh config (Nav2DRoomsEnv8RoomProcUnseen, 5M steps, pixel_feat)
 bash opentamp/bash_scripts/run_rppo_baseline.sh
