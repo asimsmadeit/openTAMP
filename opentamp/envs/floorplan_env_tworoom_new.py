@@ -2,6 +2,10 @@ import opentamp
 import os
 import subprocess
 import random
+
+# Headless: must be set before pygame.init() for compute nodes without display
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
@@ -58,8 +62,8 @@ class FloorplanEnvTworoom(gym.Env):
         self.midpoint = np.array([0.0,0.0])
         self.target_offset = np.array([0.0,0.0])
         self.obstacle = np.array([0.0,0.0])
-        self.action_space = spaces.Box(low=np.array([-ACTION_SCALE,-ACTION_SCALE]), high=np.array([ACTION_SCALE,ACTION_SCALE]), shape=(2,), dtype='float32')
-        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM)), high=np.array([10.0]*(OBS_DIM)), shape=(OBS_DIM,), dtype='float32')
+        self.action_space = spaces.Box(low=np.array([-ACTION_SCALE,-ACTION_SCALE], dtype=np.float32), high=np.array([ACTION_SCALE,ACTION_SCALE], dtype=np.float32), shape=(2,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=np.array([-10.0]*(OBS_DIM), dtype=np.float32), high=np.array([10.0]*(OBS_DIM), dtype=np.float32), shape=(OBS_DIM,), dtype=np.float32)
         self.curr_state = np.concatenate([self.position, np.array([0.0, 0.0]), self.target_offset+self.target])
         self.low_bound = np.array([0.0, 0.0])
         self.high_bound = np.array([16.0, 8.0])
@@ -1511,10 +1515,10 @@ class FloorplanEnvTworoomIcon(FloorplanEnvTworoom):
         else:
             obs_dim = 3 * int(self.sq_height) * int(self.sq_height) + len(self.DISTINGUISHABLE_CLASS_LIST)
         self.observation_space = spaces.Box(
-            low=np.array([-10.0] * obs_dim),
-            high=np.array([10.0] * obs_dim),
+            low=np.array([-10.0] * obs_dim, dtype=np.float32),
+            high=np.array([10.0] * obs_dim, dtype=np.float32),
             shape=(obs_dim,),
-            dtype='float32',
+            dtype=np.float32,
         )
         self.past_obs = np.ones(obs_dim,) * -1.
 
