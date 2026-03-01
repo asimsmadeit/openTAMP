@@ -956,7 +956,8 @@ class Nav2DRoomsEnv(gym.Env):
                 reward += 10.0
 
         self._step_count += 1
-        terminated = success or self._step_count >= self.max_steps
+        # Never end early on success; always run to max_steps (600)
+        terminated = self._step_count >= self.max_steps
         truncated = False
         if terminated:
             self._last_episode_success = success
