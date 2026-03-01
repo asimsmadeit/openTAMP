@@ -801,6 +801,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._full_static_cache.clear()
 
         self._step_count = 0
+        self._ever_succeeded = False
         self._prev_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
@@ -956,17 +957,19 @@ class Nav2DRoomsEnv(gym.Env):
                 reward += 10.0
 
         self._step_count += 1
+        if success:
+            self._ever_succeeded = True
         # Never end early on success; always run to max_steps (600)
         terminated = self._step_count >= self.max_steps
         truncated = False
         if terminated:
-            self._last_episode_success = success
+            self._last_episode_success = self._ever_succeeded
             self._last_episode_final_dist = float(curr_dist)
 
         self._curr_dist_to_target = float(curr_dist)
 
         obs = self._get_observation()
-        info = {"is_success": success, "distance": float(curr_dist)}
+        info = {"is_success": self._ever_succeeded, "distance": float(curr_dist)}
 
         return obs.astype(np.float32), float(reward), terminated, truncated, info
 
@@ -1014,6 +1017,7 @@ class Nav2DRoomsEnv(gym.Env):
             self._target = pose[2:4].copy()
         self._prev_state = self._state.copy()
         self._step_count = 0
+        self._ever_succeeded = False
         if self.is_manipulation:
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
