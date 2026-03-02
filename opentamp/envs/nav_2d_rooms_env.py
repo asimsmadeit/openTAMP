@@ -802,6 +802,7 @@ class Nav2DRoomsEnv(gym.Env):
 
         self._step_count = 0
         self._ever_succeeded = False
+        self._success_bonus_given = False
         self._prev_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
@@ -924,8 +925,9 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist = np.linalg.norm(self._object_pos - self._target)
             success = curr_dist < self.success_threshold
             reward = prev_dist - curr_dist
-            if success:
+            if success and not self._success_bonus_given:
                 reward += 10.0
+                self._success_bonus_given = True
         else:
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
             self._cached_heuristic_dist = curr_dist_heuristic
@@ -953,8 +955,9 @@ class Nav2DRoomsEnv(gym.Env):
                         self._prior_is_visited[i] = True
             # Distance reward uses heuristic (doors + room geometry); success/metrics use Euclidean
             reward += prev_dist - curr_dist_heuristic
-            if success:
+            if success and not self._success_bonus_given:
                 reward += 10.0
+                self._success_bonus_given = True
 
         self._step_count += 1
         if success:
@@ -1018,6 +1021,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._prev_state = self._state.copy()
         self._step_count = 0
         self._ever_succeeded = False
+        self._success_bonus_given = False
         if self.is_manipulation:
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
