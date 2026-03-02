@@ -157,16 +157,18 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     act_hor = 20
     # HL input ring buffer to avoid per-step vstack churn
     acts_len = len(acts)
+    task_obj_size = custom_rollout_logic.get_task_object_onehot_size()
+    task_param_dim = custom_rollout_logic.get_task_param_dim()
     try:
         obs_len = int(len(observation))
     except Exception:
         obs_len = int(np.asarray(observation).shape[0])
-    feat_dim = obs_len + acts_len + 2 + 2
+    feat_dim = obs_len + acts_len + task_param_dim + task_obj_size
     state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
     buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
     buf_next = 0  # next write index (ring)
-    hl_param_per_ts = [np.array([0.0, 0.0])]
-    past_task_param = np.array([0.0, 0.0])
+    hl_param_per_ts = [np.zeros(task_param_dim, dtype=np.float32)]
+    past_task_param = np.zeros(task_param_dim, dtype=np.float32)
     past_action = np.array([0.0, 0.0])
     act_per_ts = ["Initial State"]
     hl_actions_per_ts = []
@@ -242,9 +244,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     for t in range(MAX_POLICY_TIMESTEP):
         # HL normalization
         hl_policy_name = 'hl'
-        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
         if last_hl_selected_objects is not None:
-            past_task_object_onehot[int(last_hl_selected_objects[0])] = 1.0
+            idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
+            past_task_object_onehot[idx_val] = 1.0
         concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
@@ -551,7 +554,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if incorrect_task_detected:
             incorrect_task_timesteps.append(t)
         
-        ll_obs = custom_rollout_logic.postproc_obs(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot]), hl_param, acts[hl_action])
+        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
         curr_ll_input_raw = ll_obs
         try:
             last_ll_obs = ll_obs
@@ -670,9 +673,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1.0
         past_task_param = hl_param
         past_action = action
-        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
         if last_hl_selected_objects is not None:
-            past_task_object_onehot[int(last_hl_selected_objects[0])] = 1.0
+            idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
+            past_task_object_onehot[idx_val] = 1.0
 
         if env.is_success() and earliest_success_time is None:
             earliest_success_time = time.time() - episode_start_time
@@ -966,8 +970,8 @@ class PlanServer():
 
                     # If we drew a successful run payload, push samples directly
                     if draw_success:
-                        from opentamp.minimal_tamp.custom_rollout_logic import FullobsNavCustomRolloutLogic
-                        built = FullobsNavCustomRolloutLogic.build_sample_entries(
+                        custom_rollout_logic = load_rollout_logic_class(self.config.env.rollout_logic_type)()
+                        built = custom_rollout_logic.build_sample_entries(
                             self.acts,
                             trajectory['obs_hist'],
                             trajectory['task_idx'],
@@ -992,18 +996,18 @@ class PlanServer():
 
                 _t0 = time.time()
                 plan, pln_ctx, samples, frames = produce_plan(
-                    self.config.env.domain_file, 
-                    self.config.env.acts_file, 
-                    self.config.env.problem_file, 
-                    self.acts, 
-                    load_plan_logic_class(self.config.env.plan_logic_type)(), 
-                    load_rollout_logic_class(self.config.env.rollout_logic_type)(), 
+                    self.config.env.domain_file,
+                    self.config.env.acts_file,
+                    self.config.env.problem_file,
+                    self.acts,
+                    load_plan_logic_class(self.config.env.plan_logic_type)(),
                     self.env,
                     pln_ctx,
                     init_obs,
+                    custom_rollout_logic=load_rollout_logic_class(self.config.env.rollout_logic_type)(),
                     label='plan_server_'+str(self.idx),
                     recur_hl=self.recur_hl,
-                    separate_hl_param=self.separate_hl_param, 
+                    separate_hl_param=self.separate_hl_param,
                     plan_lock=self.plan_lock,
                 )
                 # Record planning time

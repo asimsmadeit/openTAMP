@@ -23,6 +23,8 @@ ROLLOUT_LOGIC_REGISTRY = {
     "simple_nav_oneroom": "opentamp.minimal_tamp.custom_rollout_logic.SimpleNavCustomRolloutLogicOneRoom",
     "random_floorplan": "opentamp.minimal_tamp.custom_rollout_logic.RandomFloorplanNavCustomRolloutLogic",
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomRolloutLogic",
+    "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.rollout_logic.Nav2DCustomRolloutLogic",
+    "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.rollout_logic.Nav2DBeliefCustomRolloutLogic",
 }
 
 PLAN_CONTEXT_REGISTRY = {

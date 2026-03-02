@@ -1,5 +1,7 @@
 from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files, run_planner, update_ot_objs_from_execution_failure, FDPlanner
+from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
+import copy
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
 BUFFER_SIZE = 200 # full length of plan
@@ -64,13 +66,21 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
     states_attained = [np.array(env.get_state())]
 
     if record_data:
-        past_task_param = hist_arr_dict['task_param_hist'][-1] if hist_arr_dict['task_param_hist'] else np.array([0.0, 0.0])
+        task_param_dim = getattr(custom_rollout_logic, 'get_task_param_dim', lambda: 2)()
+        past_task_param = hist_arr_dict['task_param_hist'][-1] if hist_arr_dict['task_param_hist'] else np.zeros(task_param_dim, dtype=np.float32)
         past_acts_list_idx_onehot = np.zeros(len(acts))
         if act_idx > 0:
             past_acts_list_idx_onehot[acts.index(plan.actions[act_idx - 1].name)] = 1
-        past_task_object_onehot = np.zeros(2, dtype=np.float32)
+        task_obj_size = getattr(custom_rollout_logic, 'get_task_object_onehot_size', lambda: 2)()
+        past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
         if hist_arr_dict['task_object_select_hist']:
-            past_task_object_onehot[int(hist_arr_dict['task_object_select_hist'][-1])] = 1.0
+            last = hist_arr_dict['task_object_select_hist'][-1]
+            arr = np.asarray(last)
+            if arr.ndim >= 1 and arr.size == task_obj_size:
+                past_task_object_onehot = np.asarray(arr, dtype=np.float32).flatten()[:task_obj_size]
+            else:
+                idx_val = min(int(arr.item() if arr.size == 1 else arr), task_obj_size - 1)
+                past_task_object_onehot[idx_val] = 1.0
         controls_task_params, task_object_select_arr = custom_rollout_logic.get_auxiliary_info(
             plan, act_idx, controls_actions, pln_ctx, custom_plan_logic
         )
@@ -92,9 +102,14 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             past_task_param = task_param
             past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
             past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
-            past_task_object_onehot = np.zeros(2, dtype=np.float32)
+            past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
             if task_object_select is not None:
-                past_task_object_onehot[int(task_object_select)] = 1.0
+                arr = np.asarray(task_object_select)
+                if arr.ndim >= 1 and arr.size == task_obj_size:
+                    past_task_object_onehot = np.asarray(arr, dtype=np.float32).flatten()[:task_obj_size]
+                else:
+                    idx_val = min(int(arr.item() if arr.size == 1 else arr), task_obj_size - 1)
+                    past_task_object_onehot[idx_val] = 1.0
 
         if save_frames and frames is not None:
             frames.append(env.render())
@@ -103,14 +118,18 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
 
     if ADD_NOOP and record_data:
         num_no_ops = 2
+        last_task_object = hist_arr_dict['task_object_select_hist'][-1] if hist_arr_dict['task_object_select_hist'] else np.zeros(task_obj_size, dtype=np.float32)
         for _ in range(num_no_ops):
-            hist_arr_dict['obs_hist'].append(np.concatenate([observation, past_acts_list_idx_onehot, past_task_param]))
+            hist_arr_dict['obs_hist'].append(np.concatenate([
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot
+            ]))
             hist_arr_dict['actions_hist'].append(np.array([0.0, 0.0]))
-            hist_arr_dict['task_param_hist'].append(np.array([0.0, 0.0]))
+            hist_arr_dict['task_param_hist'].append(np.zeros(task_param_dim, dtype=np.float32))
             hist_arr_dict['task_hist'].append(hist_arr_dict['task_hist'][-1])
+            hist_arr_dict['task_object_select_hist'].append(last_task_object)
             if save_frames and frames is not None:
                 frames.append(env.render())
-            past_task_param = np.array([0.0, 0.0])
+            past_task_param = np.zeros(task_param_dim, dtype=np.float32)
         observation = observation  # no-op doesn't change env state, obs unchanged
 
     return observation, states_attained
@@ -170,7 +189,7 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
                 current_obs, hist_arr_dict, frame_hist_arr,
                 record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
             )
-            pln_ctx = custom_plan_logic.env_step_rollout(pln_ctx, plan, act_idx, states_attained)
+            pln_ctx = custom_plan_logic.env_step_rollout(copy.deepcopy(pln_ctx), plan, act_idx, states_attained)
             if act_idx == len(plan.actions) - 1:
                 plan_success = True
 
@@ -184,7 +203,9 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
         if replan_attempts >= MAX_REPLAN_ATTEMPTS:
             return None, env, sample_dict, frame_hist_arr
 
-        new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx)
+        fail_info = gather_failure_state_at_anum(plan, act_idx)
+        fail_info = custom_plan_logic.modify_preds_from_failure(fail_info, pln_ctx, plan, act_idx)
+        new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx, fail_info=fail_info)
         start_act = act_idx
         if DEBUG:
             print('Replanning from failure point in execution monitoring: ', new_abstract_state)

@@ -403,7 +403,8 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
 
-        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
+        task_param_dim = custom_rollout_logic.get_task_param_dim()
+        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.zeros(task_param_dim, dtype=np.float32)
         past_action = np.array([0.0, 0.0])
 
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
@@ -1022,7 +1023,8 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
 
-        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.array([0.0, 0.0])
+        task_param_dim = custom_rollout_logic.get_task_param_dim()
+        past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, plan.actions[a_num].active_timesteps[0]-1) if plan.actions[a_num].active_timesteps[0] > 0 else np.zeros(task_param_dim, dtype=np.float32)
         past_action = np.array([0.0, 0.0])
 
         for t in range(plan.actions[a_num].active_timesteps[0], plan.actions[a_num].active_timesteps[1]):
@@ -1466,10 +1468,12 @@ class ProcthorCustomPlanLogic(AbstractCustomPlanLogic):
         ts_start = plan.actions[a_num].active_timesteps[0]
         ts_end = plan.actions[a_num].active_timesteps[1]
 
+        task_param_dim = custom_rollout_logic.get_task_param_dim()
         past_task_param = (custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, ts_start-1) 
-                        if ts_start > 0 else np.array([0.0, 0.0]))
+                        if ts_start > 0 else np.zeros(task_param_dim, dtype=np.float32))
         past_task_param = np.array(past_task_param, dtype=np.float32).flatten()
-        if len(past_task_param) != 2: past_task_param = np.array([0.0, 0.0], dtype=np.float32)
+        if len(past_task_param) != task_param_dim:
+            past_task_param = np.zeros(task_param_dim, dtype=np.float32)
 
         # 2. Simulate Action Execution
         for t in range(ts_start, ts_end):
@@ -1486,7 +1490,8 @@ class ProcthorCustomPlanLogic(AbstractCustomPlanLogic):
             
             past_task_param = custom_rollout_logic.get_task_param_from_plan_act_at_t(plan, a_num, t)
             past_task_param = np.array(past_task_param, dtype=np.float32).flatten()
-            if len(past_task_param) != 2: past_task_param = np.array([0.0, 0.0], dtype=np.float32)
+            if len(past_task_param) != task_param_dim:
+                past_task_param = np.zeros(task_param_dim, dtype=np.float32)
         
         # 3. Update State to Planned End Position
         x0[:2] = plan.params['rob'].pose[:, ts_end]

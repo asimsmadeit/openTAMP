@@ -22,6 +22,11 @@ class TrainingConfig:
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
     vararg_config: List[int] = field(default_factory=lambda: [0, 0])
     
+    # Shared-memory buffer sizes
+    buffer_size_recur: int = 2000   # max_size for recurrent policies (hl, hl_param)
+    buffer_size: int = 40000        # max_size for non-recurrent policies
+    trajectory_buffer_size: int = 500  # max_trajectories for ThreadSafeTrajectoryDataset
+    
     # List of metric names to track during training
     metrics: List[str] = field(default_factory=lambda: ["loss", "grad_norm"])
 

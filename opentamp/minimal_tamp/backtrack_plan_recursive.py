@@ -207,7 +207,7 @@ def refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act=0):
     cur_refinement, cur_failure_info = refine_single_action(plan, pln_ctx, start_act, custom_plan_logic)
     if cur_refinement:
         # Recursively refine the rest of the plan.
-        pln_ctx = custom_plan_logic.env_step(pln_ctx, plan, start_act)
+        pln_ctx = custom_plan_logic.env_step(copy.deepcopy(pln_ctx), plan, start_act)
         for plan, fail_step, failure_info, pln_ctx in refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act + 1):
             yield plan, fail_step + 1, failure_info, pln_ctx
     else:
@@ -215,7 +215,7 @@ def refine_plan_helper(plan, pln_ctx, custom_plan_logic, start_act=0):
         yield plan, 0, cur_failure_info, pln_ctx
 
 
-def update_ot_objs_from_execution_failure(ot_objs, plan, act_idx):
+def update_ot_objs_from_execution_failure(ot_objs, plan, act_idx, fail_info=None):
     """
     Updates ot_objs with a new problem derived from execution failure at act_idx.
     Modifies ot_objs.prob_str and ot_objs.problem in place.
@@ -224,12 +224,15 @@ def update_ot_objs_from_execution_failure(ot_objs, plan, act_idx):
         ot_objs: OpenTAMP objects (domain, problem, hl_solver)
         plan: The current plan
         act_idx: Index of the action where execution failed
+        fail_info: Optional pre-computed failure info (e.g. from modify_preds_from_failure).
+                   When provided, used to build the new problem's init state. If None, gathered
+                   via gather_failure_state_at_anum.
 
     Returns:
-        new_abstract_state: The updated abstract state (for logging/debug)
+        new_abstract_state: The updated abstract state (list of preds for new planner)
     """
-    fail_info = gather_failure_state_at_anum(plan, act_idx) 
-    ### TODO, should I add a modify failure info function here?
+    if fail_info is None:
+        fail_info = gather_failure_state_at_anum(plan, act_idx)
     new_abstract_state = update_state_with_failure(fail_info)
     new_prob = get_problem_from_abs_state(plan, ot_objs.problem, new_abstract_state, act_idx)
     new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
@@ -338,6 +341,7 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
                     heapq.heappush(queue, (child_node.heuristic, child_node))
         num_refine_steps += 1
     print('No plan found')
+    breakpoint()
     return None, pln_ctx
 
 def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, custom_plan_logic, pln_ctx):
@@ -369,7 +373,6 @@ def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, cust
     with open(problem_file_path, 'r') as f:
         problem_file = json.load(f)
 
-    ## TODO reintegrate, just scoping down for the refactor TODO TODO 
     custom_plan_logic.populate_problem_file(problem_file, pln_ctx)  ## this applies the planning_context attributes to the problem file, for the solver
 
     domain = ParseDomainConfig.parse(meta_file, acts_file)

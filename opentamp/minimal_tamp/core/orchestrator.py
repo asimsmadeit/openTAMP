@@ -82,6 +82,9 @@ class TAMPOrchestrator:
         batch_size = self.config.training.batch_size
         batch_size_recur = self.config.training.batch_size_recur
         vararg_config = getattr(self.config.training, 'vararg_config', None)
+        buffer_size_recur = getattr(self.config.training, 'buffer_size_recur', 2000)
+        buffer_size = getattr(self.config.training, 'buffer_size', 40000)
+        trajectory_buffer_size = getattr(self.config.training, 'trajectory_buffer_size', 500)
         if vararg_config is not None:
             self.config.model_dict['hl'].vararg_config = vararg_config
 
@@ -91,9 +94,9 @@ class TAMPOrchestrator:
         
         if 'hl' in models:
             if is_recurrent_model(models['hl']):
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
+                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
             else:
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
+                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
         
         # HL Param
         if self.config.separate_hl_param:
@@ -101,22 +104,22 @@ class TAMPOrchestrator:
                 key = 'hl_param_' + act
                 if key in models:
                     if is_recurrent_model(models[key]):
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
+                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
                     else:
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
+                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
         else:
             if 'hl_param' in models:
                 if is_recurrent_model(models['hl_param']):
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=2000, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
+                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
                 else:
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
+                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
 
         # Low level actions
         for act in acts:
             if act in models:
-                self.shared_datasets[act] = ThreadSafeDataset(self.manager, max_size=40000, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=act, img_prefix=self.config.img_prefix, model=models[act], vararg_config=vararg_config)
+                self.shared_datasets[act] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=act, img_prefix=self.config.img_prefix, model=models[act], vararg_config=vararg_config)
 
-        self.trajectory_dataset = ThreadSafeTrajectoryDataset(self.manager)
+        self.trajectory_dataset = ThreadSafeTrajectoryDataset(self.manager, max_trajectories=trajectory_buffer_size)
 
     @staticmethod
     def _join_with_timeout(proc, label, timeout=60):

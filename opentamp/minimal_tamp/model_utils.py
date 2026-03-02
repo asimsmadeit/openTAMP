@@ -2749,6 +2749,446 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         # normalized = losses
         # return normalized.mean()
 
+
+class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
+    """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetMSE.
+    Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
+    """
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+        self.vec_dropout_p = vec_dropout_p
+        self.action_count = action_count if action_count is not None else vec_dim
+        self.param_count = param_count if param_count is not None else 0
+
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
+        )
+
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm_hidden_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
+
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
+        self.lr = 3e-4
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    if 'bias_ih' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def _apply_vec_dropout(self, vec):
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        if vec.dim() == 3:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        elif vec.dim() == 2:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        else:
+            return vec
+
+    def _init_hidden(self, batch, device, hidden_cell_tuple, dtype=None):
+        dtype = dtype or self.lstm.weight_hh_l0.dtype
+        if hidden_cell_tuple is None:
+            h = torch.zeros(self.lstm.num_layers, batch, self.lstm.hidden_size, device=device, dtype=dtype)
+            c = torch.zeros_like(h)
+        else:
+            h, c = hidden_cell_tuple
+            if h.dim() == 2:
+                h = h.unsqueeze(1).expand(-1, batch, -1)
+                c = c.unsqueeze(1).expand(-1, batch, -1)
+            h = h[:, :batch, :].to(device=device, dtype=dtype)
+            c = c[:, :batch, :].to(device=device, dtype=dtype)
+        return h, c
+
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up: bool = False):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]], device=x_unpacked.device)
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0], device=x_unpacked.device)
+        lengths = lengths.to(x_unpacked.device)
+
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+        vec = self._apply_vec_dropout(vec)
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        lat1, lat2 = self.backbone(imgs1, imgs2)
+        img_latents1 = lat1.view(batch, seq, -1)
+        img_latents2 = lat2.view(batch, seq, -1)
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+        lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
+
+        h, c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
+
+        lstm_out, (h_n, c_n) = self.lstm(lstm_input, (h, c))
+        lstm_norm = self.lstm_hidden_norm(lstm_out)
+
+        head_in = torch.cat([lstm_norm, fused_features, vec], dim=-1)
+        outputs = self.output_head(head_in)
+
+        if sequence_predict:
+            out_seq = outputs
+            if added_batch_dim:
+                out_seq = out_seq.squeeze(0)
+            if return_tuple:
+                return out_seq, (h_n, c_n)
+            return out_seq
+        else:
+            batch_indices = torch.arange(batch, device=x_unpacked.device)
+            last_indices = (lengths - 1).clamp(min=0)
+            output = outputs[batch_indices, last_indices, :]
+            if added_batch_dim:
+                output = output.squeeze(0)
+            if return_tuple:
+                return output, (h_n, c_n)
+            return output
+
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
+        output = self.forward(x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=return_tuple, should_pass_hidden_up=should_pass_hidden_up)
+        if return_tuple:
+            out_val, hidden = output
+            return out_val, hidden
+        return output
+
+    def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
+        if not isinstance(is_sequential, bool) and timesteps is None:
+            timesteps = is_sequential
+            is_sequential = True
+
+        if sequence_predict:
+            preds = self.forward(x, is_sequential=is_sequential, sequence_predict=True)
+            device = preds.device
+            lengths = _infer_sequence_lengths(x).to(device).long()
+
+            if timesteps is not None:
+                total_timesteps = 0
+                total_loss = 0.0
+                B, T, D = preds.shape
+                for b in range(B):
+                    if isinstance(timesteps, torch.Tensor):
+                        ts_b = timesteps[b]
+                        if ts_b.ndim == 0:
+                            ts_list = [int(ts_b.item())]
+                        else:
+                            ts_list = ts_b.flatten().tolist()
+                    else:
+                        ts_list = list(timesteps[b]) if isinstance(timesteps[b], (list, tuple)) else [int(timesteps[b])]
+                    max_valid = int(lengths[b].item())
+                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < max_valid]
+                    if len(ts_list) == 0:
+                        continue
+                    p_b = preds[b, ts_list, :]
+                    t_b = target[b, ts_list, ...]
+                    l_b = F.mse_loss(p_b, t_b, reduction='none').view(p_b.shape[0], -1).mean(dim=1) if p_b.numel() > 0 else torch.zeros(0, device=device)
+                    if p_b.numel() > 0:
+                        total_loss += l_b.sum()
+                        total_timesteps += len(ts_list)
+                if total_timesteps == 0:
+                    return torch.tensor(0.0, device=device)
+                return total_loss / total_timesteps
+            else:
+                B, T, D = preds.shape
+                l = F.mse_loss(preds, target, reduction='none').view(B, T, -1).mean(dim=2)
+                mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)
+                total_loss = (l * mask.float()).sum()
+                total_timesteps = mask.sum()
+                return total_loss / torch.clamp(total_timesteps.float(), min=1.0)
+        return torch.tensor(0.0, device=x.device)
+
+
+class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
+    """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetCrossEntropy.
+    Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
+    """
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
+        super().__init__()
+        self.img_shape = img_shape
+        self.vec_dim = vec_dim
+        self.output_dim = output_dim
+        self.vec_dropout_p = vec_dropout_p
+        self.use_class_weights = False
+        self.class_weights = None
+        self.action_count = action_count if action_count is not None else vec_dim
+        self.param_count = param_count if param_count is not None else 0
+
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
+        )
+
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm_hidden_norm = nn.LayerNorm(lstm_hidden_dim)
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
+
+        self.output_head = nn.Sequential(
+            nn.Linear(lstm_hidden_dim + 2 * cnn_latent_dim + vec_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, lstm_hidden_dim),
+            nn.SiLU(),
+            nn.Linear(lstm_hidden_dim, output_dim)
+        )
+        self.lr = 3e-4
+        self.apply(self.init_weights)
+
+    def init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if 'weight_ih' in name:
+                    nn.init.orthogonal_(param)
+                elif 'weight_hh' in name:
+                    nn.init.orthogonal_(param)
+                elif 'bias' in name:
+                    nn.init.constant_(param, 0)
+                    if 'bias_ih' in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size:2*hidden_size].fill_(1.0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode='fan_in', nonlinearity='relu')
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def _apply_vec_dropout(self, vec):
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        if vec.dim() == 3:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        elif vec.dim() == 2:
+            batch_size = vec.shape[0]
+            keep = torch.bernoulli(torch.full((batch_size, 1), 1 - self.vec_dropout_p, device=vec.device, dtype=vec.dtype))
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        else:
+            return vec
+
+    def _init_hidden(self, batch, device, hidden_cell_tuple, dtype=None):
+        dtype = dtype or self.lstm.weight_hh_l0.dtype
+        if hidden_cell_tuple is None:
+            h = torch.zeros(self.lstm.num_layers, batch, self.lstm.hidden_size, device=device, dtype=dtype)
+            c = torch.zeros_like(h)
+        else:
+            h, c = hidden_cell_tuple
+            if h.dim() == 2:
+                h = h.unsqueeze(1).expand(-1, batch, -1)
+                c = c.unsqueeze(1).expand(-1, batch, -1)
+            h = h[:, :batch, :].to(device=device, dtype=dtype)
+            c = c[:, :batch, :].to(device=device, dtype=dtype)
+        return h, c
+
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up: bool = False):
+        packed = False
+        if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
+            packed = True
+            x_unpacked, lengths = pad_packed_sequence(x, batch_first=True)
+        else:
+            x_unpacked = x
+            lengths = None
+        if len(x_unpacked.shape) == 2:
+            x_unpacked = x_unpacked.unsqueeze(0)
+            added_batch_dim = True
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]], device=x_unpacked.device)
+        else:
+            added_batch_dim = False
+            if lengths is None:
+                lengths = torch.tensor([x_unpacked.shape[1]] * x_unpacked.shape[0], device=x_unpacked.device)
+        lengths = lengths.to(x_unpacked.device)
+
+        batch, seq, total_dim = x_unpacked.shape
+        img_dim = int(np.prod(self.img_shape))
+        img1_flat = x_unpacked[..., :img_dim]
+        img2_flat = x_unpacked[..., img_dim:2*img_dim]
+        vec = x_unpacked[..., -self.vec_dim:]
+        vec = self._apply_vec_dropout(vec)
+
+        imgs1 = img1_flat.reshape(-1, *self.img_shape)
+        imgs2 = img2_flat.reshape(-1, *self.img_shape)
+        lat1, lat2 = self.backbone(imgs1, imgs2)
+        img_latents1 = lat1.view(batch, seq, -1)
+        img_latents2 = lat2.view(batch, seq, -1)
+        fusion_input = torch.cat([img_latents1, img_latents2], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+        lstm_input = self.lstm_input_dropout(torch.cat([fused_features, vec], dim=-1))
+
+        h, c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
+
+        lstm_out, (h_n, c_n) = self.lstm(lstm_input, (h, c))
+        lstm_norm = self.lstm_hidden_norm(lstm_out)
+
+        head_in = torch.cat([lstm_norm, fused_features, vec], dim=-1)
+        outputs = self.output_head(head_in)
+
+        if sequence_predict:
+            logits_seq = outputs
+            if added_batch_dim:
+                logits_seq = logits_seq.squeeze(0)
+            if return_tuple:
+                return logits_seq, (h_n, c_n)
+            return logits_seq
+        else:
+            batch_indices = torch.arange(batch, device=x_unpacked.device)
+            last_indices = (lengths - 1).clamp(min=0)
+            logits = outputs[batch_indices, last_indices, :]
+            if added_batch_dim:
+                logits = logits.squeeze(0)
+            if return_last_attention:
+                return logits, None
+            if return_tuple:
+                return logits, (h_n, c_n)
+            return logits
+
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
+        if return_tuple:
+            logits, (h_n, c_n) = self.forward(
+                x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=should_pass_hidden_up,
+            )
+        else:
+            logits = self.forward(
+                x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=False, should_pass_hidden_up=should_pass_hidden_up,
+            )
+            h_n = c_n = None
+
+        if hasattr(self, 'vararg_config') and self.vararg_config is not None:
+            predicted_classes = []
+            start_idx = 0
+            for num_classes in self.vararg_config:
+                end_idx = start_idx + num_classes
+                logits_slice = logits[..., start_idx:end_idx]
+                _, predicted_class = torch.max(logits_slice, dim=-1)
+                predicted_classes.append(predicted_class)
+                start_idx = end_idx
+            predicted_class = predicted_classes
+        else:
+            _, predicted_class = torch.max(logits, dim=-1)
+
+        if return_tuple:
+            return predicted_class, (h_n, c_n)
+        return predicted_class
+
+    def loss_function(self, x, target, is_sequential=True, timesteps=None, sequence_predict=False):
+        if not isinstance(is_sequential, bool) and timesteps is None:
+            timesteps = is_sequential
+            is_sequential = True
+
+        logits = self.forward(x, is_sequential, sequence_predict=True)
+        device = logits.device
+
+        if sequence_predict:
+            class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
+            is_task_change = target[..., 1].float() if target.dim() == 3 else None
+            lengths = _infer_sequence_lengths(x).to(device).long()
+            weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
+
+            def _vararg_ce(log_b, tgt_b):
+                if not hasattr(self, 'vararg_config') or self.vararg_config is None:
+                    return F.cross_entropy(log_b, tgt_b, weight=weight, reduction='none')
+                l_b = torch.zeros(tgt_b.shape[0], device=log_b.device, dtype=log_b.dtype)
+                start_idx = 0
+                for i, output_dim in enumerate(self.vararg_config):
+                    end_idx = start_idx + output_dim
+                    log_slice = log_b[:, start_idx:end_idx]
+                    tgt_digit = (tgt_b // (10 ** (len(self.vararg_config) - 1 - i))) % 10
+                    if i == 0:
+                        l_b += F.cross_entropy(log_slice, tgt_digit, weight=weight, reduction='none')
+                    else:
+                        l_b += F.cross_entropy(log_slice, tgt_digit, reduction='none')
+                    start_idx = end_idx
+                return l_b
+
+            if timesteps is not None:
+                all_losses = []
+                total_timesteps = 0
+                B, T, C = logits.shape
+                for b in range(B):
+                    ts_list = timesteps[b] if isinstance(timesteps, (list, tuple)) else timesteps[b].tolist()
+                    ts_list = [int(t) for t in ts_list if 0 <= int(t) < int(lengths[b].item())]
+                    if len(ts_list) == 0:
+                        continue
+                    log_b = logits[b, ts_list, :]
+                    tgt_b = class_labels[b, ts_list]
+                    task_change_b = is_task_change[b, ts_list]
+                    l_b = _vararg_ce(log_b, tgt_b)
+                    l_b = l_b + 9 * l_b * task_change_b
+                    all_losses.append(l_b)
+                    total_timesteps += len(ts_list)
+                if total_timesteps == 0:
+                    return torch.tensor(0.0, device=device)
+                loss = torch.cat(all_losses).sum() / total_timesteps
+            else:
+                B, T, C = logits.shape
+                log_flat = logits.reshape(B * T, C)
+                tgt = class_labels.reshape(B * T)
+                ce = _vararg_ce(log_flat, tgt).reshape(B, T)
+                mask = (torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)).float()
+                loss = (ce * mask).sum() / mask.sum().clamp(min=1)
+            return loss
+        return torch.tensor(0.0, device=x.device)
+
+
 class SpatialSoftmax(nn.Module):
     def __init__(self, height, width, temperature=None):
         super().__init__()

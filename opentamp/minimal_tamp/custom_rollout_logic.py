@@ -31,15 +31,24 @@ class AbstractCustomRolloutLogic:
         """
         return np.concatenate([obs, task_param])
     
+    def get_task_param_dim(self):
+        """Dimension of task parameter vector (default 2). Override for domains with different param size."""
+        return 2
+
     def get_auxiliary_info(self, plan, act_idx, controls_actions):
         """
         Returns auxiliary information for rollout: (controls_task_params, task_object_select_arr).
         Default: zeros for task params, zeros for task object select.
         """
         n = len(controls_actions)
-        controls_task_params = [np.zeros(2, dtype=np.float32) for _ in range(n)]
+        dim = self.get_task_param_dim()
+        controls_task_params = [np.zeros(dim, dtype=np.float32) for _ in range(n)]
         task_object_select_arr = [0] * n
         return controls_task_params, task_object_select_arr
+
+    def get_task_object_onehot_size(self):
+        """Size of task_object onehot vector (default 2). Override for domains with more objects (e.g. doors)."""
+        return 2
 
     def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
         """
@@ -58,8 +67,7 @@ class AbstractCustomRolloutLogic:
 
 
 class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
-    @staticmethod
-    def build_sample_entries(acts, obs_hist, task_idx, task_param, action, task_object_select, timesteps):
+    def build_sample_entries(self, acts, obs_hist, task_idx, task_param, action, task_object_select, timesteps):
         """
         Build sample dict entries for one or more timesteps using provided histories.
 
@@ -80,6 +88,11 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             ts_list = [int(timesteps)]
         else:
             ts_list = [int(x) for x in timesteps]
+
+        task_obj_size = self.get_task_object_onehot_size()
+        task_param_dim = self.get_task_param_dim()
+        acts_len = len(acts)
+        raw_obs_len = None
 
         for k, t in enumerate(ts_list):
             task_id = int(task_idx[k])
@@ -111,9 +124,12 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
                 tp = np.array(task_param[k])
                 out.setdefault('hl_param_' + task_name, []).append((hl_param_state, tp, t))
 
-                # LL entry uses processed obs = concat(obs[t], task_param)
-                ll_obs_t = np.array(obs_hist[t])
-                proc_obs = np.concatenate([ll_obs_t, tp])
+                # LL entry: raw observation + task_param only (no past_acts, past_task_param, past_task_object)
+                obs_full = np.array(obs_hist[t])
+                if raw_obs_len is None:
+                    raw_obs_len = obs_full.shape[0] - acts_len - task_param_dim - task_obj_size
+                raw_obs = obs_full[:raw_obs_len]
+                proc_obs = np.concatenate([raw_obs, tp])
                 act_t = np.array(action[k])
                 out.setdefault(task_name, []).append((proc_obs.astype(np.float32), act_t, t))
         return out
@@ -134,8 +150,9 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             target_reldist = plan.params['ml_targ'].value[:, 0] - plan.params['rob'].pose[:, t]
             return target_reldist
         elif act_name == 'navigate_to_other_room':
-            room_pose = plan.actions[act_num].params[2].value[:,0]
-            return room_pose - plan.params['rob'].pose[:, t]
+            # Goal is vantage_other (param index 5), not room center
+            vantage_pose = plan.actions[act_num].params[5].value[:, 0]
+            return vantage_pose - plan.params['rob'].pose[:, t]
         elif act_name == 'no-op':
             return np.array([0.0, 0.0])
     
@@ -165,7 +182,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             prepend_actions_arr = iff['ll_actions_history']
             prepend_task_object_select_arr = iff['hl_selected_objects_history']
             ts = list(range(traj['earliest_fail_idx'])) if traj.get('earliest_fail_idx') is not None else list(range(len(prepend_tasks_arr)))
-            built = FullobsNavCustomRolloutLogic.build_sample_entries(
+            built = self.build_sample_entries(
                 acts,
                 hl_inputs_history,
                 prepend_tasks_arr,
@@ -182,7 +199,7 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
         if len(task_hist_arr) > 0:
             offset = len(prepended_obs_hist_arr) - len(obs_hist_arr)
             ts2 = [offset + i for i in range(len(task_hist_arr))]
-            built2 = FullobsNavCustomRolloutLogic.build_sample_entries(
+            built2 = self.build_sample_entries(
                 acts,
                 prepended_obs_hist_arr,
                 task_hist_arr,
