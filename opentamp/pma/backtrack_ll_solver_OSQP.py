@@ -449,7 +449,99 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
             print("FAILED PREDICATES")
             print((plan.get_failed_preds(active_ts=active_ts, priority=highest_priority, tol=1e-3), active_ts))
 
-        self._cleanup_plan(plan, active_ts)
+        # self._cleanup_plan(plan, active_ts)
+
+        # produce a GIF of optimization failure upon task refinement failure
+        # if not success:
+        #     if frames:
+        #         from PIL import Image
+        #         images_proc = [Image.open(frame) for frame in frames]
+        #         # breakpoint()
+        #         images_proc[0].save('callback.gif', save_all=True, append_images=images_proc[1:], duration=500, loop=0)
+                
+        #         max_vio = 0.0
+        #         max_cnt = None
+        #         for bound_expr in self._prob._nonlin_cnt_exprs:
+        #             cnt_vio = self._prob._compute_cnt_violation(bound_expr)
+        #             cnt_max_vio = np.amax(cnt_vio)
+        #             max_vio = np.maximum(max_vio, cnt_max_vio)
+        #             max_cnt = bound_expr
+                
+        #         breakpoint()
+
+        return success
+
+    
+    # @profile
+    def solve_action(
+        self,
+        action,
+        callback=None,
+        n_resamples=5,
+        active_ts=None,
+        verbose=False,
+        force_init=False,
+        init_traj=[],
+        debug=False,
+    ):
+        if active_ts == None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1])
+        
+        # add freezing for initial action
+        for param in action.params:
+            if param.is_symbol():
+                continue
+            for attr in param._free_attrs:
+                param._free_attrs[attr][:, active_ts[0]] = 0.0
+
+        success = False
+        if callback is not None:
+            viewer = callback()
+
+        highest_priority = -2
+        frames = []
+        for priority in self.solve_priorities:
+            highest_priority = priority
+            if DEBUG: print('solving at priority', priority)
+
+            for attempt in range(max(1, n_resamples)):
+                ## refinement loop
+                success = self._solve_opt_prob_action(action, priority=priority,
+                                callback=callback, active_ts=active_ts, verbose=verbose,
+                                init_traj=init_traj, debug=debug, frames=frames)
+                # success = len(plan.get_failed_preds(active_ts=active_ts, tol=1e-3)) == 0
+
+                # No point in resampling if the endpoints or linear constraints can't be satisfied
+                if success or priority < 0 or n_resamples == 0:
+                    break
+
+                if DEBUG:
+                    print("pre-resample attempt {} failed:".format(attempt))
+                    print(action.get_failed_preds(active_ts, priority=priority, tol=1e-3))
+
+                success = self._solve_opt_prob_action(action, priority=priority, callback=callback, 
+                                               active_ts=active_ts, verbose=verbose, 
+                                               init_traj=init_traj)
+
+                if DEBUG:
+                    print("resample attempt: {} at priority {}".format(attempt, priority))
+                    print("FAILED PREDICATES:")
+                    print(action.get_failed_preds(active_ts, priority=priority, tol=1e-3))
+                    # if not plan.get_failed_preds(active_ts, priority=priority, tol=1e-3):
+                    #     breakpoint()
+                
+                if success:
+                    break
+                
+            ## only break from solver priorities if there are actually SOME contraints being violated! 
+            if not success:
+                break
+
+        if DEBUG:
+            print("FAILED PREDICATES")
+            print((action.get_failed_preds(active_ts=active_ts, priority=highest_priority, tol=1e-3), active_ts))
+
+        # self._cleanup_plan(plan, active_ts)
 
         # produce a GIF of optimization failure upon task refinement failure
         # if not success:
@@ -606,62 +698,6 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         else:
             solv.initial_penalty_coeff = self.init_penalty_coeff
         solv.max_merit_coeff_increases = self.max_merit_coeff_increases
-
-        import matplotlib.pyplot as plt
-        from io import BytesIO
-
-        # def tmp_callback(prob, plan, active_ts, priority):
-        #     theta_buff = {}
-        #     pose_0_buff = {}
-        #     pose_1_buff = {}
-        #     obs_pose_0 = None
-        #     obs_pose_1 = None
-        #     targ_pose_0 = None
-        #     targ_pose_1 = None
-
-
-        #     for var in prob._osqp_vars:
-        #         name = var.var_name
-        #         if name.startswith('(pr2-pose-(0, '):
-        #             pose_0_buff[int(name[len('(pr2-pose-(0, '):-2])] = var.val
-        #         elif name.startswith('(pr2-pose-(1, '): 
-        #             pose_1_buff[int(name[len('(pr2-pose-(1, '):-2])] = var.val
-        #         elif name.startswith('(pr2-theta-(0, '):
-        #             theta_buff[int(name[len('(pr2-theta-(0, '):-2])] = var.val
-        #         elif name.startswith('(obs1-value-(0, '):
-        #             obs_pose_0 = var.val
-        #         elif name.startswith('(obs1-value-(1, '):
-        #             obs_pose_1 = var.val
-        #         elif name.startswith('(target1-value-(0, '):
-        #             targ_pose_0 = var.val
-        #         elif name.startswith('(target1-value-(1, '):
-        #             targ_pose_1 = var.val
-
-        #     plt.plot(np.array([pose_0_buff[i] for i in range(len(pose_0_buff))]), np.array([pose_1_buff[i] for i in range(len(pose_1_buff))]), 'b-')
-        #     plt.xlim(-1, 15)
-        #     plt.ylim(-5, 5)
-        #     plt.plot(obs_pose_0, obs_pose_1, 'go')
-        #     plt.plot(targ_pose_0, targ_pose_1, 'gx')
-        #     for i in range(len(pose_0_buff)):
-        #         plt.arrow(
-        #             pose_0_buff[i], 
-        #             pose_1_buff[i], 
-        #             np.cos(theta_buff[i]), 
-        #             np.sin(theta_buff[i]), 
-        #             color='red'
-        #         )
-
-        #     # plt.plot(plan.params['obs1'].belief.samples[:, 0, active_ts[0]], 
-        #     #         plan.params['obs1'].belief.samples[:, 1, active_ts[0]],
-        #     #         'ro')
-
-        #     buf = BytesIO()
-        #     plt.savefig(buf, format='png')
-        #     plt.clf() 
-        #     frames.append(buf)
-
-        ## initializes the callback to local scope
-        # self._prob._callback = lambda : tmp_callback(self._prob, plan, active_ts, priority)
         
         # Call the solver on this problem now that it's been constructed
         success = solv.solve(self._prob, method="penalty_sqp", tol=tol, verbose=verbose,\
@@ -669,16 +705,11 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                 osqp_max_iter=self.osqp_max_iter, sigma=self.osqp_sigma,
                 adaptive_rho=self.adaptive_rho)
         
-        # images_proc = [Image.open(frame) for frame in images]
-        # images_proc[0].save('callback.gif', save_all=True, append_images=images_proc[1:], duration=500, loop=0)
-
 
         # Update the values of the variables by leveraging the ll_param mapping
         self._update_ll_params()
         if priority >= 0:
             failed_preds = plan.get_failed_preds(tol=tol, active_ts=active_ts, priority=priority)
-            # if not success and not failed_preds:
-            #     breakpoint()
             success = success and len(failed_preds) == 0
 
         """
@@ -701,6 +732,178 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         self.reset_variable()
 
         return success
+
+    def _solve_opt_prob_action(
+        self,
+        action,
+        priority,
+        callback=None,
+        init=True,
+        active_ts=None,
+        verbose=False,
+        resample=False,
+        smoothing=False,
+        init_traj=[],
+        debug=False,
+        frames=[]
+    ):
+        if callback is not None:
+            viewer = callback()
+        if active_ts == None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1])
+
+        # plan.save_free_attrs()  # Copies the current free_attrs
+
+        plots = []
+
+        self._prob = Prob(callback=callback)
+        self._spawn_parameter_to_ll_mapping_action(action, active_ts)
+
+        obj_bexprs = []
+        for param, values in self.fixed_objs:
+            obj_bexprs.extend(
+                self._get_fixed_obj(
+                    param,
+                    values,
+                    "min-vel",
+                    active_ts=(
+                        active_ts[1] - active_ts[0],
+                        active_ts[1] - active_ts[0],
+                    ),
+                )
+            )
+
+        # TODO refactor when init_traj nonempty
+        # if len(init_traj):
+        #     obj_bexprs.extend(
+        #         self._get_fixed_transfer_obj(
+        #             plan, "min-vel", init_traj, active_ts=active_ts
+        #         )
+        #     )
+
+        initial_trust_region_size = self.initial_trust_region_size
+        end_t = active_ts[1] - active_ts[0]
+
+        if resample:
+            breakpoint()
+            pass ## fix with action, not plan 
+            # tol = 1e-3
+            # """
+            # When Optimization fails, resample new values for certain timesteps
+            # of the trajectory and solver as initialization
+            # """
+            # ## this is an objective that places
+            # ## a high value on matching the resampled values
+            # # failed_preds = plan.get_failed_preds(active_ts = (active_ts[0]+1, active_ts[1]-1), priority=priority, tol = tol)
+            # # failed_preds = plan.get_failed_preds(active_ts = (active_ts[0], active_ts[1]-1), priority=priority, tol = tol)
+            # failed_preds = action.get_failed_preds(
+            #     active_ts=(active_ts[0], active_ts[1]), priority=priority, tol=tol
+            # )
+            # rs_obj = self._resample(plan, failed_preds)
+            # # _get_transfer_obj returns the expression saying the current trajectory should be close to it's previous trajectory.
+            # obj_bexprs.extend(self._get_trajopt_obj(plan, active_ts))
+            # # obj_bexprs.extend(self._get_transfer_obj(plan, self.transfer_norm))
+
+            # self._add_all_timesteps_of_actions(
+            #     plan,
+            #     priority=priority,
+            #     add_nonlin=True,
+            #     active_ts=active_ts,
+            #     verbose=verbose,
+            # )
+            # obj_bexprs.extend(rs_obj)
+            # self._add_obj_bexprs(obj_bexprs)
+            # # initial_trust_region_size = 1e3
+
+        else:
+            self._bexpr_to_pred = {}
+            # if self.col_coeff > 0 and priority >= 0:
+            #     self._add_col_obj(plan, active_ts=active_ts)
+
+            if priority == -2:
+                """
+                Initialize an linear trajectory while enforceing the linear constraints in the intermediate step.
+                """
+                obj_bexprs.extend(self._get_trajopt_obj_action(action, active_ts))
+                self._add_obj_bexprs(obj_bexprs)
+                self._add_first_and_last_timesteps_of_action(
+                    action,
+                    priority=MAX_PRIORITY,
+                    active_ts=active_ts,
+                    verbose=verbose,
+                    add_nonlin=False,
+                )
+                tol = 1e-3
+                # initial_trust_region_size = 1e3
+
+            elif priority == -1:
+                """
+                Solve the optimization problem at the first and last timestep, while enforcing all constraints.
+                """
+                obj_bexprs.extend(self._get_trajopt_obj_action(action, active_ts))
+                self._add_obj_bexprs(obj_bexprs)
+                self._add_first_and_last_timesteps_of_action(
+                    action,
+                    priority=MAX_PRIORITY,
+                    active_ts=active_ts,
+                    verbose=verbose,
+                    add_nonlin=True,
+                )
+                tol = 1e-3
+            elif priority >= 0:
+                obj_bexprs.extend(self._get_trajopt_obj_action(action, active_ts))
+                self._add_obj_bexprs(obj_bexprs)
+                self._add_all_timesteps_of_action(
+                    action,
+                    priority=priority,
+                    add_nonlin=True,
+                    active_ts=active_ts,
+                    verbose=verbose,
+                )
+                tol = 1e-3
+        
+        solv = Solver()
+        solv.initial_trust_region_size = initial_trust_region_size
+        if smoothing:
+            solv.initial_penalty_coeff = self.smooth_penalty_coeff
+        else:
+            solv.initial_penalty_coeff = self.init_penalty_coeff
+        solv.max_merit_coeff_increases = self.max_merit_coeff_increases
+        
+        # Call the solver on this problem now that it's been constructed
+        success = solv.solve(self._prob, method="penalty_sqp", tol=tol, verbose=verbose,\
+            osqp_eps_abs=self.osqp_eps_abs, osqp_eps_rel=self.osqp_eps_rel,\
+                osqp_max_iter=self.osqp_max_iter, sigma=self.osqp_sigma,
+                adaptive_rho=self.adaptive_rho)
+        
+
+        # Update the values of the variables by leveraging the ll_param mapping
+        self._update_ll_params()
+        if priority >= 0:
+            failed_preds = action.get_failed_preds(tol=tol, active_ts=active_ts, priority=priority)
+            success = success and len(failed_preds) == 0
+
+        """
+        if resample:
+            # During resampling phases, there must be changes added to sampling_trace
+            if len(plan.sampling_trace) > 0 and 'reward' not in plan.sampling_trace[-1]:
+                reward = 0
+                if len(plan.get_failed_preds(active_ts = active_ts, priority=priority)) == 0:
+                    reward = len(plan.actions)
+                else:
+                    failed_t = plan.get_failed_pred(active_ts=(0,active_ts[1]), priority=priority)[2]
+                    for i in range(len(plan.actions)):
+                        if failed_t > plan.actions[i].active_timesteps[1]:
+                            reward += 1
+                plan.sampling_trace[-1]['reward'] = reward
+        """
+
+        ##Restore free_attrs values
+        # plan.restore_free_attrs()
+        self.reset_variable()
+
+        return success
+
 
     # @profile
     def traj_smoother(self, plan, callback=None, n_resamples=5, verbose=False):
@@ -1082,6 +1285,83 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                             self._prob.add_cnt_expr(bexpr, groups)
 
 
+    def _add_first_and_last_timesteps_of_action(
+        self,
+        action,
+        priority=MAX_PRIORITY,
+        add_nonlin=False,
+        active_ts=None,
+        verbose=False,
+    ):
+        """
+        Adding only non-linear constraints on the first and last timesteps of an action.
+        """
+        if active_ts is None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1] + 1)
+        
+        for pred_dict in action.preds:
+            if action.active_timesteps[0] >= active_ts[0]:
+                self._add_pred_dict(
+                    pred_dict,
+                    [action.active_timesteps[0]],
+                    priority=priority,
+                    add_nonlin=add_nonlin,
+                    verbose=verbose,
+                )
+
+            if action.active_timesteps[1] <= active_ts[1]:
+                self._add_pred_dict(
+                    pred_dict,
+                    [action.active_timesteps[1]],
+                    priority=priority,
+                    add_nonlin=add_nonlin,
+                    verbose=verbose,
+                )
+                    
+        ## add all of the linear ineqs
+        timesteps = list(range(max(action.active_timesteps[0], active_ts[0]), min(action.active_timesteps[1], active_ts[1])+1))
+
+        for pred_dict in action.preds:
+            self._add_pred_dict(
+                pred_dict,
+                timesteps,
+                add_nonlin=False,
+                priority=priority,
+                verbose=verbose,
+            )
+
+    # @profile
+    def _add_all_timesteps_of_action(
+        self,
+        action,
+        priority=MAX_PRIORITY,
+        add_nonlin=True,
+        active_ts=None,
+        verbose=False,
+    ):
+        """
+        This function adds both linear and non-linear predicates from
+        actions that are active within the range of active_ts.
+        """
+        if active_ts == None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1] + 1)
+
+        action_start, action_end = action.active_timesteps
+
+        timesteps = list(
+            range(
+                max(action_start, active_ts[0]), min(action_end, active_ts[1]) + 1
+            )
+        )
+        for pred_dict in action.preds:
+            self._add_pred_dict(
+                pred_dict,
+                timesteps,
+                priority=priority,
+                add_nonlin=add_nonlin,
+                verbose=verbose,
+            )
+
     def _add_first_and_last_timesteps_of_actions(
         self,
         plan,
@@ -1232,6 +1512,33 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
             lin_eq_cnts = ll_param.batch_add_cnts()
             self._prob.batch_add_lin_cnts(lin_eq_cnts)
 
+    def _spawn_parameter_to_ll_mapping_action(self, action, active_ts=None):
+        """
+        This function creates low level parameters for each parameter in the action,
+        initializes the corresponding osqp_vars for each attributes in each timestep,
+        updates the osqp models
+        adds in equality constraints,
+        construct a dictionary as param-to-ll_param mapping.
+        """
+        if active_ts == None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1] + 1)
+        horizon = active_ts[1] - active_ts[0] + 1
+        self._param_to_ll = {}
+        self.ll_start = active_ts[0]
+        for param in action.params:
+            ll_param = LLParamOSQP(param, horizon, active_ts)
+            ll_param.create_osqp_vars()
+            self._param_to_ll[param] = ll_param
+            # We need to add each new OSQPVar created in each new ll_param,
+            # to the prob
+            for attr in ll_param._num_attrs:
+                for osqp_var in getattr(ll_param, attr).flatten().tolist():
+                    self._prob.add_osqp_var(osqp_var)
+
+        for ll_param in list(self._param_to_ll.values()):
+            lin_eq_cnts = ll_param.batch_add_cnts()
+            self._prob.batch_add_lin_cnts(lin_eq_cnts)
+
     # @profile
     def _add_obj_bexprs(self, obj_bexprs):
         """
@@ -1276,6 +1583,65 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
                         P = np.diag(v[:, 0], K) + np.diag(d[:, 0])
                         Q = np.dot(np.transpose(P), P)
                         Q *= self.trajopt_coeff / float(plan.horizon)
+
+                        quad_expr = None
+                        if attr_name == "pose" and param._type == "Robot":
+                            quad_expr = QuadExpr(
+                                BASE_MOVE_COEFF * Q, np.zeros((1, KT)), np.zeros((1, 1))
+                            )
+                        else:
+                            quad_expr = QuadExpr(Q, np.zeros((1, KT)), np.zeros((1, 1)))
+
+                        param_ll = self._param_to_ll[param]
+                        ll_attr_val = getattr(param_ll, attr_name)
+                        param_ll_vars = ll_attr_val.reshape((KT, 1), order="F")
+
+                        attr_val = getattr(param, attr_name)
+                        init_val = attr_val[:, start : end + 1].reshape(
+                            (KT, 1), order="F"
+                        )
+
+                        sco_var = self.create_variable(param_ll_vars, init_val)
+                        bexpr = BoundExpr(quad_expr, sco_var)
+                        traj_objs.append(bexpr)
+
+        return traj_objs
+
+    def _get_trajopt_obj_action(self, action, active_ts=None):
+        """
+        This function selects parameter of type Robot and Can and returns
+        the expression e(x) = |Px|^2
+        Which optimize trajectory so that robot and can's attributes in
+        current timestep is close to that of next timestep.
+        forming a straight line between each end points.
+
+        Where P is the KT x KT matrix, where Px is the difference of
+        value in current timestep compare to next timestep.
+        """
+        if active_ts == None:
+            active_ts = (action.active_timesteps[0], action.active_timesteps[1] + 1)
+        start, end = active_ts
+        traj_objs = []
+        for param in action.params:
+            if param not in self._param_to_ll:
+                continue
+            if isinstance(param, Object):
+                for attr_name in param.__dict__.keys():
+                    attr_type = param.get_attr_type(attr_name)
+                    if issubclass(attr_type, Vector):
+                        T = end - start + 1
+                        K = attr_type.dim
+                        attr_val = getattr(param, attr_name)
+                        KT = K * T
+                        v = -1 * np.ones((KT - K, 1))
+                        d = np.vstack((np.ones((KT - K, 1)), np.zeros((K, 1))))
+                        # [:,0] allows numpy to see v and d as one-dimensional so
+                        # that numpy will create a diagonal matrix with v and d as a diagonal
+
+                        # v and d is computing the change in value between two timesteps
+                        P = np.diag(v[:, 0], K) + np.diag(d[:, 0])
+                        Q = np.dot(np.transpose(P), P)
+                        Q *= self.trajopt_coeff / float(action.active_timesteps[1] - action.active_timesteps[0] + 1)
 
                         quad_expr = None
                         if attr_name == "pose" and param._type == "Robot":
