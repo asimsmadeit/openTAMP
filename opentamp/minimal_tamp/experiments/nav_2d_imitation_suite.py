@@ -1,0 +1,79 @@
+"""
+Experiment suite for nav_2d_belief imitation learning (full TAMP: plan, train, rollout).
+Uses Nav2DBeliefCustomPlanLogic, Nav2DBeliefCustomRolloutLogic, Nav2DRoomsEnv.
+- Task params: relative distance travelled through an action (displacement per step)
+- Task object select: one-hot (zeros for non-room-change); door one-hot (top-left clockwise
+  in current room) for navigate_to_other_room
+"""
+from opentamp.minimal_tamp.core.config import (
+    TAMPConfig,
+    EnvironmentConfig,
+    TrainingConfig,
+    RolloutConfig,
+)
+from opentamp.minimal_tamp.core.experiment import ExperimentSuite
+from opentamp.minimal_tamp.model_utils import (
+    ImagePairVecFusionLSTMNetFlatCrossEntropy,
+    ImagePairVecFusionLSTMNetFlatMSE,
+    ImagePairVecFusionMLPNetMSE,
+)
+
+
+def get_suite():
+    suite = ExperimentSuite("nav_2d_imitation_suite")
+
+    config = TAMPConfig(
+        trial_name="nav_2d_belief_imitation",
+        mode="full",
+        num_plan_servers=1,
+        num_rollout_servers=1,
+        time_before_train=2 * 60,
+        time_before_rollout=4 * 60,
+        time_before_feedback=6 * 60,
+        total_run_time=8 * 60,
+        recur_hl=True,
+        separate_hl_param=True,
+        img_prefix=3 * 64 * 64 * 2,
+        use_cuda=True,
+        num_gpus=0,
+    )
+
+    config.env = EnvironmentConfig(
+        env_type="nav_2d",
+        domain_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_meta.json",
+        acts_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_acts.json",
+        problem_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_prob.json",
+        plan_logic_type="nav_2d_belief",
+        rollout_logic_type="nav_2d_belief",
+        plan_context_type="nav_2d_belief",
+    )
+
+    config.training = TrainingConfig(
+        batch_size=32,
+        batch_size_recur=8,
+        learning_rate=1e-5,
+        vararg_config=[3, 8],
+        buffer_size_recur=100,
+        buffer_size=100,
+        trajectory_buffer_size=100,
+    )
+
+    config.rollout = RolloutConfig(num_rollouts=10)
+
+    # vec_dim=13: onehot(3 acts) + task_param(2) + task_object(8 doors)
+    # LL vec_dim=2: task_param (displacement) only
+    # HL output_dim=11: vararg_config [3,8] → 3 action logits + 8 task-object logits
+    config.model_dict = {
+        "hl": ImagePairVecFusionLSTMNetFlatCrossEntropy(
+            (3, 64, 64), 13, 11, action_count=3, param_count=2
+        ),
+        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
+        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
+        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
+        "nav_to_targ_and_observe": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
+        "nav_to_certain_targ": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
+        "navigate_to_other_room": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
+    }
+
+    suite.add(config)
+    return suite
