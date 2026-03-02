@@ -503,6 +503,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._last_episode_success = False
         self._last_episode_final_dist = 0.0
         self._curr_dist_to_target = 0.0
+        self._min_dist_to_target = float("inf")  # minimum distance achieved this episode
         self._cached_heuristic_dist = None  # prev step's heuristic (nav only); avoids recompute
 
         # Cached surfaces for efficiency
@@ -809,6 +810,7 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._state))
             self._cached_heuristic_dist = self._heuristic_dist_to_target(self._state, self._target)
+        self._min_dist_to_target = self._curr_dist_to_target
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
@@ -970,6 +972,8 @@ class Nav2DRoomsEnv(gym.Env):
             self._last_episode_final_dist = float(curr_dist)
 
         self._curr_dist_to_target = float(curr_dist)
+        if curr_dist < self._min_dist_to_target:
+            self._min_dist_to_target = float(curr_dist)
 
         obs = self._get_observation()
         info = {"is_success": self._ever_succeeded, "distance": float(curr_dist)}
@@ -1006,6 +1010,53 @@ class Nav2DRoomsEnv(gym.Env):
             out.append(np.concatenate([[float(n_prior)], prior_flat, is_visited_flat]))
         return np.concatenate(out).astype(np.float64)
 
+    def is_success(self):
+        """Return True if the task has been achieved at any point this episode."""
+        return bool(self._ever_succeeded)
+
+    def compute_stats_dict(self):
+        """Return statistics for rollout logging (hl_repredict API)."""
+        return {
+            "dist_to_targ": float(self._curr_dist_to_target),
+            "min_dist": float(self._min_dist_to_target) if self._min_dist_to_target < float("inf") else float(self._curr_dist_to_target),
+        }
+
+    def get_cond_dict(self):
+        """Return pre/post conditions for action switching (hl_repredict API).
+        Supports nav_2d and nav_2d_belief action names."""
+        thresh = self.success_threshold
+
+        def _at_target():
+            if self.is_manipulation:
+                return float(np.linalg.norm(self._target - self._object_pos)) < thresh
+            return float(np.linalg.norm(self._target - self._state)) < thresh
+
+        def _in_other_room(prev_state):
+            if prev_state is None or len(prev_state) < 2:
+                return False
+            prev_pos = np.asarray(prev_state[:2], dtype=np.float64)
+            return not self._in_same_room(self._state, prev_pos)
+
+        cond = {
+            "navigate_to_target": {
+                "pre": lambda hl_param: True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+            },
+            "navigate_to_other_room": {
+                "pre": lambda hl_param: True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _in_other_room(prev_state),
+            },
+            "nav_to_targ_and_observe": {
+                "pre": lambda hl_param: True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+            },
+            "nav_to_certain_targ": {
+                "pre": lambda hl_param: True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+            },
+        }
+        return cond
+
     def reset_to_state(self, state):
         """Reset to a specific state. If state includes map (rooms, doors), restores map too.
         Accepts short state [robot, object?, target] or full state with map appended."""
@@ -1022,6 +1073,12 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._ever_succeeded = False
         self._success_bonus_given = False
+        if self.is_manipulation:
+            self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
+        else:
+            self._curr_dist_to_target = float(np.linalg.norm(self._target - self._state))
+            self._cached_heuristic_dist = self._heuristic_dist_to_target(self._state, self._target)
+        self._min_dist_to_target = self._curr_dist_to_target
         if self.is_manipulation:
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
