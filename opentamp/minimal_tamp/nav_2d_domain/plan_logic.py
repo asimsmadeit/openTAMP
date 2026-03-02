@@ -26,6 +26,8 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     """Create TestSpenPlnCtx from env state."""
     x0 = env.get_state()
     pln_ctx = TestSpenPlnCtx(x0)
+    if acts is not None:
+        pln_ctx.acts = acts
     env.pln_ctx = pln_ctx
     return pln_ctx
 
@@ -235,4 +237,4 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
             act = (direction * step).astype(np.float32)
             controls.append(act)
             s += step
-        return controls if controls else [np.array([0.0, 0.0], dtype=np.float32)]
+        return [control / 0.3 for control in controls] if controls else [[np.array([0.0, 0.0], dtype=np.float32)]]

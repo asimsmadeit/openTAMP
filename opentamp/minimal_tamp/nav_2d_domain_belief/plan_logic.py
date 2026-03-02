@@ -118,7 +118,7 @@ def _ml_targ_from_belief(belief, robot_pos, state, last_move=None):
             if n_vec > 1e-6:
                 cos_sim = np.clip(np.dot(last_move, vec_to_targ) / (n_last * n_vec), -1, 1)
         # Lexicographic: (1) fewest room swaps, (2) closest heuristic dist, (3) cosine-weighed density
-        candidates.append((room_swaps, 0.1 * dist_norm -count_norm - 0.1 * cos_sim, i))
+        candidates.append((room_swaps, 0.1 * dist_norm -count_norm, i))
     if not candidates:
         return belief[0].copy()
     assert not must_stay_in_room or sum([candidate[0] for candidate in candidates]) == 0, "Some candidate has room swaps if must stay"
@@ -147,6 +147,25 @@ def _extract_belief_from_state(state):
         return None
     prior_flat = state[map_end + 1 : map_end + 1 + n_prior * 2]
     return prior_flat.reshape(n_prior, 2).copy()
+
+
+def _extract_prior_is_visited_from_state(state):
+    """Extract is_visited flags for prior particles from full nav_2d state.
+    Returns list of bool (True=visited) or None if not present."""
+    state = np.asarray(state, dtype=np.float64)
+    pose_len = 4
+    if len(state) < pose_len + 2:
+        return None
+    map_start = pose_len + 2
+    n_rooms = int(state[pose_len])
+    n_doors = int(state[pose_len + 1])
+    map_end = map_start + n_rooms * 4 + n_doors * 4
+    n_prior = int(state[map_end]) if len(state) > map_end else 0
+    prior_len = 1 + n_prior * 2 + n_prior
+    if n_prior <= 0 or len(state) < map_end + prior_len:
+        return None
+    is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
+    return [bool(v > 0.5) for v in is_visited_flat]
 
 
 class Nav2DBeliefPlnCtx:
@@ -193,6 +212,8 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     state = env.get_state()
     belief = _extract_belief_from_state(state)
     pln_ctx = Nav2DBeliefPlnCtx(state, belief)
+    if acts is not None:
+        pln_ctx.acts = acts
     env.pln_ctx = pln_ctx
     return pln_ctx
 
@@ -209,10 +230,23 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
 
     def populate_problem_file(self, problem_file, pln_ctx):
         """Set rob pose, ml_targ from belief (best guess or 0th particle for RobotAtCertainTarget), rooms/doors, predicates.
-        If robot starts close to true target, update belief to collapse so agent sees target initially."""
+        If robot starts close to true target, update belief to collapse so agent sees target initially.
+        Belief is subsampled from unseen particles only when building PlnCtx from state."""
         state = np.asarray(pln_ctx.state, dtype=np.float64)
         if len(state) < 4:
             return
+
+        # Restrict belief to unseen particles only (subsample from unseen when building from state)
+        if hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
+            is_visited = _extract_prior_is_visited_from_state(state)
+            if is_visited is not None and len(is_visited) == len(pln_ctx.belief):
+                unseen_mask = np.array([not v for v in is_visited])
+                unseen_particles = pln_ctx.belief[unseen_mask]
+                if len(unseen_particles) > 0:
+                    # Subsample from unseen only (bootstrap with replacement to maintain size)
+                    n = len(pln_ctx.belief)
+                    idx = self._rng.integers(0, len(unseen_particles), size=n)
+                    pln_ctx.belief = unseen_particles[idx].copy()
 
         # Update belief with respect to true target at init: if robot can see target, collapse belief
         robot_pos = state[:2]
@@ -333,6 +367,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         target_pos = ml_targ.value[:, 0].flatten()
         pln_ctx.belief = _update_belief(pln_ctx.belief, robot_pos, target_pos, self._rng)
         new_ml_targ = _ml_targ_from_belief(pln_ctx.belief, robot_pos, pln_ctx.state)
+        pln_ctx
         if new_ml_targ is not None:
             pln_ctx.state = pln_ctx.state.copy()
         return pln_ctx
@@ -363,8 +398,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         )
         new_ml_targ = _ml_targ_from_belief(pln_ctx.belief, robot_pos, pln_ctx.state, last_move=last_move)
         if new_ml_targ is not None:
-            pln_ctx.state = pln_ctx.state.copy()
-            pln_ctx.state[2:4] = new_ml_targ
+            pln_ctx.state = states_visited[-1].copy()
         return pln_ctx
 
     def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num):
