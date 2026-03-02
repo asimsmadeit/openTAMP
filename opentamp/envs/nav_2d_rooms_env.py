@@ -943,7 +943,7 @@ class Nav2DRoomsEnv(gym.Env):
                     d = self._prior_particles[i] - self._state
                     if d[0] * d[0] + d[1] * d[1] < view_range_sq:
                         self._prior_is_visited[i] = True
-                        reward += 1/ len(self._prior_particles)
+                        reward += 5/ len(self._prior_particles)
                 targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
                 if targ_in_view and not self._target_seen_this_episode:
                     self._target_seen_this_episode = True
