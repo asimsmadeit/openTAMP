@@ -97,20 +97,11 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
                 observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot
             ]))
             hist_arr_dict['task_hist'].append(acts_list_idx)
-            task_object_select = task_object_select_arr[idx]
-            hist_arr_dict['task_object_select_hist'].append(task_object_select)
+            hist_arr_dict['task_object_select_hist'].append(task_object_select_arr[idx])
             past_task_param = task_param
             past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
             past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
-            past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
-            if task_object_select is not None:
-                arr = np.asarray(task_object_select)
-                if arr.ndim >= 1 and arr.size == task_obj_size:
-                    past_task_object_onehot = np.asarray(arr, dtype=np.float32).flatten()[:task_obj_size]
-                else:
-                    idx_val = min(int(arr.item() if arr.size == 1 else arr), task_obj_size - 1)
-                    past_task_object_onehot[idx_val] = 1.0
-
+            past_task_object_onehot = task_object_select_arr[idx]
         if save_frames and frames is not None:
             frames.append(env.render())
         observation = new_observation
