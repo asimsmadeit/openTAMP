@@ -1550,6 +1550,7 @@ class TrainServer():
                     if len(self.shared_dataset) > 100:  # Only if we have enough samples
                         if is_recurrent_model(self.model):
                             states, actions, ts = self.shared_dataset.get_random_subset()
+                            print(states[0], actions[0], ts[0])
                         else:
                             states, actions = self.shared_dataset.get_random_subset()
                         states = states.to(self.device)
