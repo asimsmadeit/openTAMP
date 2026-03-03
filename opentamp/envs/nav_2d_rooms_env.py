@@ -586,6 +586,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._np_random = None
         self._last_episode_success = False
         self._last_episode_final_dist = 0.0
+        self._last_episode_steps_to_optimal_diff = 0.0
         self._curr_dist_to_target = 0.0
         self._min_dist_to_target = float("inf")  # minimum distance achieved this episode
         self._cached_heuristic_dist = None  # prev step's heuristic (nav only); avoids recompute
@@ -603,6 +604,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._waypoint_search_path = None  # list of (x,y) waypoints
         self._waypoint_path_tail = None  # tail distances for reward
         self._active_waypoint_idx = 0
+        self._episode_start_state = None  # robot pos at episode start (for path length metric)
+        self._step_at_success = None  # step count when first succeeded (for steps-to-optimal metric)
 
     def _sample_valid_position(self):
         """Sample a position inside some room."""
@@ -980,6 +983,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._ever_succeeded = False
         self._success_bonus_given = False
+        self._step_at_success = None
+        self._episode_start_state = self._state.copy()
         self._prev_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
@@ -1003,6 +1008,7 @@ class Nav2DRoomsEnv(gym.Env):
         return {
             "success": 1.0 if self._last_episode_success else 0.0,
             "final_dist_to_target": self._last_episode_final_dist,
+            "steps_to_optimal_diff": self._last_episode_steps_to_optimal_diff,
         }
 
     def step(self, action):
@@ -1112,6 +1118,7 @@ class Nav2DRoomsEnv(gym.Env):
             if success and not self._success_bonus_given:
                 reward += 10.0
                 self._success_bonus_given = True
+                self._step_at_success = self._step_count + 1
             if not success:
                 reward -= 2.0 / self.max_steps
         else:
@@ -1148,6 +1155,7 @@ class Nav2DRoomsEnv(gym.Env):
             if success and not self._success_bonus_given:
                 reward += 10.0
                 self._success_bonus_given = True
+                self._step_at_success = self._step_count + 1
             if not success:
                 reward -= 2.0 / self.max_steps
 
@@ -1160,6 +1168,29 @@ class Nav2DRoomsEnv(gym.Env):
         if terminated:
             self._last_episode_success = self._ever_succeeded
             self._last_episode_final_dist = float(curr_dist)
+            # Steps to success (or max_steps if not succeeded) minus optimal steps along waypoint path
+            steps_to_success = (
+                self._step_at_success if self._ever_succeeded else self.max_steps
+            )
+            if self._episode_start_state is not None:
+                if (
+                    self._waypoint_search_path is not None
+                    and len(self._waypoint_search_path) > 0
+                ):
+                    path_length = float(
+                        np.linalg.norm(
+                            self._episode_start_state - self._waypoint_search_path[0]
+                        )
+                        + self._waypoint_path_tail[0]
+                    )
+                else:
+                    path_length = self._heuristic_dist_to_target(
+                        self._episode_start_state, self._target
+                    )
+                optimal_steps = path_length / 0.3
+                self._last_episode_steps_to_optimal_diff = (
+                    float(steps_to_success) - optimal_steps
+                )
 
         self._curr_dist_to_target = float(curr_dist)
         if curr_dist < self._min_dist_to_target:
@@ -1690,7 +1721,7 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
         )
 
 
-class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv8RoomProcUnseen):
+class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms, waypoint reward."""
     def __init__(self, **kwargs):
         super().__init__(
