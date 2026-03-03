@@ -30,6 +30,7 @@ export PYTHONPATH="$ROOT:$PYTHONPATH"
     --env opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper \
     --num_envs 32 \
     --num_timesteps 10000000 \
+    --checkpoint_interval 10000 \
     --num_episodes 20 \
     --aux \
     --aux_coef 0.1 \
