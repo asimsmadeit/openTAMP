@@ -13,6 +13,8 @@ from opentamp.minimal_tamp.core.config import (
 )
 from opentamp.minimal_tamp.core.experiment import ExperimentSuite
 from opentamp.minimal_tamp.model_utils import (
+    ImagePairVecFusionLSTMNetCrossEntropy,
+    ImagePairVecFusionLSTMNetMSE,
     ImagePairVecFusionLSTMNetFlatCrossEntropy,
     ImagePairVecFusionLSTMNetFlatMSE,
     ImagePairVecFusionMLPNetMSE,
