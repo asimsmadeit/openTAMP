@@ -135,6 +135,11 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
             controls_task_params.append(np.asarray(disp, dtype=np.float32))
 
         task_object_select_arr = [task_object_onehot.copy()] * n
+        import random
+        random_indices_params = random.sample(range(len(controls_task_params)), min(3, len(controls_task_params)))
+        random_indices_obj = random.sample(range(len(task_object_select_arr)), min(3, len(task_object_select_arr)))
+        print("Random controls_task_params:", [controls_task_params[i] for i in random_indices_params])
+        print("Random task_object_select_arr:", [task_object_select_arr[i] for i in random_indices_obj])
         return controls_task_params, task_object_select_arr
 
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
