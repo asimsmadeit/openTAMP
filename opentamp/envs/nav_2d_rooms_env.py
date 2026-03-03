@@ -1112,6 +1112,8 @@ class Nav2DRoomsEnv(gym.Env):
             if success and not self._success_bonus_given:
                 reward += 10.0
                 self._success_bonus_given = True
+            if not success:
+                reward -= 2.0 / self.max_steps
         else:
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
             self._cached_heuristic_dist = curr_dist_heuristic
@@ -1146,6 +1148,8 @@ class Nav2DRoomsEnv(gym.Env):
             if success and not self._success_bonus_given:
                 reward += 10.0
                 self._success_bonus_given = True
+            if not success:
+                reward -= 2.0 / self.max_steps
 
         self._step_count += 1
         if success:
