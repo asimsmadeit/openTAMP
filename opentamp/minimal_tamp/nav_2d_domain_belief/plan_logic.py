@@ -1,11 +1,11 @@
 """
 Planning domain for nav_2d with belief over target location (searching problem).
 PlanContext has belief from env particles; ml_targ is best guess from belief.
+Uses Nav2DRoomsEnv.ml_targ_from_belief as single source of truth for ML target computation.
 """
-from collections import deque
 import numpy as np
 
-from opentamp.envs.nav_2d_rooms_env import _heuristic_dist_rooms
+from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv
 from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
     Nav2DCustomPlanLogic,
     _parse_rooms_doors_from_state,
@@ -13,7 +13,6 @@ from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
 )
 
 CLOSE_THRESHOLD = 2.0
-BELIEF_RADIUS = 2.0
 
 
 def _map_diagonal_from_state(state):
@@ -26,105 +25,13 @@ def _map_diagonal_from_state(state):
     return float(np.linalg.norm(np.array(all_hi) - np.array(all_lo)))
 
 
-def _point_in_room(p, room, eps=1e-6):
-    """True if point p is inside room rect (matches env _rect_contains_point)."""
-    (x_lo, y_lo), (x_hi, y_hi) = room
-    return x_lo - eps <= p[0] <= x_hi + eps and y_lo - eps <= p[1] <= y_hi + eps
-
-
-def _room_containing_point(p, rooms):
-    """Return room index containing p, or None."""
-    for ri, room in enumerate(rooms):
-        if _point_in_room(p, room):
-            return ri
-    return None
-
-
-def _room_hop_distance(r_robot, r_targ, door_connections):
-    """Min number of door crossings from robot room to target room. BFS on room graph.
-    Returns 0 if same room, else hops. Returns 999 if either room is None or unreachable."""
-    if r_robot is None or r_targ is None:
-        return 999
-    if r_robot == r_targ:
-        return 0
-    # Build adjacency: room -> set of adjacent rooms
-    adj = {}
-    for ri, rj in door_connections:
-        adj.setdefault(ri, set()).add(rj)
-        adj.setdefault(rj, set()).add(ri)
-    # BFS
-    q = deque([(r_robot, 0)])
-    seen = {r_robot}
-    while q:
-        r, hops = q.popleft()
-        if r == r_targ:
-            return hops
-        for nb in adj.get(r, []):
-            if nb not in seen:
-                seen.add(nb)
-                q.append((nb, hops + 1))
-    return 999
-
-
-def _ml_targ_from_belief(belief, robot_pos, state, last_move=None):
-    """Pick ml_targ: optimize (density fraction) - (heuristic distance fraction).
-    Uses heuristic path distance through rooms/doors (like GymEnv) instead of Euclidean.
-    Room constraint: if robot's room has >5% of particles, only consider particles in that room.
-    Cosine reward: prefer targets aligned with last movement direction."""
-    if belief is None or len(belief) == 0:
-        return None
-    belief = np.asarray(belief, dtype=np.float64)
-    robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
-    n = len(belief)
+def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
+    """Call Nav2DRoomsEnv.ml_targ_from_belief with parsed state. Plan_logic entry point."""
     _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
     map_diag = _map_diagonal_from_state(state)
-    if map_diag < 1e-8:
-        map_diag = 1.0
-
-    # Room constraint: if robot's room has >5% of particles, only consider particles in that room
-    robot_room_idx = _room_containing_point(robot_pos, rooms) if rooms else None
-    particles_in_robot_room = None
-    if robot_room_idx is not None and rooms:
-        particles_in_robot_room = [
-            i for i in range(n) if _point_in_room(belief[i], rooms[robot_room_idx])
-        ]
-    frac_in_robot_room = len(particles_in_robot_room) / n if particles_in_robot_room else 0.0
-    must_stay_in_room = frac_in_robot_room > 0.01
-
-    last_move = np.asarray(last_move, dtype=np.float64).flatten() if last_move is not None else np.zeros(2)
-    n_last = np.linalg.norm(last_move) + 1e-9
-
-    def heuristic_dist_to_robot(targ):
-        if not rooms:
-            return float(np.linalg.norm(targ - robot_pos))
-        return _heuristic_dist_rooms(robot_pos, targ, rooms, doors, door_connections)
-
-    candidates = []
-    for i in range(n):
-        # Room constraint: if must stay, reject particles not in robot's room
-        if must_stay_in_room and robot_room_idx is not None:
-            if not _point_in_room(belief[i], rooms[robot_room_idx]):
-                continue
-        targ_room_idx = _room_containing_point(belief[i], rooms)
-        room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
-        dist_to_robot = heuristic_dist_to_robot(belief[i])
-        dist_norm = dist_to_robot / map_diag
-        dists = np.linalg.norm(belief - belief[i], axis=1)
-        count_norm = np.sum(dists <= BELIEF_RADIUS) / n
-        cos_sim = 0.0
-        if n_last > 1e-6:
-            vec_to_targ = belief[i] - robot_pos
-            n_vec = np.linalg.norm(vec_to_targ) + 1e-9
-            if n_vec > 1e-6:
-                cos_sim = np.clip(np.dot(last_move, vec_to_targ) / (n_last * n_vec), -1, 1)
-        # Lexicographic: (1) fewest room swaps, (2) closest heuristic dist, (3) cosine-weighed density
-        candidates.append((room_swaps, 0.1 * dist_norm -count_norm, i))
-    if not candidates:
-        return belief[0].copy()
-    assert not must_stay_in_room or sum([candidate[0] for candidate in candidates]) == 0, "Some candidate has room swaps if must stay"
-    candidates.sort(key=lambda x: (x[0], x[1]))
-    best_idx = candidates[0][2]
-    return belief[best_idx].copy()
+    return Nav2DRoomsEnv.ml_targ_from_belief(
+        belief, robot_pos, rooms, doors, door_connections, map_diag, last_move
+    )
 
 
 def _extract_belief_from_state(state):
@@ -264,7 +171,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
 
         goals = problem_file.get("goals", [])
         use_0th_particle = any(g.get("type") == "RobotAtCertainTarget" for g in goals)
-        ml_targ_val = _ml_targ_from_belief(pln_ctx.belief, state[:2], state)
+        ml_targ_val = _ml_targ_from_belief_via_env(pln_ctx.belief, state[:2], state)
         if ml_targ_val is None:
             ml_targ_val = state[2:4].copy()
 
@@ -366,7 +273,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         robot_pos = rob.pose[:, ts[1]].flatten()
         target_pos = ml_targ.value[:, 0].flatten()
         pln_ctx.belief = _update_belief(pln_ctx.belief, robot_pos, target_pos, self._rng)
-        new_ml_targ = _ml_targ_from_belief(pln_ctx.belief, robot_pos, pln_ctx.state)
+        new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, robot_pos, pln_ctx.state)
         pln_ctx
         if new_ml_targ is not None:
             pln_ctx.state = pln_ctx.state.copy()
@@ -396,7 +303,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             if len(states_visited) >= 2
             else np.zeros(2)
         )
-        new_ml_targ = _ml_targ_from_belief(pln_ctx.belief, robot_pos, pln_ctx.state, last_move=last_move)
+        new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, robot_pos, pln_ctx.state, last_move=last_move)
         if new_ml_targ is not None:
             pln_ctx.state = states_visited[-1].copy()
         return pln_ctx
@@ -413,7 +320,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             prev_action = plan.actions[a_num - 1]
             ts, prev_ts = action.active_timesteps, prev_action.active_timesteps
             last_move = (rob.pose[:, ts[0]] - rob.pose[:, prev_ts[1]]).flatten()
-        new_ml_targ = _ml_targ_from_belief(pln_ctx.belief, pln_ctx.state[:2], pln_ctx.state, last_move=last_move)
+        new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, pln_ctx.state[:2], pln_ctx.state, last_move=last_move)
         if new_ml_targ is None:
             return fail_info
 

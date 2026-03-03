@@ -12,9 +12,13 @@ Observation: concatenation of [egocentric view, full map view].
 
 from __future__ import annotations
 
+from collections import deque
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
+
+# For waypoint_reward: belief-based search path (ported from nav_2d_domain_belief/plan_logic)
+BELIEF_RADIUS = 2.0
 
 # Lazy pygame init on first render (pygame-ce recommended for optimizations)
 _pygame_inited = False
@@ -404,6 +408,29 @@ def _heuristic_dist_rooms(pos, target, rooms, doors, door_connections):
     return dist[1] if dist[1] < INF else float(np.linalg.norm(target - pos))
 
 
+def _room_hop_distance(r_robot, r_targ, door_connections):
+    """Min number of door crossings from robot room to target room. BFS on room graph."""
+    if r_robot is None or r_targ is None:
+        return 999
+    if r_robot == r_targ:
+        return 0
+    adj = {}
+    for ri, rj in door_connections:
+        adj.setdefault(ri, set()).add(rj)
+        adj.setdefault(rj, set()).add(ri)
+    q = deque([(r_robot, 0)])
+    seen = {r_robot}
+    while q:
+        r, hops = q.popleft()
+        if r == r_targ:
+            return hops
+        for nb in adj.get(r, []):
+            if nb not in seen:
+                seen.add(nb)
+                q.append((nb, hops + 1))
+    return 999
+
+
 class Nav2DRoomsEnv(gym.Env):
     """
     OpenAI Gym 2D navigation environment with rooms and doors.
@@ -414,6 +441,61 @@ class Nav2DRoomsEnv(gym.Env):
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
+
+    @staticmethod
+    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None):
+        """Pick best target from belief: optimize (density fraction) - (heuristic distance fraction).
+        Uses heuristic path distance through rooms/doors. Room constraint: if robot's room has >5%
+        of particles, only consider particles in that room. Single source of truth for plan_logic
+        and waypoint_reward; call with beliefs dynamically constructed (e.g. unseen particles)."""
+        if belief is None or len(belief) == 0:
+            return None
+        belief = np.asarray(belief, dtype=np.float64)
+        robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
+        n = len(belief)
+        if map_diag < 1e-8:
+            map_diag = 1.0
+
+        def room_of(p):
+            for ri, room in enumerate(rooms):
+                if _rect_contains_point(room, p):
+                    return ri
+            return None
+
+        robot_room_idx = room_of(robot_pos)
+        particles_in_robot_room = None
+        if robot_room_idx is not None and rooms:
+            particles_in_robot_room = [
+                i for i in range(n) if _rect_contains_point(rooms[robot_room_idx], belief[i])
+            ]
+        frac_in_robot_room = len(particles_in_robot_room) / n if particles_in_robot_room else 0.0
+        must_stay_in_room = frac_in_robot_room > 0.01
+
+        last_move = np.asarray(last_move, dtype=np.float64).flatten() if last_move is not None else np.zeros(2)
+        n_last = np.linalg.norm(last_move) + 1e-9
+
+        def heuristic_dist_to_robot(targ):
+            if not rooms:
+                return float(np.linalg.norm(targ - robot_pos))
+            return _heuristic_dist_rooms(robot_pos, targ, rooms, doors, door_connections)
+
+        candidates = []
+        for i in range(n):
+            if must_stay_in_room and robot_room_idx is not None:
+                if not _rect_contains_point(rooms[robot_room_idx], belief[i]):
+                    continue
+            targ_room_idx = room_of(belief[i])
+            room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
+            dist_to_robot = heuristic_dist_to_robot(belief[i])
+            dist_norm = dist_to_robot / map_diag
+            dists = np.linalg.norm(belief - belief[i], axis=1)
+            count_norm = np.sum(dists <= BELIEF_RADIUS) / n
+            candidates.append((room_swaps, 0.1 * dist_norm - count_norm, i))
+        if not candidates:
+            return belief[0].copy()
+        candidates.sort(key=lambda x: (x[0], x[1]))
+        best_idx = candidates[0][2]
+        return belief[best_idx].copy()
 
     def __init__(
         self,
@@ -432,11 +514,13 @@ class Nav2DRoomsEnv(gym.Env):
         ego_targ_visible_range=2.0,
         is_manipulation=False,
         num_obstacles=0,
+        waypoint_reward=False,
         seed=None,
     ):
         super().__init__()
         self.procgen_map_maxnum = procgen_map_maxnum
         self.unseen_targ = unseen_targ
+        self.waypoint_reward = waypoint_reward
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
         assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
@@ -515,6 +599,10 @@ class Nav2DRoomsEnv(gym.Env):
         # Prior: 5000 particles, draw all for rendering
         self._prior_particles = None  # (5000, 2) when unseen_targ
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
+        # Waypoint reward: search path built at episode start (waypoint_reward + unseen_targ only)
+        self._waypoint_search_path = None  # list of (x,y) waypoints
+        self._waypoint_path_tail = None  # tail distances for reward
+        self._active_waypoint_idx = 0
 
     def _sample_valid_position(self):
         """Sample a position inside some room."""
@@ -675,6 +763,94 @@ class Nav2DRoomsEnv(gym.Env):
             pos, target, self.rooms, self.doors, self.door_connections
         )
 
+    def _point_in_view_from(self, point, viewpoint):
+        """True if point is within view_range of viewpoint (Euclidean, no wall occlusion)."""
+        return float(np.linalg.norm(np.asarray(point) - np.asarray(viewpoint))) <= self.view_range
+
+    def _build_waypoint_search_path(self):
+        """Build search path at episode start for waypoint_reward.
+        Belief: (1) if target seen at start -> path=[target]; (2) else -> use particles not in view.
+        Path = sequence of ml_locations (from _ml_targ_from_belief) until target in view, then target."""
+        if not self.unseen_targ or self._prior_particles is None or len(self._prior_particles) == 0:
+            self._waypoint_search_path = [self._target.copy()]
+            self._waypoint_path_tail = [0.0]
+            self._active_waypoint_idx = 0
+            return
+
+        viewpoint = self._state.copy()
+        n_particles = len(self._prior_particles)
+        # Belief = particles not in view through the path (unseen)
+        seen_mask = np.zeros(n_particles, dtype=bool)
+        seen_mask |= np.sum((self._prior_particles - viewpoint) ** 2, axis=1) < (self.view_range ** 2)
+
+        # (1) If target seen at start: concentrate to true target, path = [target]
+        if np.linalg.norm(self._target - viewpoint) <= self.view_range:
+            self._waypoint_search_path = [self._target.copy()]
+            self._waypoint_path_tail = [0.0]
+            self._active_waypoint_idx = 0
+            return
+
+        # (2) Build path: iteratively pick next ml_targ from belief (unseen particles)
+        map_diag = float(np.linalg.norm(self.high_bound - self.low_bound))
+        if map_diag < 1e-8:
+            map_diag = 1.0
+
+        path = []
+        last_move = np.zeros(2)
+        max_waypoints = 50  # cap to avoid infinite loops
+
+        while len(path) < max_waypoints:
+            unseen_idx = np.where(~seen_mask)[0]
+            if len(unseen_idx) == 0:
+                break
+            belief = self._prior_particles[unseen_idx]
+            next_wp = Nav2DRoomsEnv.ml_targ_from_belief(
+                belief, viewpoint, self.rooms, self.doors, self.door_connections,
+                map_diag, last_move
+            )
+            if next_wp is None:
+                break
+            # If target now in view from next_wp, we can go to target next
+            if np.linalg.norm(self._target - next_wp) <= self.view_range:
+                path.append(next_wp.copy())
+                path.append(self._target.copy())
+                break
+            path.append(next_wp.copy())
+            last_move = next_wp - viewpoint
+            viewpoint = next_wp.copy()
+            seen_mask |= np.sum((self._prior_particles - viewpoint) ** 2, axis=1) < (self.view_range ** 2)
+
+        if len(path) == 0 or np.linalg.norm(path[-1] - self._target) > 1e-6:
+            path.append(self._target.copy())
+
+        self._waypoint_search_path = path
+        self._waypoint_path_tail = [0.0] * len(path)
+        tail = 0.0
+        for i in range(len(path) - 2, -1, -1):
+            tail += float(np.linalg.norm(path[i + 1] - path[i]))
+            self._waypoint_path_tail[i] = tail
+        self._active_waypoint_idx = 0
+
+    def _compute_waypoint_potential(self, pos, advance=True):
+        """Compute waypoint progression potential at pos: dist_to_next_waypoint + tail_remaining.
+        When advance=True, advances active_waypoint_idx when current waypoint is in view and reached.
+        Lower potential = better progress. Returns float."""
+        if (self._waypoint_search_path is None or len(self._waypoint_search_path) == 0 or
+                self._waypoint_path_tail is None):
+            return float(np.linalg.norm(pos - self._target))
+        last_idx = len(self._waypoint_search_path) - 1
+        idx = min(self._active_waypoint_idx, last_idx)
+        curr_wp = self._waypoint_search_path[idx]
+        in_view = self._point_in_view_from(curr_wp, pos)
+        close = self._heuristic_dist_to_target(pos, curr_wp) < self.success_threshold
+        if advance and in_view and close and idx < last_idx:
+            self._active_waypoint_idx = idx + 1
+            idx = self._active_waypoint_idx
+        idx = min(self._active_waypoint_idx, last_idx)
+        dist_to_next = self._heuristic_dist_to_target(pos, self._waypoint_search_path[idx])
+        tail = self._waypoint_path_tail[idx]
+        return dist_to_next + tail
+
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         self._np_random = np.random.default_rng(seed)
@@ -812,6 +988,9 @@ class Nav2DRoomsEnv(gym.Env):
             self._cached_heuristic_dist = self._heuristic_dist_to_target(self._state, self._target)
         self._min_dist_to_target = self._curr_dist_to_target
 
+        if self.waypoint_reward and self.unseen_targ and not self.is_manipulation:
+            self._build_waypoint_search_path()
+
         obs = self._get_observation()
         return obs.astype(np.float32), {}
 
@@ -832,6 +1011,9 @@ class Nav2DRoomsEnv(gym.Env):
             prev_dist = np.linalg.norm(self._target - self._object_pos)
         else:
             prev_dist = self._cached_heuristic_dist
+        prev_waypoint_potential = None
+        if self.waypoint_reward and self.unseen_targ and not self.is_manipulation:
+            prev_waypoint_potential = self._compute_waypoint_potential(self._state.copy(), advance=False)
 
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
@@ -955,8 +1137,12 @@ class Nav2DRoomsEnv(gym.Env):
                     reward += 5/ len(self._prior_particles) * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
-            # Distance reward uses heuristic (doors + room geometry); success/metrics use Euclidean
-            reward += prev_dist - curr_dist_heuristic
+            # Distance reward: waypoint progression or heuristic distance
+            if prev_waypoint_potential is not None:
+                curr_waypoint_potential = self._compute_waypoint_potential(self._state, advance=True)
+                reward += prev_waypoint_potential - curr_waypoint_potential
+            else:
+                reward += prev_dist - curr_dist_heuristic
             if success and not self._success_bonus_given:
                 reward += 10.0
                 self._success_bonus_given = True
@@ -1496,6 +1682,19 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
+            **kwargs,
+        )
+
+
+class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv8RoomProcUnseen):
+    """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms, waypoint reward."""
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_maxnum=8,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            waypoint_reward=True,
             **kwargs,
         )
 
