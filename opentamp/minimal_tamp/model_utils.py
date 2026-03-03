@@ -2754,7 +2754,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
     """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetMSE.
     Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
     """
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2783,7 +2783,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 3e-5
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2954,7 +2954,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
     """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetCrossEntropy.
     Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
     """
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2985,7 +2985,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-4
+        self.lr = 3e-5
         self.apply(self.init_weights)
 
     def init_weights(self, module):
