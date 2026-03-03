@@ -290,6 +290,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model_params = {
             'policy': AuxiliaryFeedforwardMlpLSTMPolicy if use_aux else hyperparams['policy'],
             'env': env,
+            'gamma': 0.999,
             'verbose': hyperparams['verbose'],
             'batch_size': hyperparams['batch_size'],
             'learning_rate': warmup_linear_schedule(hyperparams['lr'], warmup_fraction=0.10),
