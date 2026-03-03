@@ -206,11 +206,12 @@ class TrainingCallback(BaseCallback):
                 traceback.print_exc()
                 self.record_step_metrics = False
 
-        # Checkpoint based on timestep interval - THIS IS BROKEN WITH SubprocVecEnv!!
-        if self.current_interval_step >= 5000: # hardcoded for now
-            print("\n\n\nsaving checkpoint model\n\n\n")
-            self._save_checkpoint(reason="interval")
-            self.current_interval_step = 0
+        # Checkpoint based on timestep interval (skip if checkpoint_interval >= 10M = disable)
+        if self.checkpoint_interval and self.checkpoint_interval < 10_000_000:
+            if self.current_interval_step >= self.checkpoint_interval:
+                print("\n\n\nsaving checkpoint model\n\n\n")
+                self._save_checkpoint(reason="interval")
+                self.current_interval_step = 0
             
             # rollout with model, n envs 
 
@@ -322,7 +323,13 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
                 print(f"Failed to load custom policy '{hyperparams['policy']}': {custom_e}")
                 raise e
 
-    callback = TrainingCallback(model, trial_dir, success_checkpoint, checkpoint_interval, display_metrics)
+    callback = TrainingCallback(
+        model,
+        save_path=trial_dir,
+        display_metrics=display_metrics,
+        success_checkpoint=success_checkpoint,
+        checkpoint_interval=checkpoint_interval,
+    )
 
     print(f"Training with {num_timesteps} total timesteps")
 
