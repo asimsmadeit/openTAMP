@@ -1,6 +1,6 @@
 """
 Rollout logic for nav_2d_belief domain.
-- Task params: relative distance travelled through an action (displacement per step)
+- Task params: relative distance from current position to end of action (end_pos - curr_pos)
 - Task object select: one-hot (zeros for non-room-change); for navigate_to_other_room: one-hot of door
   index from top-left clockwise IN THE CURRENT ROOM
 """
@@ -94,7 +94,7 @@ def _door_onehot_for_action(plan, act_idx, state, onehot_size):
 class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
     """
     Rollout logic for nav_2d_belief domain.
-    - Task params: relative distance travelled (displacement dx, dy per step)
+    - Task params: relative distance from current position to end of action (end_pos - curr_pos)
     - Task object select: one-hot (zeros for non-room-change); door one-hot (top-left clockwise
       in current room) for navigate_to_other_room
     """
@@ -117,36 +117,25 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
             task_object_onehot = _door_onehot_for_action(plan, act_idx, state, task_obj_size)
         else:
             task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
+            task_object_onehot[0] = 1.0
 
-        # Task params: relative distance travelled = displacement (dx, dy) per step
+        # Task params: relative distance from current position to end of action (end_pos - curr_pos)
         positions = _robot_positions_along_controls(plan, act_idx, controls_actions)
-        # Append final position for last displacement
         ts = plan.actions[act_idx].active_timesteps
         rob = plan.params["rob"]
-        pose = rob.pose[:, ts[0] : ts[1] + 1]
-        if len(positions) > 0 and pose.shape[1] > 0:
-            positions = positions + [pose[:, -1].copy()]
-        controls_task_params = []
-        for i in range(n):
-            if i + 1 < len(positions):
-                disp = positions[i + 1] - positions[i]
-            else:
-                disp = np.zeros(2)
-            controls_task_params.append(np.asarray(disp, dtype=np.float32))
+        end_pos = np.asarray(rob.pose[:, ts[1]], dtype=np.float64).flatten()[:2]
+        controls_task_params = [np.asarray(end_pos - pos, dtype=np.float32) for pos in positions]
 
         task_object_select_arr = [task_object_onehot.copy()] * n
-        import random
-        random_indices_params = random.sample(range(len(controls_task_params)), min(3, len(controls_task_params)))
-        random_indices_obj = random.sample(range(len(task_object_select_arr)), min(3, len(task_object_select_arr)))
-        print("Random controls_task_params:", [controls_task_params[i] for i in random_indices_params])
-        print("Random task_object_select_arr:", [task_object_select_arr[i] for i in random_indices_obj])
         return controls_task_params, task_object_select_arr
 
     def get_task_param_from_plan_act_at_t(self, plan, act_num, t):
-        """Relative distance = displacement from t to t+1."""
+        """Relative distance from current position to end of action."""
         rob = plan.params["rob"]
-        disp = rob.pose[:, t + 1] - rob.pose[:, t]
-        return np.asarray(disp, dtype=np.float32)
+        ts = plan.actions[act_num].active_timesteps
+        curr_pos = np.asarray(rob.pose[:, t], dtype=np.float64).flatten()[:2]
+        end_pos = np.asarray(rob.pose[:, ts[1]], dtype=np.float64).flatten()[:2]
+        return np.asarray(end_pos - curr_pos, dtype=np.float32)
 
     def get_action_from_plan_act_at_t(self, plan, act_num, t):
         rob = plan.params["rob"]
