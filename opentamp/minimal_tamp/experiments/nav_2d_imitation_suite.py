@@ -13,6 +13,8 @@ from opentamp.minimal_tamp.core.config import (
 )
 from opentamp.minimal_tamp.core.experiment import ExperimentSuite
 from opentamp.minimal_tamp.model_utils import (
+    ImagePairVecFusionLSTMNetCrossEntropy,
+    ImagePairVecFusionLSTMNetMSE,
     ImagePairVecFusionLSTMNetFlatCrossEntropy,
     ImagePairVecFusionLSTMNetFlatMSE,
     ImagePairVecFusionMLPNetMSE,
@@ -64,12 +66,12 @@ def get_suite():
     # LL vec_dim=2: task_param (displacement) only
     # HL output_dim=11: vararg_config [3,8] → 3 action logits + 8 task-object logits
     config.model_dict = {
-        "hl": ImagePairVecFusionLSTMNetFlatCrossEntropy(
+        "hl": ImagePairVecFusionLSTMNetCrossEntropy(
             (3, 64, 64), 13, 11, action_count=3, param_count=2
         ),
-        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
-        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
-        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
+        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetMSE((3, 64, 64), 13, 2),
+        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetMSE((3, 64, 64), 13, 2),
+        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetMSE((3, 64, 64), 13, 2),
         "nav_to_targ_and_observe": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "nav_to_certain_targ": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "navigate_to_other_room": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
