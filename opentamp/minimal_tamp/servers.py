@@ -824,7 +824,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     stats_dict['num_steps'] = int(frame_count)
     try:
         stats_dict['earliest_success_time'] = float(earliest_success_time)
-        print(f"Earliest success time: {earliest_success_time}")
     except Exception:
         pass
     try:
