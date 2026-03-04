@@ -80,7 +80,10 @@ def _procedural_generate_map(rng, max_rooms):
         h = float(rng.integers(MIN_DIM, MAX_DIM + 1))
 
         if i == 0:
-            # First room: bottom-left at (_MAP_CANVAS_LO, _MAP_CANVAS_LO), size constrained to fit
+            # First room: bottom-left at (_MAP_CANVAS_LO, _MAP_CANVAS_LO), must contain (15,15)
+            # For (15,15) inside: 5+w > 15 and 5+h > 15 => w,h >= 11
+            w = max(w, 11.5)
+            h = max(h, 11.5)
             w = min(w, MAP_VIEW_HALF * 2)
             h = min(h, MAP_VIEW_HALF * 2)
             room = ((_MAP_CANVAS_LO, _MAP_CANVAS_LO), (_MAP_CANVAS_LO + w, _MAP_CANVAS_LO + h))
