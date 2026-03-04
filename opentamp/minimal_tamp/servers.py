@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from torch.utils.tensorboard import SummaryWriter
 import numpy as np
 import time
 import random
@@ -343,6 +344,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     obj = int(obj.item())
                 hl_selected_objects.append(obj)
             
+            prev_hl_selected_objects = last_hl_selected_objects
             # Remember this step's HL-selected objects
             try:
                 last_hl_selected_objects = list(hl_selected_objects)
@@ -367,7 +369,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         hl_param_last = stacked_states[-1]
                     
                     action_name = acts[hl_action]
-                    task_changed = (prev_action_name is not None and action_name != prev_action_name)
+                    action_name_changed = prev_action_name is not None and action_name != prev_action_name
+                    objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
+                    task_changed = action_name_changed or objects_changed
 
                     # Recurrent vs non-recurrent hl_param policy
                     hlp_pass = last_hl_action_change
@@ -423,7 +427,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         state_pre = env.get_state()
         action_name = ll_policy_name
         # Determine if action changed and/or hl_param changed drastically this step
-        task_changed = (prev_action_name is not None and action_name != prev_action_name)
+        action_name_changed = prev_action_name is not None and action_name != prev_action_name
+        objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
+        task_changed = action_name_changed or objects_changed
         param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
         action_changed = task_changed or param_changed or t == 0
 
@@ -643,7 +649,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 except Exception:
                     ll_hidden = None
             should_pass_hidden_up = None
-            task_changed = (prev_action_name is not None and action_name != prev_action_name)
+            action_name_changed = prev_action_name is not None and action_name != prev_action_name
+            objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
+            task_changed = action_name_changed or objects_changed
             param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
             action_changed = task_changed or param_changed or t == 0
             should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device) if action_changed else None
@@ -1231,6 +1239,9 @@ class RolloutServer():
         # Previous counters for rate calculations
         self._prev_sample_counts = {}
         self._prev_aggregate = None
+        # TensorBoard for rollout metrics (only used when not break_early)
+        self._tb_log_dir = os.path.join(os.path.dirname(self.model_save_path), "tensorboard", "rollout")
+        self._tb_writer = None
 
     def run(self):
         """
@@ -1371,6 +1382,21 @@ class RolloutServer():
                     filtered_stats = {k: v for k, v in stats_dict.items() 
                                     if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'}
                     self.stats_dicts.append(filtered_stats)
+
+                    # Log rollout metrics to TensorBoard
+                    try:
+                        if self._tb_writer is None:
+                            os.makedirs(self._tb_log_dir, exist_ok=True)
+                            self._tb_writer = SummaryWriter(log_dir=self._tb_log_dir)
+                        step = self.server_idx * 100000 + self.rollout_count
+                        tag_prefix = f"rollout/server{self.server_idx}"
+                        for k, v in filtered_stats.items():
+                            if isinstance(v, (int, float, np.integer, np.floating)):
+                                self._tb_writer.add_scalar(f"{tag_prefix}/{k}", float(v), step)
+                            elif isinstance(v, bool):
+                                self._tb_writer.add_scalar(f"{tag_prefix}/{k}", 1.0 if v else 0.0, step)
+                    except Exception:
+                        pass
                 
                 # Save GIF if needed
                 if save_gif and frames:
@@ -1410,6 +1436,12 @@ class RolloutServer():
         """
         self.running_flag.value = False
         self.dump_stats()  # Final dump of stats
+        if self._tb_writer is not None:
+            try:
+                self._tb_writer.close()
+            except Exception:
+                pass
+            self._tb_writer = None
 
     def dump_stats(self):
         if self.stats_dicts:
@@ -1513,6 +1545,10 @@ class TrainServer():
         self.samples_dir = os.path.join(self.model_save_path, "samples")
         os.makedirs(self.samples_dir, exist_ok=True)
 
+        # TensorBoard log dir (lazy init of writer in run())
+        self._tensorboard_log_dir = os.path.join(os.path.dirname(self.model_save_path), "tensorboard", "train", self.policy_name)
+        self._tb_writer = None
+
         self.model_lock = model_lock
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         
@@ -1612,6 +1648,14 @@ class TrainServer():
         amp_dtype = torch.bfloat16
         use_scaler = False
         scaler = torch.cuda.amp.GradScaler(enabled=use_scaler)
+
+        # TensorBoard writer for loss logging
+        try:
+            os.makedirs(self._tensorboard_log_dir, exist_ok=True)
+            self._tb_writer = SummaryWriter(log_dir=self._tensorboard_log_dir)
+        except Exception as e:
+            print(f"TensorBoard writer init failed for {self.policy_name}: {e}")
+            self._tb_writer = None
         
         while self.running_flag.value and iter_num_total < self.max_num_iter and time.time() - start_time < self.total_run_time:
             if time.time() - start_time < self.time_before_feedback or (time.time() - start_time > self.time_before_feedback):
@@ -1741,6 +1785,18 @@ class TrainServer():
                                 
                                 print(f"[{self.policy_name}] Step {iter_num_total}: LR = {current_lr:.2e}, Loss = {loss.item():.6f}, Grad Norm = {total_norm:.4f}")
                         
+                        # Log metrics to TensorBoard
+                        if self._tb_writer is not None:
+                            try:
+                                self._tb_writer.add_scalar("train/loss", loss.item(), iter_num_total)
+                                self._tb_writer.add_scalar("train/dataset_size", len(self.shared_dataset), iter_num_total)
+                                if len(self.validation_losses) > 0:
+                                    self._tb_writer.add_scalar("train/validation_loss", list(self.validation_losses)[-1], iter_num_total)
+                                if is_recurrent_model(self.model):
+                                    self._tb_writer.add_scalar("train/learning_rate", current_lr, iter_num_total)
+                            except Exception as e:
+                                pass  # Don't spam on TB errors
+
                         # Log metrics to wandb
                         if self.use_wandb:
                             try:
@@ -1878,6 +1934,14 @@ class TrainServer():
                 
                 print(f"Final sample datapoints saved to {samples_path}")
             
+            # Close TensorBoard writer
+            if self._tb_writer is not None:
+                try:
+                    self._tb_writer.close()
+                except Exception:
+                    pass
+                self._tb_writer = None
+
             # Final wandb logging
             if self.use_wandb:
                 try:

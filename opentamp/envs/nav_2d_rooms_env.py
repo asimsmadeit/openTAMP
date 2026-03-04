@@ -41,6 +41,30 @@ def _surface_to_array(screen):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
+# Fixed map canvas: 20x20 world units; rooms must fit within this box
+MAP_WORLD_SIZE = 20.0
+
+
+def _scale_rooms_to_canvas(rooms, doors, canvas_size):
+    """Scale rooms and doors to fit within [0, canvas_size] x [0, canvas_size]."""
+    all_lo = np.min([r[0] for r in rooms], axis=0)
+    all_hi = np.max([r[1] for r in rooms], axis=0)
+    extent = all_hi - all_lo
+    extent = np.maximum(extent, 1e-6)
+    scale = min(canvas_size / extent[0], canvas_size / extent[1])
+
+    def scale_pt(pt):
+        return ((pt[0] - all_lo[0]) * scale, (pt[1] - all_lo[1]) * scale)
+
+    rooms_out = []
+    for (x_lo, y_lo), (x_hi, y_hi) in rooms:
+        rooms_out.append((scale_pt((x_lo, y_lo)), scale_pt((x_hi, y_hi))))
+    doors_out = []
+    for (d0, d1) in doors:
+        doors_out.append((scale_pt(d0), scale_pt(d1)))
+    return rooms_out, doors_out
+
+
 # Default map: two rooms, one door
 DEFAULT_ROOMS = [
     ((0.0, 0.0), (8.0, 8.0)),
@@ -165,7 +189,25 @@ def _procedural_generate_map(rng, max_rooms):
     for (d0, d1) in doors:
         doors_out.append((transform(d0), transform(d1)))
 
-    return rooms_out, doors_out
+    # Scale to fit within MAP_WORLD_SIZE x MAP_WORLD_SIZE
+    all_lo = np.min([r[0] for r in rooms_out], axis=0)
+    all_hi = np.max([r[1] for r in rooms_out], axis=0)
+    extent = all_hi - all_lo
+    extent = np.maximum(extent, 1e-6)
+    scale = min(MAP_WORLD_SIZE / extent[0], MAP_WORLD_SIZE / extent[1])
+
+    def scale_pt(pt):
+        return ((pt[0] - all_lo[0]) * scale, (pt[1] - all_lo[1]) * scale)
+
+    rooms_final = []
+    for (x_lo, y_lo), (x_hi, y_hi) in rooms_out:
+        rooms_final.append((scale_pt((x_lo, y_lo)), scale_pt((x_hi, y_hi))))
+
+    doors_final = []
+    for (d0, d1) in doors_out:
+        doors_final.append((scale_pt(d0), scale_pt(d1)))
+
+    return rooms_final, doors_final
 
 
 def _point_in_rect(p, rect):
@@ -525,8 +567,9 @@ class Nav2DRoomsEnv(gym.Env):
         self.ego_targ_visible_range = ego_targ_visible_range
         assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
         self.num_obstacles = num_obstacles if is_manipulation else 0
-        self.rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
-        self.doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
+        raw_rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
+        raw_doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
+        self.rooms, self.doors = _scale_rooms_to_canvas(raw_rooms, raw_doors, MAP_WORLD_SIZE)
         self.max_steps = max_steps
         self.view_range = view_range
         self.img_size = img_size
@@ -540,11 +583,14 @@ class Nav2DRoomsEnv(gym.Env):
             self.rooms, self.doors
         )
 
-        # World bounds from rooms
+        # World bounds from rooms (for sampling, collision, etc.)
         all_lo = np.min([r[0] for r in self.rooms], axis=0)
         all_hi = np.max([r[1] for r in self.rooms], axis=0)
         self.low_bound = np.array(all_lo, dtype=np.float64)
         self.high_bound = np.array(all_hi, dtype=np.float64)
+        # Fixed map canvas: always 20x20 world units for rendering
+        self.map_canvas_low = np.array([0.0, 0.0], dtype=np.float64)
+        self.map_canvas_high = np.array([MAP_WORLD_SIZE, MAP_WORLD_SIZE], dtype=np.float64)
 
         # Observation: 2 images at obs_size (downsampled)
         obs_pixels = 2 * (obs_size * obs_size * 3)
@@ -885,6 +931,7 @@ class Nav2DRoomsEnv(gym.Env):
             # Invalidate cached surfaces (geometry changed)
             self._screen_ego = None
             self._screen_full = None
+            self._full_static_cache.clear()
 
         if self.is_manipulation:
             for _ in range(200):
@@ -1363,6 +1410,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self.high_bound = np.array(all_hi, dtype=np.float64)
                 self._screen_ego = None
                 self._screen_full = None
+                self._full_static_cache.clear()
 
             # Prior particles and is_visited (unseen_targ mode; from get_state)
             if self.unseen_targ and len(state) >= map_end + 1:
@@ -1422,18 +1470,17 @@ class Nav2DRoomsEnv(gym.Env):
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
     def _world_to_full_pixel(self, pos, size=None):
-        """Map world pos to pixel in full map view. Uses square aspect (max of w,h) to preserve geometry."""
+        """Map world pos to pixel in full map view. Uses fixed 20x20 canvas; image at obs_size/img_size."""
         sx = size if size is not None else self.img_size
-        world_w = self.high_bound[0] - self.low_bound[0] + 1e-9
-        world_h = self.high_bound[1] - self.low_bound[1] + 1e-9
-        max_ext = max(world_w, world_h)
-        scale = (sx - 2) / max_ext
+        world_w = self.map_canvas_high[0] - self.map_canvas_low[0] + 1e-9
+        world_h = self.map_canvas_high[1] - self.map_canvas_low[1] + 1e-9
+        scale = (sx - 2) / max(world_w, world_h)
         scaled_w = world_w * scale
         scaled_h = world_h * scale
         pad_x = max(0, (sx - 2 - scaled_w) / 2)
         pad_y = max(0, (sx - 2 - scaled_h) / 2)
-        px = int((pos[0] - self.low_bound[0]) * scale + 1 + pad_x)
-        norm_y = (pos[1] - self.low_bound[1]) / world_h
+        px = int((pos[0] - self.map_canvas_low[0]) * scale + 1 + pad_x)
+        norm_y = (pos[1] - self.map_canvas_low[1]) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
@@ -1648,7 +1695,7 @@ class Nav2DRoomsEnv(gym.Env):
         return surf
 
     def _render_full_map(self, size=None):
-        """Render full map view at given size. Uses cached static geometry (floor, doors, walls, prior, target)."""
+        """Render full map view. Fixed 20x20 world canvas; image resolution from obs_size/img_size."""
         _ensure_pygame()
         import pygame
 
