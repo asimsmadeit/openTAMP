@@ -4,6 +4,7 @@ import shutil
 import json
 import multiprocessing as mp
 import importlib
+import numpy as np
 import torch
 from typing import List, Dict, Any, Optional
 
@@ -17,6 +18,24 @@ from opentamp.minimal_tamp.servers import save_gif, is_recurrent_model, analyze_
 from opentamp.minimal_tamp.servers import rollout_policy_hlrepredict
 
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method
+
+
+def _assert_no_nan_in_arrays(obj, path="root"):
+    """Recursively assert that no numpy array in obj contains NaN. Raises AssertionError if any found."""
+    if isinstance(obj, np.ndarray):
+        if np.issubdtype(obj.dtype, np.floating):
+            has_nan = np.isnan(obj).any()
+            assert not has_nan, f"NaN found in np.array at {path} (shape={obj.shape}, dtype={obj.dtype})"
+        return
+    if isinstance(obj, (list, tuple)):
+        for i, item in enumerate(obj):
+            _assert_no_nan_in_arrays(item, f"{path}[{i}]")
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _assert_no_nan_in_arrays(v, f"{path}[{repr(k)}]")
+        return
+
 
 class TAMPOrchestrator:
 
@@ -196,7 +215,7 @@ class TAMPOrchestrator:
         for i, (policy, ds) in enumerate(self.shared_datasets.items()):
             # Logic for device_id from main.py
             num_gpus = self.config.num_gpus
-            device_id = 0 if is_recurrent_model(self.config.model_dict[policy]) else ((i % (num_gpus-1)) + 1 if (isinstance(num_gpus, int) and num_gpus >= 2) else None)
+            device_id = (i % num_gpus) if is_recurrent_model(self.config.model_dict[policy]) else (num_gpus - 1)
             
             ts = TrainServer(
                 self.config.model_dict[policy],
@@ -390,6 +409,10 @@ class TAMPOrchestrator:
         
         get_plan_ctx = load_plan_context_method(self.config.env.plan_context_type)
         custom_plan_logic = load_plan_logic_class(self.config.env.plan_logic_type)()
+        record_data_for_debug = getattr(self.config.planning, 'record_data_for_debug', False)
+        custom_rollout_logic = None
+        if record_data_for_debug:
+            custom_rollout_logic = load_rollout_logic_class(self.config.env.rollout_logic_type)()
 
         results = []
         
@@ -409,13 +432,21 @@ class TAMPOrchestrator:
                 env,
                 pln_ctx,
                 obs,
-                custom_rollout_logic=None, # not passed, since this is a pure planning call
+                custom_rollout_logic=custom_rollout_logic,
                 recur_hl=self.config.recur_hl,
                 separate_hl_param=self.config.separate_hl_param,
                 save_frames=True,
-                record_data=False
+                record_data=record_data_for_debug
             )
             duration = time.time() - start_ts
+
+            if record_data_for_debug:
+                if samples:
+                    breakpoint()
+                    _assert_no_nan_in_arrays(samples, "samples")
+                if frames:
+                    breakpoint()
+                    _assert_no_nan_in_arrays(frames, "frames")
             
             # Update Metrics
             step_data = {
