@@ -70,7 +70,7 @@ def is_recurrent_model(model):
         pass
     return False
 
-def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None):
+def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
     
@@ -91,6 +91,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         model_locks: Dictionary of locks for each model
         separate_hl_param: Whether to use separate hl_param policies per action
         device_id: Optional CUDA device index to use
+        break_early: If True, break on success/failure/done; if False, run full rollout (default: True)
         
     Returns:
         tuple: (observations, actions, states, is_success, stats_dict, frames)
@@ -727,14 +728,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if env.is_success() and earliest_success_time is None:
             earliest_success_time = time.time() - episode_start_time
             earliest_success_idx = t
-            break  # Success found; no need to continue rollout
+            if break_early:
+                break  # Success found; no need to continue rollout
 
         # Break if task failure already declared (wrong action, precond failed, etc.)
-        if earliest_event_idx is not None and not animate_path:
+        if break_early and earliest_fail_idx is not None:
             break
 
         # Break if episode ended (done/truncated)
-        if done or truncated:
+        if break_early and (done or truncated):
             break
 
         # Update observation
@@ -822,7 +824,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     stats_dict['num_steps'] = int(frame_count)
     try:
         stats_dict['earliest_success_time'] = float(earliest_success_time)
-        print(f"Earliest success time: {earliest_success_time}")
     except Exception:
         pass
     try:
@@ -1175,7 +1176,7 @@ class RolloutServer():
     3. Saves rollout animations
     """
     
-    def __init__(self, config: TAMPConfig, model_save_path, acts, shared_datasets=None, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None):
+    def __init__(self, config: TAMPConfig, model_save_path, acts, shared_datasets=None, rollout_interval=5, trajectory_dataset=None, recur_hl=False, idx=0, model_locks=None, separate_hl_param=False, running_flag=None, time_before_train=60, time_before_rollout=120, time_before_feedback=180, total_run_time=300, device_id=None, start_time=None, break_early_for_trajectory=False):
         """
         Initializes the RolloutServer.
         
@@ -1192,6 +1193,7 @@ class RolloutServer():
             time_before_feedback: Time before feedback starts (seconds)
             total_run_time: Total run time (seconds)
             device_id: Optional CUDA device index to use
+            break_early_for_trajectory: If True, break rollout at success/failure; only these push to trajectory_dataset
         """
         self.config = config
         self.model_save_path = model_save_path
@@ -1225,6 +1227,7 @@ class RolloutServer():
 
         self.model_locks = model_locks
         self.start_time = start_time
+        self.break_early_for_trajectory = break_early_for_trajectory
         # Previous counters for rate calculations
         self._prev_sample_counts = {}
         self._prev_aggregate = None
@@ -1253,7 +1256,7 @@ class RolloutServer():
                 # Load action normalization stats for de-normalizing predictions
                 act_means, act_stds = load_all_action_normalizations(self.model_save_path)
 
-                # Run the rollout
+                # Run the rollout (break_early for trajectory-pushing servers; full rollout for metrics)
                 observations, actions, states, is_success, no_task_failure, stats_dict = rollout_policy_hlrepredict(
                     self.config, 
                     self.model_save_path, 
@@ -1265,11 +1268,13 @@ class RolloutServer():
                     return_frames=False,
                     model_locks=self.model_locks,
                     separate_hl_param=self.separate_hl_param,
-                    device_id=self.device_id
+                    device_id=self.device_id,
+                    break_early=self.break_early_for_trajectory
                 )
                 
                 # Store the earliest failure snapshot if rollout unsuccessful and it's feedback time
-                if (self.trajectory_dataset is not None and states is not None) and (not no_task_failure and stats_dict.get('earliest_event_idx', None) is not None) and time.time() - start_time > self.time_before_feedback:
+                # Only push to trajectory_dataset when break_early_for_trajectory (trajectory servers)
+                if self.break_early_for_trajectory and (self.trajectory_dataset is not None and states is not None) and (not no_task_failure and stats_dict.get('earliest_event_idx', None) is not None) and time.time() - start_time > self.time_before_feedback:
                     earliest_state = stats_dict.get('earliest_event_state', None)
                     earliest_obs = stats_dict.get('earliest_event_observation', None)
                     traj_record = {
@@ -1284,7 +1289,7 @@ class RolloutServer():
                     }
                     self.trajectory_dataset.add_trajectory(traj_record)
                 # Store successful trajectory payload for supervised sampling once feedback begins
-                if (self.trajectory_dataset is not None and states is not None) and no_task_failure and time.time() - start_time > self.time_before_feedback:
+                if self.break_early_for_trajectory and (self.trajectory_dataset is not None and states is not None) and no_task_failure and time.time() - start_time > self.time_before_feedback:
                     # Truncate to first success index if available
                     cut = len(actions)
                     succ_payload = {
@@ -1361,10 +1366,11 @@ class RolloutServer():
                 except Exception as _e:
                     pass
                 
-                # Filter out earliest_event and inputs_for_earliest_fail_event keys before appending, to make serializable
-                filtered_stats = {k: v for k, v in stats_dict.items() 
-                                if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'}
-                self.stats_dicts.append(filtered_stats)
+                # Only full-rollout servers (not break_early) write stats for metrics collection
+                if not self.break_early_for_trajectory:
+                    filtered_stats = {k: v for k, v in stats_dict.items() 
+                                    if not k.startswith('earliest_event') and k != 'inputs_for_earliest_fail_event' and k != 'earliest_success_idx' and k != 'hl_actions_history' and k != 'hl_param_history' and k != 'hl_inputs_history' and k != 'hl_selected_objects_history'}
+                    self.stats_dicts.append(filtered_stats)
                 
                 # Save GIF if needed
                 if save_gif and frames:

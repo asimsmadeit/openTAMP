@@ -237,11 +237,13 @@ class TAMPOrchestrator:
             train_servers.append(ts)
             
         # 3. Rollout Servers
+        # Half break early and push to trajectory_dataset; half do full rollouts for metrics
         rollout_servers = []
         for i in range(self.config.num_rollout_servers):
             num_gpus = self.config.num_gpus
             device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
-            
+            break_early_for_trajectory = (i % 2 == 1)  # odd indices: break early + push to trajectory
+
             rs = RolloutServer(
                 self.config,
                 model_save_path=os.path.join(self.trial_path, "weights"),
@@ -259,7 +261,8 @@ class TAMPOrchestrator:
                 time_before_feedback=self.config.time_before_feedback,
                 total_run_time=self.config.total_run_time,
                 device_id=device_id,
-                start_time=self.start_time
+                start_time=self.start_time,
+                break_early_for_trajectory=break_early_for_trajectory
             )
             rollout_servers.append(rs)
             
@@ -353,7 +356,7 @@ class TAMPOrchestrator:
         env = EnvClass()
         stats_dicts = []
         for i in range(self.config.rollout.num_rollouts):
-            _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(self.config, self.trial_path + "/weights", acts, env, i, animate_path=self.trial_path + "/GIFs", recur_hl=self.config.recur_hl, separate_hl_param=self.config.separate_hl_param)
+            _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(self.config, self.trial_path + "/weights", acts, env, i, animate_path=self.trial_path + "/GIFs", recur_hl=self.config.recur_hl, separate_hl_param=self.config.separate_hl_param, break_early=False)
             stats_dicts.append(stats_dict)
 
         # Save stats_dicts to a JSON file
