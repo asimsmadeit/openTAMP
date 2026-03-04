@@ -41,24 +41,31 @@ def _surface_to_array(screen):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
-# Fixed map canvas: 30x30 world units; rooms must fit within this box
-MAP_WORLD_SIZE = 30.0
+# Map view: 20x20 world units, centered on robot
+MAP_VIEW_HALF = 10.0  # half-extent of map view (robot at center)
+MAP_CENTER = 15.0  # robot spawn and room layout center
 
 
-# Default map: two rooms, one door
+# Default map: two rooms, one door, centered around (15,15)
+# Rooms in [5,25] x [5,25]; (15,15) inside first room
 DEFAULT_ROOMS = [
-    ((0.0, 0.0), (8.0, 8.0)),
-    ((8.0, 0.0), (16.0, 8.0)),
+    ((5.0, 5.0), (16.0, 16.0)),
+    ((16.0, 5.0), (25.0, 16.0)),
 ]
 DEFAULT_DOORS = [
-    ((8.0, 3.0), (8.0, 5.0)),  # vertical door at x=8, y in [3,5]
+    ((16.0, 8.0), (16.0, 12.0)),  # vertical door at x=16
 ]
+
+
+# Procedural gen bounds: [5, 25] x [5, 25] centered at (15, 15)
+_MAP_CANVAS_LO = MAP_CENTER - MAP_VIEW_HALF
+_MAP_CANVAS_HI = MAP_CENTER + MAP_VIEW_HALF
 
 
 def _procedural_generate_map(rng, max_rooms):
     """
-    Procedurally generate rooms and doors by sampling rectangles inside [0, MAP_WORLD_SIZE] x [0, MAP_WORLD_SIZE].
-    No scaling - rooms and doors use natural dimensions.
+    Procedurally generate rooms and doors by sampling rectangles inside [5, 25] x [5, 25]
+    (centered at 15,15). No scaling - rooms and doors use natural dimensions.
     Returns (rooms, doors) where rooms is list of ((x_lo,y_lo),(x_hi,y_hi)).
     """
     n_rooms = int(rng.integers(1, max_rooms + 1))
@@ -73,10 +80,10 @@ def _procedural_generate_map(rng, max_rooms):
         h = float(rng.integers(MIN_DIM, MAX_DIM + 1))
 
         if i == 0:
-            # First room: bottom-left at (0, 0), size constrained to fit in canvas
-            w = min(w, MAP_WORLD_SIZE)
-            h = min(h, MAP_WORLD_SIZE)
-            room = ((0.0, 0.0), (w, h))
+            # First room: bottom-left at (_MAP_CANVAS_LO, _MAP_CANVAS_LO), size constrained to fit
+            w = min(w, MAP_VIEW_HALF * 2)
+            h = min(h, MAP_VIEW_HALF * 2)
+            room = ((_MAP_CANVAS_LO, _MAP_CANVAS_LO), (_MAP_CANVAS_LO + w, _MAP_CANVAS_LO + h))
             rooms.append(room)
             continue
 
@@ -93,13 +100,13 @@ def _procedural_generate_map(rng, max_rooms):
 
             if edge == 0:  # attach to right of parent
                 nx_lo, nx_hi = px_hi, px_hi + w
-                if nx_hi > MAP_WORLD_SIZE:
+                if nx_hi > _MAP_CANVAS_HI:
                     continue
                 if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
                     continue
                 ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
                 ny_hi = ny_lo + h
-                if ny_lo < 0 or ny_hi > MAP_WORLD_SIZE:
+                if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
                     continue
                 overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
@@ -108,13 +115,13 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((px_hi, door_y), (px_hi, door_y + DOOR_WIDTH))
             elif edge == 1:  # attach to left of parent
                 nx_lo, nx_hi = px_lo - w, px_lo
-                if nx_lo < 0:
+                if nx_lo < _MAP_CANVAS_LO:
                     continue
                 if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
                     continue
                 ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
                 ny_hi = ny_lo + h
-                if ny_lo < 0 or ny_hi > MAP_WORLD_SIZE:
+                if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
                     continue
                 overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
@@ -123,13 +130,13 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((px_lo, door_y), (px_lo, door_y + DOOR_WIDTH))
             elif edge == 2:  # attach to top of parent
                 ny_lo, ny_hi = py_hi, py_hi + h
-                if ny_hi > MAP_WORLD_SIZE:
+                if ny_hi > _MAP_CANVAS_HI:
                     continue
                 if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
                     continue
                 nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
                 nx_hi = nx_lo + w
-                if nx_lo < 0 or nx_hi > MAP_WORLD_SIZE:
+                if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
                     continue
                 overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
@@ -138,13 +145,13 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((door_x, py_hi), (door_x + DOOR_WIDTH, py_hi))
             else:  # edge == 3, attach to bottom of parent
                 ny_lo, ny_hi = py_lo - h, py_lo
-                if ny_lo < 0:
+                if ny_lo < _MAP_CANVAS_LO:
                     continue
                 if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
                     continue
                 nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
                 nx_hi = nx_lo + w
-                if nx_lo < 0 or nx_hi > MAP_WORLD_SIZE:
+                if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
                     continue
                 overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
@@ -169,7 +176,7 @@ def _procedural_generate_map(rng, max_rooms):
             new_all_lo = np.minimum(all_lo, np.array([nx_lo, ny_lo]))
             new_all_hi = np.maximum(all_hi, np.array([nx_hi, ny_hi]))
             new_extent = new_all_hi - new_all_lo
-            if new_extent[0] > MAP_WORLD_SIZE or new_extent[1] > MAP_WORLD_SIZE:
+            if new_extent[0] > MAP_VIEW_HALF * 2 or new_extent[1] > MAP_VIEW_HALF * 2:
                 continue
 
             rooms.append(new_room)
@@ -181,12 +188,12 @@ def _procedural_generate_map(rng, max_rooms):
             # Could not place room; stop early
             break
 
-    # Translate so min corner is at (0,0)
+    # Translate so min corner is at (0,0), then offset to center at (15,15)
     all_lo = np.min([r[0] for r in rooms], axis=0)
     shift = -all_lo
 
     def transform(pt):
-        return (pt[0] + shift[0], pt[1] + shift[1])
+        return (pt[0] + shift[0] + _MAP_CANVAS_LO, pt[1] + shift[1] + _MAP_CANVAS_LO)
 
     rooms_out = []
     for (x_lo, y_lo), (x_hi, y_hi) in rooms:
@@ -694,9 +701,6 @@ class Nav2DRoomsEnv(gym.Env):
         all_hi = np.max([r[1] for r in self.rooms], axis=0)
         self.low_bound = np.array(all_lo, dtype=np.float64)
         self.high_bound = np.array(all_hi, dtype=np.float64)
-        # Fixed map canvas: always 20x20 world units for rendering
-        self.map_canvas_low = np.array([0.0, 0.0], dtype=np.float64)
-        self.map_canvas_high = np.array([MAP_WORLD_SIZE, MAP_WORLD_SIZE], dtype=np.float64)
 
         # Observation: 2 images at obs_size (downsampled)
         obs_pixels = 2 * (obs_size * obs_size * 3)
@@ -1039,18 +1043,20 @@ class Nav2DRoomsEnv(gym.Env):
             self._screen_full = None
             self._full_static_cache.clear()
 
+        # Always spawn robot at (15, 15)
         if self.is_manipulation:
+            spawn = np.array([MAP_CENTER, MAP_CENTER], dtype=np.float64)
             for _ in range(200):
-                candidate = self._sample_valid_position()
                 if not self._arm_collides_with_walls(
-                    arm_angle=0.0, elbow_angle=0.0, base_pos=candidate
+                    arm_angle=0.0, elbow_angle=0.0, base_pos=spawn
                 ):
-                    self._state = candidate
+                    self._state = spawn.copy()
                     break
+                spawn = self._sample_valid_position()
             else:
-                self._state = self._sample_valid_position()
+                self._state = np.array([MAP_CENTER, MAP_CENTER], dtype=np.float64)
         else:
-            self._state = self._sample_valid_position()
+            self._state = np.array([MAP_CENTER, MAP_CENTER], dtype=np.float64)
 
         if self.is_manipulation:
             # Object to pick, target = drop-off (always visible)
@@ -1576,17 +1582,20 @@ class Nav2DRoomsEnv(gym.Env):
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
     def _world_to_full_pixel(self, pos, size=None):
-        """Map world pos to pixel in full map view. Uses fixed 20x20 canvas; image at obs_size/img_size."""
+        """Map world pos to pixel in full map view. Map view is 20x20 centered on robot."""
         sx = size if size is not None else self.img_size
-        world_w = self.map_canvas_high[0] - self.map_canvas_low[0] + 1e-9
-        world_h = self.map_canvas_high[1] - self.map_canvas_low[1] + 1e-9
+        # Canvas centered on robot
+        canvas_low = self._state - MAP_VIEW_HALF
+        canvas_high = self._state + MAP_VIEW_HALF
+        world_w = canvas_high[0] - canvas_low[0] + 1e-9
+        world_h = canvas_high[1] - canvas_low[1] + 1e-9
         scale = (sx - 2) / max(world_w, world_h)
         scaled_w = world_w * scale
         scaled_h = world_h * scale
         pad_x = max(0, (sx - 2 - scaled_w) / 2)
         pad_y = max(0, (sx - 2 - scaled_h) / 2)
-        px = int((pos[0] - self.map_canvas_low[0]) * scale + 1 + pad_x)
-        norm_y = (pos[1] - self.map_canvas_low[1]) / world_h
+        px = int((pos[0] - canvas_low[0]) * scale + 1 + pad_x)
+        norm_y = (pos[1] - canvas_low[1]) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
@@ -1801,7 +1810,7 @@ class Nav2DRoomsEnv(gym.Env):
         return surf
 
     def _render_full_map(self, size=None):
-        """Render full map view. Fixed 20x20 world canvas; image resolution from obs_size/img_size."""
+        """Render full map view. 20x20 world canvas centered on robot; image resolution from obs_size/img_size."""
         _ensure_pygame()
         import pygame
 
@@ -1810,10 +1819,9 @@ class Nav2DRoomsEnv(gym.Env):
         if self._screen_full is None or self._screen_full.get_width() != sx:
             self._screen_full = pygame.Surface((sx, sx))
 
-        # Blit cached static layer (floor, doors, walls, prior, target)
-        if sx not in self._full_static_cache:
-            self._full_static_cache[sx] = self._build_full_static_surface(sx)
-        self._screen_full.blit(self._full_static_cache[sx], (0, 0))
+        # Rebuild static layer each frame (robot-centered view changes with robot position)
+        static_surf = self._build_full_static_surface(sx)
+        self._screen_full.blit(static_surf, (0, 0))
 
         screen = self._screen_full
         # Highlight current room (robot location) with semi-transparent overlay so prior shows through
