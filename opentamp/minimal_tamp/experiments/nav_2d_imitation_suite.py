@@ -27,17 +27,17 @@ def get_suite():
     config = TAMPConfig(
         trial_name="nav_2d_belief_imitation",
         mode="full",
-        num_plan_servers=1,
-        num_rollout_servers=1,
-        time_before_train=2 * 60,
-        time_before_rollout=4 * 60,
-        time_before_feedback=6 * 60,
-        total_run_time=8 * 60,
+        num_plan_servers=16,
+        num_rollout_servers=8,
+        time_before_train=15 * 60,
+        time_before_rollout=20 * 60,
+        time_before_feedback=25 * 60,
+        total_run_time=60 * 60,
         recur_hl=True,
         separate_hl_param=True,
         img_prefix=3 * 64 * 64 * 2,
         use_cuda=True,
-        num_gpus=0,
+        num_gpus=2,
     )
 
     config.env = EnvironmentConfig(
@@ -52,15 +52,15 @@ def get_suite():
 
     config.training = TrainingConfig(
         batch_size=32,
-        batch_size_recur=8,
+        batch_size_recur=4,
         learning_rate=1e-5,
         vararg_config=[3, 8],
-        buffer_size_recur=100,
-        buffer_size=100,
+        buffer_size_recur=1000,
+        buffer_size=40000,
         trajectory_buffer_size=100,
     )
 
-    config.rollout = RolloutConfig(num_rollouts=10)
+    config.rollout = RolloutConfig(num_rollouts=20)
 
     # vec_dim=13: onehot(3 acts) + task_param(2) + task_object(8 doors)
     # LL vec_dim=2: task_param (displacement) only
