@@ -2783,7 +2783,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-5
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
@@ -2985,7 +2985,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
             nn.SiLU(),
             nn.Linear(lstm_hidden_dim, output_dim)
         )
-        self.lr = 3e-5
+        self.lr = 3e-4
         self.apply(self.init_weights)
 
     def init_weights(self, module):
