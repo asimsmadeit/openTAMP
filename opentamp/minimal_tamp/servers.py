@@ -1233,7 +1233,7 @@ class RolloutServer():
                 act_means, act_stds = load_all_action_normalizations(self.model_save_path)
 
                 # Run the rollout
-                observations, actions, states, is_success, no_task_failure, stats_dict, frames = rollout_policy_hlrepredict(
+                observations, actions, states, is_success, no_task_failure, stats_dict = rollout_policy_hlrepredict(
                     self.config, 
                     self.model_save_path, 
                     self.acts, 
