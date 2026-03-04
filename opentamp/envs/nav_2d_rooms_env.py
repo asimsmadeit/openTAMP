@@ -1261,7 +1261,7 @@ class Nav2DRoomsEnv(gym.Env):
         cond = {
             "navigate_to_target": {
                 "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+                "post": lambda prev_hl_param, prev_state, hl_param: True,
             },
             "navigate_to_other_room": {
                 "pre": lambda hl_param: True,
@@ -1269,7 +1269,7 @@ class Nav2DRoomsEnv(gym.Env):
             },
             "nav_to_targ_and_observe": {
                 "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+                "post": lambda prev_hl_param, prev_state, hl_param: True,
             },
             "nav_to_certain_targ": {
                 "pre": lambda hl_param: True,

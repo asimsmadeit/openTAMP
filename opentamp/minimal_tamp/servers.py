@@ -31,7 +31,8 @@ from opentamp.minimal_tamp.constants import (
     PROB_FAILURE_FEEDBACK,
     TIME_TO_WARMUP,
     FINAL_PROB_USE_TRAJECTORY,
-    CLASS_REBALANCE
+    CLASS_REBALANCE,
+    MAX_ACTION_TIMESTEPS_BEFORE_FAILURE,
 )
 
 def load_all_policy_normalizations(model_save_path):
@@ -542,6 +543,45 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         earliest_hl_action_name = action_name
                         earliest_hl_selected_objects = hl_selected_objects
 
+        # (4) Current action exceeded max timesteps (accounting for repeated actions with different hyperparameters)
+        timesteps_in_current_action = (t - current_action_start_timestep + 1) if current_action_start_timestep is not None else 0
+        if earliest_event_idx is None and timesteps_in_current_action > MAX_ACTION_TIMESTEPS_BEFORE_FAILURE:
+            incorrect_task_detected = True
+            fail_t = random.randint(current_action_start_timestep, t)
+            if earliest_fail_idx is None:
+                earliest_fail_idx = fail_t
+            if random.random() < PROB_FAILURE_FEEDBACK:
+                earliest_event_idx = fail_t
+                earliest_event_state = states[fail_t] if fail_t < t else state_pre
+                if len(action_change_history) > 0:
+                    last_snap = action_change_history[-1]
+                    earliest_hl_input = last_snap.get('hl')
+                    earliest_hl_param_input = last_snap.get('hl_param')
+                    earliest_ll_input = last_snap.get('ll')
+                    earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+                    earliest_hl_param_pred = last_snap.get('hl_param_pred')
+                    earliest_hl_action_name = last_snap.get('action_name')
+                    earliest_hl_selected_objects = last_snap.get('hl_selected_objects')
+                    earliest_event_observation = {
+                        'hl': earliest_hl_input,
+                        'hl_param': earliest_hl_param_input,
+                        'll': earliest_ll_input,
+                        'll_policy_name': earliest_ll_policy_name,
+                        'hl_param_pred': earliest_hl_param_pred,
+                        'hl_action_name': earliest_hl_action_name,
+                        'hl_selected_objects': earliest_hl_selected_objects
+                    }
+                    earliest_pending_ll = False
+                else:
+                    earliest_hl_input = curr_hl_input_raw
+                    earliest_hl_param_input = curr_hl_param_input_raw
+                    earliest_ll_policy_name = action_name
+                    earliest_pending_ll = True
+                    earliest_hl_param_pred = hl_param
+                    earliest_hl_action_name = action_name
+                    earliest_hl_selected_objects = hl_selected_objects
+                earliest_event_reason = 'action_exceeded_timestep_limit'
+
         # Update trackers (note: we only reset count on action change per spec)
         prev_action_name = action_name
         last_hl_action_change = task_changed and t != 0
@@ -964,7 +1004,7 @@ class PlanServer():
                     # For now, retrieve but don't use beyond init resetting
                     try:
                         init_state = trajectory.get('earliest_event_state', None)
-                        init_obs = self.env.reset_to_state(np.array(init_state).copy()) if init_state is not None else self.env.reset()[0]
+                        init_obs = self.env.reset_to_state(np.array(init_state).copy())[0] if init_state is not None else self.env.reset()[0]
                     except Exception:
                         init_obs = self.env.reset()[0]
 
