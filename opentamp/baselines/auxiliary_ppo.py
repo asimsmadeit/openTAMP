@@ -323,7 +323,7 @@ class AuxiliaryRecurrentPPO(RecurrentPPO):
         continue_training = True
 
         has_aux = (
-            getattr(self.policy, "aux_head", None) is not None
+            getattr(self.policy, "aux_heads", None) is not None
             and getattr(self.rollout_buffer, "aux_targets", None) is not None
         )
 
