@@ -171,10 +171,8 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
 
             if obs_hist is not None:
                 hl_seq = np.array(obs_hist[: t + 1])
-                if task_name in NAV_BELIEF_ACTS:
-                    hl_param_state = np.array(obs_hist[t])
-                else:
-                    hl_param_state = np.array(obs_hist[: t + 1])
+                # Use full history for all hl_param policies (recurrent models need sequences)
+                hl_param_state = np.array(obs_hist[: t + 1])
 
                 task_change = np.array([1]) if k == 0 else np.array([0])
                 if k > 0:
