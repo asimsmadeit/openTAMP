@@ -104,6 +104,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     custom_rollout_logic = load_rollout_logic_class(config.env.rollout_logic_type)()
     observation, _ = env.reset()
 
+    # Clear LL hidden states from previous rollout to avoid memory accumulation
+    if hasattr(rollout_policy_hlrepredict, "_ll_hidden_states"):
+        rollout_policy_hlrepredict._ll_hidden_states.clear()
+    gc.collect()
+
     use_cuda = config.use_cuda
     loaded_models = {} # Initialize loaded_models dictionary
     
@@ -677,7 +682,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
         # Take step in environment
         next_observation, reward, done, truncated, info = env.step(action)
-        
+
         # Render and save frame only if saving a GIF or returning frames
         if save_frames:
             frame = env.render()
@@ -722,6 +727,15 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if env.is_success() and earliest_success_time is None:
             earliest_success_time = time.time() - episode_start_time
             earliest_success_idx = t
+            break  # Success found; no need to continue rollout
+
+        # Break if task failure already declared (wrong action, precond failed, etc.)
+        if earliest_fail_idx is not None:
+            break
+
+        # Break if episode ended (done/truncated)
+        if done or truncated:
+            break
 
         # Update observation
         observation = next_observation
@@ -1028,6 +1042,8 @@ class PlanServer():
                         avg_dt, _n = self.get_average_plan_time()
                         if avg_dt is not None and avg_dt > 0:
                             time.sleep(avg_dt)
+                        del trajectory
+                        gc.collect()
                         # Continue to next loop iteration after injecting samples
                         continue
                 else:
@@ -1064,6 +1080,11 @@ class PlanServer():
 
                 if plan is None:
                     print("PLAN UNSOLVABLE -- SKIPPING SOLVE")
+                    del plan
+                    del pln_ctx
+                    del samples
+                    del frames
+                    gc.collect()
                     continue
 
                 if DEBUG:
@@ -1357,9 +1378,18 @@ class RolloutServer():
                 
                 self.rollout_count += 1
 
+                # Explicitly drop large references before sleep to aid GC
+                try:
+                    del observations
+                    del actions
+                    del states
+                    del stats_dict
+                except NameError:
+                    pass
+                gc.collect()
+
                 # Wait for the specified interval before the next rollout
                 time.sleep(self.rollout_interval)
-                gc.collect()
             except Exception as e:
                 print(f"Error during rollout: {e}")
                 import traceback
@@ -1660,7 +1690,7 @@ class TrainServer():
                         else:
                             loss = self.model.loss_function(states, actions)
 
-                        accumulation_steps = 1 if is_recurrent_model(self.model) else 1
+                        accumulation_steps = 4 if self.policy_name == 'hl' else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0
                         if do_zero:
                             optimizer.zero_grad(set_to_none=True)
