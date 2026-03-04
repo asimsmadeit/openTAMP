@@ -22,3 +22,8 @@ temp/*
 MUJOCO_LOG.TXT
 *.DS_Store
 .idea/
+
+*.out
+*.err
+*.gif
+saved_baselines/*

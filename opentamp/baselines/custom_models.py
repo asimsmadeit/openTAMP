@@ -674,8 +674,8 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
 
 class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
     """
-    Policy with auxiliary prediction head for domain facts (pct_explored_current_room, pct_explored_total, etc.).
-    Aux head is placed after features + LSTM, before actor/critic.
+    Policy with auxiliary prediction heads for domain facts (pct_explored_current_room, pct_explored_total, etc.).
+    One head per aux target in aux_target_dims; each head is placed after features + LSTM, before actor/critic.
     aux_target_dims: dict e.g. {'pct_explored_current_room': 1, 'pct_explored_total': 1} meaning each is continuous [0,1].
     """
     def __init__(self, *args, aux_target_dims=None, **kwargs):
@@ -685,16 +685,16 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
     def _build_mlp_extractor(self) -> None:
         super()._build_mlp_extractor()
         latent_dim = self.lstm_output_dim + self.features_dim
-        # aux_target_dims: {'pct_explored_current_room': 1, 'pct_explored_total': 1} -> each: 1 output (MSE)
-        num_aux_outputs = sum(self.aux_target_dims.values())
-        if num_aux_outputs > 0:
-            self.aux_head = nn.Sequential(
-                nn.Linear(latent_dim, 64),
-                nn.ReLU(inplace=True),
-                nn.Linear(64, num_aux_outputs),
-            )
+        if len(self.aux_target_dims) > 0:
+            self.aux_heads = nn.ModuleDict()
+            for key, dim in self.aux_target_dims.items():
+                self.aux_heads[key] = nn.Sequential(
+                    nn.Linear(latent_dim, 256),
+                    nn.ReLU(inplace=True),
+                    nn.Linear(256, dim),
+                )
         else:
-            self.aux_head = None
+            self.aux_heads = None
 
     def _get_actor_latent(self, obs, lstm_states, episode_starts):
         """Extract latent used for actor (before action distribution)."""
@@ -713,11 +713,12 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
         return latent
 
     def get_auxiliary_prediction(self, obs, lstm_states, episode_starts):
-        """Predict auxiliary targets from latent. Returns dict of tensors."""
-        if self.aux_head is None:
-            return {}
+        """Predict auxiliary targets from latent. Returns concatenated tensor (batch, sum(dims)) in aux_target_dims order."""
+        if self.aux_heads is None:
+            return None
         latent = self._get_actor_latent(obs, lstm_states, episode_starts)
-        return self.aux_head(latent)
+        preds = [self.aux_heads[key](latent) for key in self.aux_target_dims]
+        return th.cat(preds, dim=-1)
     
     def forward(
         self,
