@@ -41,8 +41,8 @@ def _surface_to_array(screen):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
-# Fixed map canvas: 20x20 world units; rooms must fit within this box
-MAP_WORLD_SIZE = 20.0
+# Fixed map canvas: 30x30 world units; rooms must fit within this box
+MAP_WORLD_SIZE = 30.0
 
 
 # Default map: two rooms, one door
