@@ -1,8 +1,8 @@
 """
 Rollout logic for nav_2d_belief domain.
 - Task params: relative distance from current position to end of action (end_pos - curr_pos)
-- Task object select: one-hot (zeros for non-room-change); for navigate_to_other_room: one-hot of door
-  index from top-left clockwise IN THE CURRENT ROOM
+- Task object select: one-hot (zeros for non-room-change); for navigate_to_other_room: wall of door
+  (1=top, 2=right, 3=bottom, 4=left) in the current room
 """
 import numpy as np
 from opentamp.minimal_tamp.custom_rollout_logic import FullobsNavCustomRolloutLogic
@@ -53,25 +53,51 @@ def _doors_in_room_order_topleft_clockwise(room_idx, doors, door_connections, ro
     return [di for di, _, _ in door_centers]
 
 
+def _door_wall_for_room(door, room):
+    """
+    Return 1 (top), 2 (right), 3 (bottom), or 4 (left) based on which wall of the room
+    the door is on. Uses door center and room bounds.
+    """
+    (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+    (d0, d1) = door
+    cx = (d0[0] + d1[0]) / 2.0
+    cy = (d0[1] + d1[1]) / 2.0
+    tol = 1e-2
+    if abs(cy - ry_hi) < tol:
+        return 1  # top
+    if abs(cx - rx_hi) < tol:
+        return 2  # right
+    if abs(cy - ry_lo) < tol:
+        return 3  # bottom
+    if abs(cx - rx_lo) < tol:
+        return 4  # left
+    return 0  # default/unknown
+
+
 def _door_onehot_for_action(plan, act_idx, state, onehot_size):
     """
     Return one-hot array (size onehot_size) for the door in navigate_to_other_room,
-    or zeros for non-room-change. Door index is top-left clockwise IN THE CURRENT ROOM.
+    or zeros for non-room-change. Door wall: 1=top, 2=right, 3=bottom, 4=left.
+    Index 0 is used for non-room-change or unknown.
     """
     out = np.zeros(onehot_size, dtype=np.float32)
     action = plan.actions[act_idx]
     if action.name != ROOM_CHANGE_ACT:
+        out[0] = 1.0
         return out
     pose_len, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
     if not doors or not rooms:
+        out[0] = 1.0
         return out
     robot_pos = state[:2]
     room_idx = _room_of_point(robot_pos, rooms)
     if room_idx is None:
+        out[0] = 1.0
         return out
     room = rooms[room_idx]
     door_order = _doors_in_room_order_topleft_clockwise(room_idx, doors, door_connections, room)
     if not door_order:
+        out[0] = 1.0
         return out
     # Params: [?robot, ?room, ?other_room, ?door, ?vantage_room, ?vantage_other]
     door_param = action.params[3] if len(action.params) > 3 else None
@@ -79,13 +105,14 @@ def _door_onehot_for_action(plan, act_idx, state, onehot_size):
         out[0] = 1.0
         return out
     door_center = np.asarray(door_param.value[:, 0]).flatten()[:2]
-    for local_idx, di in enumerate(door_order):
+    for di in door_order:
         (d0, d1) = doors[di]
         cx = (d0[0] + d1[0]) / 2.0
         cy = (d0[1] + d1[1]) / 2.0
         if np.linalg.norm(door_center - np.array([cx, cy])) < 1e-6:
-            idx = min(local_idx, onehot_size - 1)
-            out[idx] = 1.0
+            wall = _door_wall_for_room(doors[di], room)
+            wall_idx = min(wall, onehot_size - 1) if wall >= 1 else 0
+            out[wall_idx] = 1.0
             return out
     out[0] = 1.0
     return out
@@ -95,13 +122,13 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
     """
     Rollout logic for nav_2d_belief domain.
     - Task params: relative distance from current position to end of action (end_pos - curr_pos)
-    - Task object select: one-hot (zeros for non-room-change); door one-hot (top-left clockwise
-      in current room) for navigate_to_other_room
+    -     Task object select: one-hot (zeros for non-room-change); door wall (1=top, 2=right,
+      3=bottom, 4=left) for navigate_to_other_room
     """
 
     def get_task_object_onehot_size(self):
-        """Up to 8 doors per room (top-left clockwise order in current room)."""
-        return 8
+        """5: index 0=non-room-change, 1=top, 2=right, 3=bottom, 4=left wall."""
+        return 5
 
     def get_auxiliary_info(self, plan, act_idx, controls_actions, pln_ctx=None, custom_plan_logic=None):
         n = len(controls_actions)

@@ -544,8 +544,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         earliest_hl_selected_objects = hl_selected_objects
 
         # (4) Current action exceeded max timesteps (accounting for repeated actions with different hyperparameters)
+        # Only trigger if env has not succeeded at any point prior (earliest_success_idx is None)
         timesteps_in_current_action = (t - current_action_start_timestep + 1) if current_action_start_timestep is not None else 0
-        if earliest_event_idx is None and timesteps_in_current_action > MAX_ACTION_TIMESTEPS_BEFORE_FAILURE:
+        if earliest_event_idx is None and earliest_success_idx is None and timesteps_in_current_action > MAX_ACTION_TIMESTEPS_BEFORE_FAILURE:
             incorrect_task_detected = True
             fail_t = random.randint(current_action_start_timestep, t)
             if earliest_fail_idx is None:
