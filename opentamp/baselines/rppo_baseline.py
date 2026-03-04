@@ -60,6 +60,7 @@ from stable_baselines3.common.monitor import Monitor
 from opentamp.baselines.auxiliary_ppo import (
     AuxiliaryRecurrentPPO,
     DEFAULT_AUX_TARGET_DIMS,
+    DENSE_AUX_TARGET_DIMS,
 )
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecNormalize
 from stable_baselines3.common.callbacks import BaseCallback
@@ -281,7 +282,8 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         # Common parameters for both PPO and RecurrentPPO
         policy_kwargs = {'net_arch': dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)}
         if use_aux:
-            policy_kwargs['aux_target_dims'] = DEFAULT_AUX_TARGET_DIMS
+            aux_target_dims = DENSE_AUX_TARGET_DIMS if hyperparams.get('aux_dense', False) else DEFAULT_AUX_TARGET_DIMS
+            policy_kwargs['aux_target_dims'] = aux_target_dims
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
@@ -306,7 +308,8 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             'tensorboard_log': tensorboard_log
         }
         if use_aux:
-            model_params['aux_target_dims'] = DEFAULT_AUX_TARGET_DIMS
+            aux_target_dims = DENSE_AUX_TARGET_DIMS if hyperparams.get('aux_dense', False) else DEFAULT_AUX_TARGET_DIMS
+            model_params['aux_target_dims'] = aux_target_dims
             model_params['aux_coef'] = hyperparams.get('aux_coef', 0.1)
         
         try:
@@ -498,6 +501,7 @@ if __name__ == '__main__':
     parser.add_argument('--ent_coef', default=0.05, type=float)
     parser.add_argument('--max_grad_norm', default=0.5, type=float)
     parser.add_argument('--aux', action="store_true", default=False, help="Use auxiliary prediction loss (pct_explored_current_room, pct_explored_total). Env must provide info['aux_targets'].")
+    parser.add_argument('--aux_dense', action="store_true", default=False, help="Use dense aux targets (rel_pos_to_waypoint, rel_pos_to_door). Implies --aux. Use with Nav2DAuxEnvWrapperWaypoint.")
     parser.add_argument('--aux_coef', default=0.1, type=float, help="Coefficient for auxiliary loss when --aux is set.")
 
     args = parser.parse_args()
@@ -529,6 +533,7 @@ if __name__ == '__main__':
         print(f"\n\nTraining {'PPO' if args.non_recurrent else 'RecurrentPPO'} baseline for trial {trial_name}")
 
         # SB3 RecurrentPPO hyperparams
+        use_aux = args.aux or args.aux_dense
         hyperparams = {
             'policy':     args.policy,
             'verbose':    args.verbose,
@@ -541,7 +546,8 @@ if __name__ == '__main__':
             'max_grad_norm': args.max_grad_norm,
             'non_recurrent': args.non_recurrent,
             'pixel_feat': args.pixel_feat,
-            'aux': args.aux,
+            'aux': use_aux,
+            'aux_dense': args.aux_dense,
             'aux_coef': args.aux_coef,
         }
         train_baseline(
