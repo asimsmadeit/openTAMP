@@ -1241,7 +1241,7 @@ class RolloutServer():
                     self.rollout_count,
                     animate_path=animate_path,
                     recur_hl=self.recur_hl,
-                    return_frames=True,
+                    return_frames=False,
                     model_locks=self.model_locks,
                     separate_hl_param=self.separate_hl_param,
                     device_id=self.device_id
