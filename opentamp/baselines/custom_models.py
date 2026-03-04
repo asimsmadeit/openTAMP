@@ -689,9 +689,9 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
         num_aux_outputs = sum(self.aux_target_dims.values())
         if num_aux_outputs > 0:
             self.aux_head = nn.Sequential(
-                nn.Linear(latent_dim, 64),
+                nn.Linear(latent_dim, 256),
                 nn.ReLU(inplace=True),
-                nn.Linear(64, num_aux_outputs),
+                nn.Linear(256, num_aux_outputs),
             )
         else:
             self.aux_head = None
