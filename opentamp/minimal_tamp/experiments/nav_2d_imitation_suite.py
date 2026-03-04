@@ -54,7 +54,7 @@ def get_suite():
         batch_size=32,
         batch_size_recur=4,
         learning_rate=1e-5,
-        vararg_config=[3, 8],
+        vararg_config=[3, 5],
         buffer_size_recur=1000,
         buffer_size=40000,
         trajectory_buffer_size=100,
@@ -67,11 +67,11 @@ def get_suite():
     # HL output_dim=11: vararg_config [3,8] → 3 action logits + 8 task-object logits
     config.model_dict = {
         "hl": ImagePairVecFusionLSTMNetFlatCrossEntropy(
-            (3, 64, 64), 13, 11, action_count=3, param_count=2
+            (3, 64, 64), 10, 8, action_count=3, param_count=2
         ),
-        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
-        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
-        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 13, 2),
+        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
+        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
+        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
         "nav_to_targ_and_observe": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "nav_to_certain_targ": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "navigate_to_other_room": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
