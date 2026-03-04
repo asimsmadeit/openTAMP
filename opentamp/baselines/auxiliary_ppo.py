@@ -22,9 +22,18 @@ from sb3_contrib.common.recurrent.type_aliases import RNNStates
 from sb3_contrib.ppo_recurrent import RecurrentPPO
 
 
-# Default aux_target_dims for FloorplanEnvWrapper:
+# Default aux_target_dims for FloorplanEnvWrapper / Nav2DAuxEnvWrapper (sparse reward):
 #   pct_explored_current_room (0-1), pct_explored_total (0-1)
 DEFAULT_AUX_TARGET_DIMS = {"pct_explored_current_room": 1, "pct_explored_total": 1}
+
+# Dense aux_target_dims for Nav2DAuxEnvWrapperWaypoint (waypoint reward):
+#   rel_pos_to_waypoint_x/y, rel_pos_to_door_x/y (normalized to [-1, 1])
+DENSE_AUX_TARGET_DIMS = {
+    "rel_pos_to_waypoint_x": 1,
+    "rel_pos_to_waypoint_y": 1,
+    "rel_pos_to_door_x": 1,
+    "rel_pos_to_door_y": 1,
+}
 
 
 def _extract_aux_targets(infos, aux_target_dims):

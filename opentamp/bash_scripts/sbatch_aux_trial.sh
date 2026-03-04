@@ -27,11 +27,12 @@ export PYTHONPATH="$ROOT:$PYTHONPATH"
 # Use venv python directly (activation can fail under sbatch/conda)
 "$ROOT/.venv/bin/python" -m opentamp.baselines.rppo_baseline \
     --trial_name aux_pct_explored_10M \
-    --env opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper \
+    --env opentamp.envs.nav_2d_aux_env.Nav2DAuxEnvWrapper \
     --num_envs 32 \
     --num_timesteps 10000000 \
-    --checkpoint_interval 10000 \
+    --checkpoint_interval 9999999 \
     --num_episodes 20 \
     --aux \
-    --aux_coef 0.1 \
+    --aux_coef 0.01 \
+    --success_checkpoint 2.0 \
     --save_dir saved_baselines

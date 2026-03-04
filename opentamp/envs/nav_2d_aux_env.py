@@ -4,7 +4,11 @@ Uses _prior_particles and _prior_is_visited from the parent env.
 """
 
 import numpy as np
-from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv8RoomProcUnseen
+from opentamp.envs.nav_2d_rooms_env import (
+    Nav2DRoomsEnv8RoomProcUnseen,
+    Nav2DRoomsEnv8RoomProcUnseenWaypoint,
+    _get_nearest_door_or_wall_on_path,
+)
 
 
 class Nav2DAuxEnvWrapper(Nav2DRoomsEnv8RoomProcUnseen):
@@ -62,3 +66,41 @@ class Nav2DAuxEnvWrapper(Nav2DRoomsEnv8RoomProcUnseen):
             pct_current = float(seen_in_room / room_particles_count)
 
         return pct_current, pct_total
+
+
+class Nav2DAuxEnvWrapperWaypoint(Nav2DRoomsEnv8RoomProcUnseenWaypoint):
+    """
+    Wrapper that adds aux_targets for waypoint/dense reward auxiliary loss training.
+    aux_targets (DENSE_AUX_TARGET_DIMS):
+        rel_pos_to_waypoint_x, rel_pos_to_waypoint_y: (waypoint - robot) / map_diag
+        rel_pos_to_door_x, rel_pos_to_door_y: (door_or_wall_center - robot) / map_diag
+    When two rooms share a wall but have no door, the entire wall center is used.
+    """
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = super().step(action)
+
+        next_wp = self.get_next_waypoint()
+        map_diag = float(np.linalg.norm(self.high_bound - self.low_bound))
+        if map_diag < 1e-8:
+            map_diag = 1.0
+
+        rel_to_wp = (next_wp - self._state) / map_diag
+        rel_to_wp = np.clip(rel_to_wp, -1.0, 1.0).astype(np.float32)
+
+        door_center = _get_nearest_door_or_wall_on_path(
+            self._state, next_wp, self.rooms, self.doors, self.door_connections
+        )
+        if door_center is not None:
+            rel_to_door = (door_center - self._state) / map_diag
+            rel_to_door = np.clip(rel_to_door, -1.0, 1.0).astype(np.float32)
+        else:
+            rel_to_door = np.zeros(2, dtype=np.float32)
+
+        info["aux_targets"] = {
+            "rel_pos_to_waypoint_x": float(rel_to_wp[0]),
+            "rel_pos_to_waypoint_y": float(rel_to_wp[1]),
+            "rel_pos_to_door_x": float(rel_to_door[0]),
+            "rel_pos_to_door_y": float(rel_to_door[1]),
+        }
+        return obs, reward, terminated, truncated, info

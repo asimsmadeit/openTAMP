@@ -431,6 +431,122 @@ def _room_hop_distance(r_robot, r_targ, door_connections):
     return 999
 
 
+def _shared_wall_center(ri, rj, rooms, eps=1e-6):
+    """
+    Return center of shared wall between two adjacent axis-aligned rooms.
+    If rooms share no edge, return None.
+    Used when two rooms are adjacent but have no door - treat entire wall as passage.
+    """
+    if ri is None or rj is None or ri == rj or ri >= len(rooms) or rj >= len(rooms):
+        return None
+    (x_lo, y_lo), (x_hi, y_hi) = rooms[ri]
+    (x_lo2, y_lo2), (x_hi2, y_hi2) = rooms[rj]
+    # Check which edge is shared
+    if abs(x_hi - x_lo2) < eps and not (y_hi < y_lo2 - eps or y_lo > y_hi2 + eps):
+        # ri right edge touches rj left edge
+        y_overlap_lo = max(y_lo, y_lo2)
+        y_overlap_hi = min(y_hi, y_hi2)
+        return ((x_hi + x_lo2) / 2, (y_overlap_lo + y_overlap_hi) / 2)
+    if abs(x_lo - x_hi2) < eps and not (y_hi < y_lo2 - eps or y_lo > y_hi2 + eps):
+        # ri left edge touches rj right edge
+        y_overlap_lo = max(y_lo, y_lo2)
+        y_overlap_hi = min(y_hi, y_hi2)
+        return ((x_lo + x_hi2) / 2, (y_overlap_lo + y_overlap_hi) / 2)
+    if abs(y_hi - y_lo2) < eps and not (x_hi < x_lo2 - eps or x_lo > x_hi2 + eps):
+        # ri top edge touches rj bottom edge
+        x_overlap_lo = max(x_lo, x_lo2)
+        x_overlap_hi = min(x_hi, x_hi2)
+        return ((x_overlap_lo + x_overlap_hi) / 2, (y_hi + y_lo2) / 2)
+    if abs(y_lo - y_hi2) < eps and not (x_hi < x_lo2 - eps or x_lo > x_hi2 + eps):
+        # ri bottom edge touches rj top edge
+        x_overlap_lo = max(x_lo, x_lo2)
+        x_overlap_hi = min(x_hi, x_hi2)
+        return ((x_overlap_lo + x_overlap_hi) / 2, (y_lo + y_hi2) / 2)
+    return None
+
+
+def _get_nearest_door_or_wall_on_path(pos, target, rooms, doors, door_connections):
+    """
+    Return (x, y) of the passage point (door center or shared wall center) nearest to pos
+    on the path from pos to target. If pos and target are in same room, return None.
+    When two rooms share a wall but have no door, use the center of that wall.
+    """
+    pos = np.asarray(pos, dtype=np.float64)
+    target = np.asarray(target, dtype=np.float64)
+
+    def room_of(p):
+        for ri, room in enumerate(rooms):
+            if _rect_contains_point(room, p):
+                return ri
+        return None
+
+    def door_center(d):
+        (d0, d1) = d
+        return np.array([(d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2], dtype=np.float64)
+
+    r_pos = room_of(pos)
+    r_targ = room_of(target)
+    if r_pos is None or r_targ is None:
+        return None
+    if r_pos == r_targ:
+        return None
+
+    n_rooms = len(rooms)
+    n_doors = len(doors)
+    dc = [door_center(d) for d in doors]
+
+    # Build adjacency: door connections + adjacent rooms with no door (shared wall)
+    adj = {}
+    passage_center = {}  # (ri, rj) -> (x, y)
+    for di, (ri, rj) in enumerate(door_connections):
+        adj.setdefault(ri, {})[rj] = dc[di]
+        adj.setdefault(rj, {})[ri] = dc[di]
+        passage_center[(ri, rj)] = dc[di]
+        passage_center[(rj, ri)] = dc[di]
+
+    # Add adjacent rooms with no door - use shared wall center
+    for ri in range(n_rooms):
+        for rj in range(ri + 1, n_rooms):
+            if (ri, rj) in passage_center:
+                continue
+            c = _shared_wall_center(ri, rj, rooms)
+            if c is not None:
+                c_arr = np.array(c, dtype=np.float64)
+                adj.setdefault(ri, {})[rj] = c_arr
+                adj.setdefault(rj, {})[ri] = c_arr
+                passage_center[(ri, rj)] = c_arr
+                passage_center[(rj, ri)] = c_arr
+
+    # BFS from r_pos to r_targ, find first passage (neighbor of r_pos)
+    q = deque([r_pos])
+    seen = {r_pos}
+    parent = {}
+    while q:
+        r = q.popleft()
+        if r == r_targ:
+            break
+        for nb in adj.get(r, {}):
+            if nb not in seen:
+                seen.add(nb)
+                parent[nb] = r
+                q.append(nb)
+
+    if r_targ not in parent:
+        return None
+
+    # Trace path from r_targ back to r_pos; first step from r_pos gives the passage
+    path = []
+    cur = r_targ
+    while cur in parent:
+        path.append((parent[cur], cur))
+        cur = parent[cur]
+    if not path:
+        return None
+    # path[-1] is (r_pos, next_room) - the first passage from pos
+    ri, rj = path[-1]
+    return passage_center.get((ri, rj), None)
+
+
 class Nav2DRoomsEnv(gym.Env):
     """
     OpenAI Gym 2D navigation environment with rooms and doors.
