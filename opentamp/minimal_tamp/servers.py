@@ -730,7 +730,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             break  # Success found; no need to continue rollout
 
         # Break if task failure already declared (wrong action, precond failed, etc.)
-        if earliest_event_idx is not None:
+        if earliest_event_idx is not None and not animate_path:
             break
 
         # Break if episode ended (done/truncated)
@@ -1708,7 +1708,7 @@ class TrainServer():
                             if is_recurrent_model(self.model):
                                 if use_scaler:
                                     scaler.unscale_(optimizer)
-                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 5.0)
+                                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                             if use_scaler:
                                 scaler.step(optimizer)
                                 scaler.update()
