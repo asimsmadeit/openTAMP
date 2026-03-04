@@ -45,26 +45,6 @@ def _surface_to_array(screen):
 MAP_WORLD_SIZE = 20.0
 
 
-def _scale_rooms_to_canvas(rooms, doors, canvas_size):
-    """Scale rooms and doors to fit within [0, canvas_size] x [0, canvas_size]."""
-    all_lo = np.min([r[0] for r in rooms], axis=0)
-    all_hi = np.max([r[1] for r in rooms], axis=0)
-    extent = all_hi - all_lo
-    extent = np.maximum(extent, 1e-6)
-    scale = min(canvas_size / extent[0], canvas_size / extent[1])
-
-    def scale_pt(pt):
-        return ((pt[0] - all_lo[0]) * scale, (pt[1] - all_lo[1]) * scale)
-
-    rooms_out = []
-    for (x_lo, y_lo), (x_hi, y_hi) in rooms:
-        rooms_out.append((scale_pt((x_lo, y_lo)), scale_pt((x_hi, y_hi))))
-    doors_out = []
-    for (d0, d1) in doors:
-        doors_out.append((scale_pt(d0), scale_pt(d1)))
-    return rooms_out, doors_out
-
-
 # Default map: two rooms, one door
 DEFAULT_ROOMS = [
     ((0.0, 0.0), (8.0, 8.0)),
@@ -77,7 +57,8 @@ DEFAULT_DOORS = [
 
 def _procedural_generate_map(rng, max_rooms):
     """
-    Procedurally generate rooms and doors.
+    Procedurally generate rooms and doors by sampling rectangles inside [0, MAP_WORLD_SIZE] x [0, MAP_WORLD_SIZE].
+    No scaling - rooms and doors use natural dimensions.
     Returns (rooms, doors) where rooms is list of ((x_lo,y_lo),(x_hi,y_hi)).
     """
     n_rooms = int(rng.integers(1, max_rooms + 1))
@@ -92,10 +73,15 @@ def _procedural_generate_map(rng, max_rooms):
         h = float(rng.integers(MIN_DIM, MAX_DIM + 1))
 
         if i == 0:
-            # First room: bottom-left at (0, 0)
+            # First room: bottom-left at (0, 0), size constrained to fit in canvas
+            w = min(w, MAP_WORLD_SIZE)
+            h = min(h, MAP_WORLD_SIZE)
             room = ((0.0, 0.0), (w, h))
             rooms.append(room)
             continue
+
+        all_lo = np.min([r[0] for r in rooms], axis=0)
+        all_hi = np.max([r[1] for r in rooms], axis=0)
 
         # Pick random existing room and edge to attach to
         placed = False
@@ -107,10 +93,14 @@ def _procedural_generate_map(rng, max_rooms):
 
             if edge == 0:  # attach to right of parent
                 nx_lo, nx_hi = px_hi, px_hi + w
+                if nx_hi > MAP_WORLD_SIZE:
+                    continue
                 if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
                     continue
                 ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
                 ny_hi = ny_lo + h
+                if ny_lo < 0 or ny_hi > MAP_WORLD_SIZE:
+                    continue
                 overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
                     continue
@@ -118,10 +108,14 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((px_hi, door_y), (px_hi, door_y + DOOR_WIDTH))
             elif edge == 1:  # attach to left of parent
                 nx_lo, nx_hi = px_lo - w, px_lo
+                if nx_lo < 0:
+                    continue
                 if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
                     continue
                 ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
                 ny_hi = ny_lo + h
+                if ny_lo < 0 or ny_hi > MAP_WORLD_SIZE:
+                    continue
                 overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
                     continue
@@ -129,10 +123,14 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((px_lo, door_y), (px_lo, door_y + DOOR_WIDTH))
             elif edge == 2:  # attach to top of parent
                 ny_lo, ny_hi = py_hi, py_hi + h
+                if ny_hi > MAP_WORLD_SIZE:
+                    continue
                 if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
                     continue
                 nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
                 nx_hi = nx_lo + w
+                if nx_lo < 0 or nx_hi > MAP_WORLD_SIZE:
+                    continue
                 overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
                     continue
@@ -140,10 +138,14 @@ def _procedural_generate_map(rng, max_rooms):
                 door = ((door_x, py_hi), (door_x + DOOR_WIDTH, py_hi))
             else:  # edge == 3, attach to bottom of parent
                 ny_lo, ny_hi = py_lo - h, py_lo
+                if ny_lo < 0:
+                    continue
                 if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
                     continue
                 nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
                 nx_hi = nx_lo + w
+                if nx_lo < 0 or nx_hi > MAP_WORLD_SIZE:
+                    continue
                 overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
                 if overlap[1] - overlap[0] < DOOR_WIDTH:
                     continue
@@ -161,6 +163,13 @@ def _procedural_generate_map(rng, max_rooms):
                     overlaps = True
                     break
             if overlaps:
+                continue
+
+            # Ensure full layout stays within canvas
+            new_all_lo = np.minimum(all_lo, np.array([nx_lo, ny_lo]))
+            new_all_hi = np.maximum(all_hi, np.array([nx_hi, ny_hi]))
+            new_extent = new_all_hi - new_all_lo
+            if new_extent[0] > MAP_WORLD_SIZE or new_extent[1] > MAP_WORLD_SIZE:
                 continue
 
             rooms.append(new_room)
@@ -189,25 +198,7 @@ def _procedural_generate_map(rng, max_rooms):
     for (d0, d1) in doors:
         doors_out.append((transform(d0), transform(d1)))
 
-    # Scale to fit within MAP_WORLD_SIZE x MAP_WORLD_SIZE
-    all_lo = np.min([r[0] for r in rooms_out], axis=0)
-    all_hi = np.max([r[1] for r in rooms_out], axis=0)
-    extent = all_hi - all_lo
-    extent = np.maximum(extent, 1e-6)
-    scale = min(MAP_WORLD_SIZE / extent[0], MAP_WORLD_SIZE / extent[1])
-
-    def scale_pt(pt):
-        return ((pt[0] - all_lo[0]) * scale, (pt[1] - all_lo[1]) * scale)
-
-    rooms_final = []
-    for (x_lo, y_lo), (x_hi, y_hi) in rooms_out:
-        rooms_final.append((scale_pt((x_lo, y_lo)), scale_pt((x_hi, y_hi))))
-
-    doors_final = []
-    for (d0, d1) in doors_out:
-        doors_final.append((scale_pt(d0), scale_pt(d1)))
-
-    return rooms_final, doors_final
+    return rooms_out, doors_out
 
 
 def _point_in_rect(p, rect):
@@ -683,9 +674,8 @@ class Nav2DRoomsEnv(gym.Env):
         self.ego_targ_visible_range = ego_targ_visible_range
         assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
         self.num_obstacles = num_obstacles if is_manipulation else 0
-        raw_rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
-        raw_doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
-        self.rooms, self.doors = _scale_rooms_to_canvas(raw_rooms, raw_doors, MAP_WORLD_SIZE)
+        self.rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
+        self.doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
         self.max_steps = max_steps
         self.view_range = view_range
         self.img_size = img_size
