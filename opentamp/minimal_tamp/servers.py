@@ -1765,8 +1765,17 @@ class TrainServer():
                                 scaler.update()
                             else:
                                 optimizer.step()
+                            # Log grad norm and loss at step time (post-clip) for later printing
+                            total_norm = 0.0
+                            for p in self.model.parameters():
+                                if p.grad is not None:
+                                    param_norm = p.grad.data.norm(2)
+                                    total_norm += param_norm.item() ** 2
+                            total_norm = total_norm ** (1. / 2)
+                            self._last_grad_norm = total_norm
+                            self._last_step_loss = loss_to_backprop.item()
 
-                        self.losses.append(loss.item())
+                        self.losses.append(loss_to_backprop.item())
                         
                         # Compute validation loss periodically (every 10 iterations)
                         if iter_num % 10 == 0:
@@ -1774,22 +1783,15 @@ class TrainServer():
                             if val_loss is not None:
                                 self.validation_losses.append(val_loss)
                             
-                            # Debug print for hl policies to monitor LR schedule
-                            if is_recurrent_model(self.model) and iter_num_total % 100 == 0:
-                                # Calculate gradient norm for monitoring
-                                total_norm = 0
-                                for p in self.model.parameters():
-                                    if p.grad is not None:
-                                        param_norm = p.grad.data.norm(2)
-                                        total_norm += param_norm.item() ** 2
-                                total_norm = total_norm ** (1. / 2)
-                                
-                                print(f"[{self.policy_name}] Step {iter_num_total}: LR = {current_lr:.2e}, Loss = {loss.item():.6f}, Grad Norm = {total_norm:.4f}")
+                            # Debug print: last grad norm + loss (from most recent step) at log frequency
+                            if iter_num_total % 100 == 0 and hasattr(self, '_last_grad_norm') and self._last_grad_norm is not None:
+                                lr_str = f", LR = {current_lr:.2e}" if is_recurrent_model(self.model) else ""
+                                print(f"[{self.policy_name}] Step {iter_num_total}: Loss = {self._last_step_loss:.6f}, Grad Norm = {self._last_grad_norm:.4f}{lr_str}")
                         
                         # Log metrics to TensorBoard
                         if self._tb_writer is not None:
                             try:
-                                self._tb_writer.add_scalar("train/loss", loss.item(), iter_num_total)
+                                self._tb_writer.add_scalar("train/loss", loss_to_backprop.item(), iter_num_total)
                                 self._tb_writer.add_scalar("train/dataset_size", len(self.shared_dataset), iter_num_total)
                                 if len(self.validation_losses) > 0:
                                     self._tb_writer.add_scalar("train/validation_loss", list(self.validation_losses)[-1], iter_num_total)
@@ -1802,7 +1804,7 @@ class TrainServer():
                         if self.use_wandb:
                             try:
                                 log_data = {
-                                    "loss": loss.item(),
+                                    "loss": loss_to_backprop.item(),
                                     "dataset_size": len(self.shared_dataset),
                                     "iteration": iter_num
                                 }
@@ -1838,7 +1840,7 @@ class TrainServer():
                                 
                                 if iter_num % 100 == 0:  # Print less frequently
                                     val_loss_str = f", val_loss: {list(self.validation_losses)[-1]:.6f}" if len(self.validation_losses) > 0 else ""
-                                    print(f"Training losses saved to {losses_path}, current loss: {loss.item():.6f}{val_loss_str}")
+                                    print(f"Training losses saved to {losses_path}, current loss: {loss_to_backprop.item():.6f}{val_loss_str}")
                                     
                             except Exception as e:
                                 print(f"Error saving training losses: {e}")
