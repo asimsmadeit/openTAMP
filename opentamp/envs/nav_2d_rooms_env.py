@@ -1438,20 +1438,20 @@ class Nav2DRoomsEnv(gym.Env):
             return not self._in_same_room(self._state, prev_pos)
 
         cond = {
-            "navigate_to_target": {
-                "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: True,
-            },
             "navigate_to_other_room": {
                 "pre": lambda hl_param: True,
                 "post": lambda prev_hl_param, prev_state, hl_param: _in_other_room(prev_state),
             },
             "nav_to_targ_and_observe": {
-                "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: True,
+                "pre": lambda hl_param: self.unseen_targ and (not self._target_seen_this_episode),
+                "post": lambda prev_hl_param, prev_state, hl_param: (
+                    prev_state is not None and len(prev_state) >= 2
+                    and prev_hl_param is not None
+                    and float(np.linalg.norm(self._state - (np.asarray(prev_state[:2], dtype=np.float64) + np.asarray(prev_hl_param, dtype=np.float64).flatten()[:2]))) < 0.5
+                ),
             },
             "nav_to_certain_targ": {
-                "pre": lambda hl_param: True,
+                "pre": lambda hl_param: (not self.unseen_targ) or (self._target_seen_this_episode and self._in_same_room(self._state, self._target)),
                 "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
             },
         }
