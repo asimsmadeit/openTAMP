@@ -62,16 +62,16 @@ def get_suite():
 
     config.rollout = RolloutConfig(num_rollouts=20)
 
-    # vec_dim=13: onehot(3 acts) + task_param(2) + task_object(8 doors)
+    # vec_dim=11: onehot(3 acts) + task_param(2) + task_object(5) + task_change(1)
     # LL vec_dim=2: task_param (displacement) only
-    # HL output_dim=11: vararg_config [3,8] → 3 action logits + 8 task-object logits
+    # HL output_dim=11: vararg_config [3,5,2] → 3 action logits + 5 task-object logits + 2 task_change
     config.model_dict = {
         "hl": ImagePairVecFusionLSTMNetFlatCrossEntropy(
-            (3, 64, 64), 10, 10, action_count=3, param_count=2
+            (3, 64, 64), 11, 11, action_count=3, param_count=2
         ),
-        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
-        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
-        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 10, 2),
+        "hl_param_nav_to_targ_and_observe": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 11, 2),
+        "hl_param_nav_to_certain_targ": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 11, 2),
+        "hl_param_navigate_to_other_room": ImagePairVecFusionLSTMNetFlatMSE((3, 64, 64), 11, 2),
         "nav_to_targ_and_observe": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "nav_to_certain_targ": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
         "navigate_to_other_room": ImagePairVecFusionMLPNetMSE((3, 64, 64), 2, 2),
