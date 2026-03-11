@@ -27,12 +27,12 @@ def get_suite():
     config = TAMPConfig(
         trial_name="nav_2d_belief_imitation",
         mode="full",
-        num_plan_servers=16,
-        num_rollout_servers=8,
-        time_before_train=15 * 60,
-        time_before_rollout=20 * 60,
-        time_before_feedback=25 * 60,
-        total_run_time=60 * 60,
+        num_plan_servers=8,
+        num_rollout_servers=16,
+        time_before_train=35 * 60,
+        time_before_rollout=45 * 60,
+        time_before_feedback=60 * 60,
+        total_run_time=150 * 60,
         recur_hl=True,
         separate_hl_param=True,
         img_prefix=3 * 64 * 64 * 2,
@@ -51,7 +51,7 @@ def get_suite():
     )
 
     config.training = TrainingConfig(
-        batch_size=32,
+        batch_size=16,
         batch_size_recur=4,
         learning_rate=1e-5,
         vararg_config=[3, 5],
