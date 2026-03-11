@@ -1411,10 +1411,47 @@ class Nav2DRoomsEnv(gym.Env):
         return bool(self._ever_succeeded)
 
     def compute_stats_dict(self):
-        """Return statistics for rollout logging (hl_repredict API)."""
+        """Return statistics for rollout logging (hl_repredict API).
+        Computes episode metrics at call time from current state (before reset)."""
+        # Final distance: current distance to target
+        if self.is_manipulation:
+            final_dist = float(np.linalg.norm(self._target - self._object_pos))
+        else:
+            final_dist = float(np.linalg.norm(self._target - self._state))
+        success = 1.0 if self._ever_succeeded else 0.0
+
+        # steps_to_optimal_diff: steps taken to success (or max_steps) minus optimal path steps
+        steps_to_optimal_diff = 0.0
+        if self._episode_start_state is not None:
+            steps_to_success = (
+                self._step_at_success
+                if (self._ever_succeeded and self._step_at_success is not None)
+                else self._step_count
+            )
+            if (
+                self._waypoint_search_path is not None
+                and len(self._waypoint_search_path) > 0
+                and self._waypoint_path_tail is not None
+            ):
+                path_length = float(
+                    np.linalg.norm(
+                        self._episode_start_state - self._waypoint_search_path[0]
+                    )
+                    + self._waypoint_path_tail[0]
+                )
+            else:
+                path_length = self._heuristic_dist_to_target(
+                    self._episode_start_state, self._target
+                )
+            optimal_steps = path_length / self.movement_step_size
+            steps_to_optimal_diff = float(steps_to_success) - optimal_steps
+
         return {
             "dist_to_targ": float(self._curr_dist_to_target),
             "min_dist": float(self._min_dist_to_target) if self._min_dist_to_target < float("inf") else float(self._curr_dist_to_target),
+            "success": success,
+            "final_dist_to_target": final_dist,
+            "steps_to_optimal_diff": steps_to_optimal_diff,
         }
 
     def get_cond_dict(self):
