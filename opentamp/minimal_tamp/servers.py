@@ -167,11 +167,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     acts_len = len(acts)
     task_obj_size = custom_rollout_logic.get_task_object_onehot_size()
     task_param_dim = custom_rollout_logic.get_task_param_dim()
+    task_change_dim = custom_rollout_logic.get_task_change_dim()
     try:
         obs_len = int(len(observation))
     except Exception:
         obs_len = int(np.asarray(observation).shape[0])
-    feat_dim = obs_len + acts_len + task_param_dim + task_obj_size
+    feat_dim = obs_len + acts_len + task_param_dim + task_obj_size + task_change_dim
     state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
     buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
     buf_next = 0  # next write index (ring)
@@ -256,7 +257,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if last_hl_selected_objects is not None:
             idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
             past_task_object_onehot[idx_val] = 1.0
-        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot])
+        # task_change=1 at t==0 or when we changed action at previous step (last_hl_action_change)
+        task_change_idx = np.array([1.0 if (t == 0 or last_hl_action_change) else 0.0], dtype=np.float32)
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
         # else:
@@ -317,8 +320,10 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             else:
                 # Non-recurrent: pass only the final element of the sequence
                 hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
-            # Handle possible list output: [action_idx, selected_obj_1, selected_obj_2, ...]
+            # Handle possible list output: [action_idx, selected_obj_1, ..., task_change?]
+            # With vararg [3, 5, 2] or [3, 8, 2]: flat = [task_id, object, task_change]
             hl_selected_objects = []
+            hl_task_change_pred = None
             if isinstance(hl_action, (list, tuple)):
                 flat = list(hl_action)
             else:
@@ -328,7 +333,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 else:
                     flat = arr.flatten().tolist()
             selected_action = flat[0]
-            hl_selected_objects_raw = flat[1:] if len(flat) > 1 else []
+            hl_selected_objects_raw = flat[1:-1] if len(flat) >= 3 else (flat[1:] if len(flat) > 1 else [])
+            if len(flat) >= 3:
+                hl_task_change_pred = flat[2]
             prev_hl_action_idx = int(selected_action)
             
             # Convert selected_action to int
@@ -431,7 +438,16 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
         task_changed = action_name_changed or objects_changed
         param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
-        action_changed = task_changed or param_changed or t == 0
+        # Use HL network's task_change prediction when available (vararg [3,5,2] or [3,8,2]); else heuristic
+        if hl_task_change_pred is not None:
+            try:
+                tc_val = int(hl_task_change_pred.item()) if hasattr(hl_task_change_pred, 'item') else int(hl_task_change_pred)
+                action_changed = (tc_val == 1) or t == 0
+            except (ValueError, TypeError):
+                action_changed = task_changed or param_changed or t == 0
+        else:
+            action_changed = task_changed or param_changed or t == 0
+        snapshot_on_action_change = action_changed  # save before prev_* updates for append logic
 
         prev_post_ok = None
         new_pre_ok = None
@@ -599,7 +615,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
         # Update trackers (note: we only reset count on action change per spec)
         prev_action_name = action_name
-        last_hl_action_change = (task_changed or param_changed) and t != 0
+        last_hl_action_change = snapshot_on_action_change and t != 0
         try:
             prev_hl_param = np.array(hl_param, dtype=float)
         except Exception:
@@ -651,12 +667,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 except Exception:
                     ll_hidden = None
             should_pass_hidden_up = None
-            action_name_changed = prev_action_name is not None and action_name != prev_action_name
-            objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
-            task_changed = action_name_changed or objects_changed
-            param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
-            action_changed = task_changed or param_changed or t == 0
-            should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device) if action_changed else None
+            should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device) if snapshot_on_action_change else None
 
             try:
                 if is_recurrent_model(ll_model):
@@ -674,8 +685,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     pass
         
         # Store snapshot for initial step or any action change (successful or not)
+        # Use snapshot_on_action_change from top of loop (includes task_changed=action/objects, param_changed)
         try:
-            if t == 0 or (prev_action_name is not None and (ll_policy_name != prev_action_name or (prev_hl_param is not None and np.linalg.norm(hl_param - prev_hl_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(prev_hl_param) < 0.5))):
+            if t == 0 or snapshot_on_action_change:
                 action_change_history.append({
                     't': t,
                     'state': state_pre,

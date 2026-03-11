@@ -1470,6 +1470,18 @@ class Nav2DRoomsEnv(gym.Env):
             prev_pos = np.asarray(prev_state[:2], dtype=np.float64)
             return not self._in_same_room(self._state, prev_pos)
 
+        def _displacement_matches_proposed(proposed_hl_param, prev_state, hl_param):
+            """Post: actual relative distance traveled matches what the network proposed."""
+            if prev_state is None or len(prev_state) < 2:
+                return False
+            if proposed_hl_param is None:
+                return False
+            prev_pos = np.asarray(prev_state[:2], dtype=np.float64)
+            curr_pos = np.asarray(self._state[:2], dtype=np.float64)
+            actual_displacement = curr_pos - prev_pos
+            proposed = np.asarray(proposed_hl_param, dtype=np.float64).flatten()[:2]
+            return float(np.linalg.norm(actual_displacement - proposed)) < thresh
+
         cond = {
             "navigate_to_other_room": {
                 "pre": lambda hl_param: True,
@@ -1477,7 +1489,7 @@ class Nav2DRoomsEnv(gym.Env):
             },
             "nav_to_targ_and_observe": {
                 "pre": lambda hl_param: not self._target_seen_this_episode,
-                "post": lambda prev_hl_param, prev_state, hl_param: True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_certain_targ": {
                 "pre": lambda hl_param: self._target_seen_this_episode and self._in_same_room(self._state, self._target),

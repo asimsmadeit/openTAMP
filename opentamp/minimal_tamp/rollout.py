@@ -93,8 +93,10 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             task_param = controls_task_params[idx]
             hist_arr_dict['task_param_hist'].append(task_param)
             hist_arr_dict['actions_hist'].append(controls_actions[idx])
+            # task_change=1 at first step of each action (idx==0), else 0
+            task_change_idx = np.array([1.0 if idx == 0 else 0.0], dtype=np.float32)
             hist_arr_dict['obs_hist'].append(np.concatenate([
-                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx
             ]))
             hist_arr_dict['task_hist'].append(acts_list_idx)
             hist_arr_dict['task_object_select_hist'].append(task_object_select_arr[idx])
@@ -111,8 +113,9 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         num_no_ops = 2
         last_task_object = hist_arr_dict['task_object_select_hist'][-1] if hist_arr_dict['task_object_select_hist'] else np.zeros(task_obj_size, dtype=np.float32)
         for _ in range(num_no_ops):
+            task_change_idx = np.array([0.0], dtype=np.float32)  # no-op: task unchanged
             hist_arr_dict['obs_hist'].append(np.concatenate([
-                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx
             ]))
             hist_arr_dict['actions_hist'].append(np.array([0.0, 0.0]))
             hist_arr_dict['task_param_hist'].append(np.zeros(task_param_dim, dtype=np.float32))

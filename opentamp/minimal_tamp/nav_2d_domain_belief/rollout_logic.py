@@ -5,7 +5,7 @@ Rollout logic for nav_2d_belief domain.
   (1=top, 2=right, 3=bottom, 4=left) in the current room
 """
 import numpy as np
-from opentamp.minimal_tamp.custom_rollout_logic import FullobsNavCustomRolloutLogic
+from opentamp.minimal_tamp.custom_rollout_logic import FullobsNavCustomRolloutLogic, HL_PARAM_CHANGE_THRESH
 from opentamp.minimal_tamp.nav_2d_domain.rollout_logic import _robot_positions_along_controls
 from opentamp.minimal_tamp.nav_2d_domain.plan_logic import _parse_rooms_doors_from_state
 from opentamp.envs.nav_2d_rooms_env import _compute_walls_and_door_connections, _rect_contains_point
@@ -201,31 +201,38 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
                 # Use full history for all hl_param policies (recurrent models need sequences)
                 hl_param_state = np.array(obs_hist[: t + 1])
 
-                task_change = np.array([1]) if k == 0 else np.array([0])
-                if k > 0:
-                    prev_task_id = int(task_idx[k - 1])
-                    if task_id != prev_task_id:
-                        task_change = np.array([1])
-
                 door_idx = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
                     task_object_select[k] if k < len(task_object_select) else 0
                 )
-                out.setdefault("hl", []).append(
-                    (
-                        hl_seq,
-                        np.concatenate(
-                            [np.array([10 * task_id + door_idx]), task_change],
-                            dtype=np.int64,
-                        ),
-                        t,
+                # task_change=1 whenever the action in the plan changes: task_id, object, or param
+                task_change = np.array([1]) if k == 0 else np.array([0])
+                if k > 0:
+                    prev_task_id = int(task_idx[k - 1])
+                    prev_obj = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
+                        task_object_select[k - 1] if (k - 1) < len(task_object_select) else 0
                     )
-                )
+                    prev_tp = np.asarray(task_param[k - 1], dtype=np.float64)
+                    curr_tp = np.asarray(task_param[k], dtype=np.float64)
+                    task_id_changed = task_id != prev_task_id
+                    objects_changed = door_idx != prev_obj
+                    param_changed = (
+                        prev_tp is not None and curr_tp is not None
+                        and len(prev_tp) > 0 and len(curr_tp) > 0
+                        and np.linalg.norm(curr_tp - prev_tp) > HL_PARAM_CHANGE_THRESH
+                        and np.linalg.norm(prev_tp) < 0.5
+                    )
+                    if task_id_changed or objects_changed or param_changed:
+                        task_change = np.array([1])
+                # Encode as 100*task_id + 10*object + task_change for vararg [3, 5, 2]
+                encoded = 100 * task_id + 10 * door_idx + int(task_change.item())
+                out.setdefault("hl", []).append((hl_seq, np.array([encoded], dtype=np.int64), t))
                 tp = np.array(task_param[k])
                 out.setdefault("hl_param_" + task_name, []).append((hl_param_state, tp, t))
-                # LL: raw observation + task_param only (no past_acts, past_task_param, past_task_object)
+                # LL: raw observation + task_param only (no past_acts, past_task_param, past_task_object, task_change)
                 obs_full = np.array(obs_hist[t])
+                task_change_dim = self.get_task_change_dim()
                 if raw_obs_len is None:
-                    raw_obs_len = obs_full.shape[0] - acts_len - task_param_dim - task_obj_size
+                    raw_obs_len = obs_full.shape[0] - acts_len - task_param_dim - task_obj_size - task_change_dim
                 raw_obs = obs_full[:raw_obs_len]
                 proc_obs = np.concatenate([raw_obs, tp])
                 act_t = np.array(action[k])

@@ -412,7 +412,11 @@ class ThreadSafeDataset(Dataset):
         # Discrete for 'hl' (store single class id); continuous otherwise
         if is_hl:
             action_dtype = np.int64
-            action_dim = 2
+            # With vararg [3, 5, 2] or [3, 8, 2], target is single encoded int (100*task_id+10*obj+task_change)
+            if self.vararg_config is not None and len(self.vararg_config) == 3:
+                action_dim = 1
+            else:
+                action_dim = 2
         else:
             # continuous: infer from projection layer if present, else fallback to 1
             action_dtype = np.float32
@@ -427,10 +431,10 @@ class ThreadSafeDataset(Dataset):
         # Build per-item shapes
         if self.is_sequence.value:
             state_item_shape = (self._max_seq_len, feat_dim)
-            action_item_shape = (self._max_seq_len, 2) if is_hl else (self._max_seq_len, action_dim)
+            action_item_shape = (self._max_seq_len, action_dim)
         else:
             state_item_shape = (feat_dim,)
-            action_item_shape = (2,) if is_hl else (action_dim,)
+            action_item_shape = (action_dim,)
 
         # Allocate all four buffers now using registry
         self._ensure_buffers(False, np.zeros(state_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, state_item_shape[-1]), dtype=np.float32), np.zeros(action_item_shape[-1], dtype=np.float32) if not self.is_sequence.value else np.zeros((1, action_item_shape[-1]), dtype=np.float32) if not is_hl else np.array([0], dtype=np.int64), self.is_sequence.value)
@@ -713,7 +717,7 @@ class ThreadSafeDataset(Dataset):
                     elif arr.ndim == 1 and arr.size == 1:
                         cid = (int(arr.item()) // (10 ** (len(self.vararg_config) - 1))) % 10
                         local_counts[cid] = local_counts.get(cid, 0) + 1
-                    elif arr.ndim == 1 and arr.shape[0] == 2:
+                    elif arr.ndim == 1 and (arr.shape[0] == 1 or arr.shape[0] == 2):
                         cid = (int(arr[0]) // (10 ** (len(self.vararg_config) - 1))) % 10
                         local_counts[cid] = local_counts.get(cid, 0) + 1
                     else:
