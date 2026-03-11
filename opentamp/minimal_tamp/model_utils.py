@@ -2660,8 +2660,12 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         device = logits.device
 
         if sequence_predict:
-            class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
-            is_task_change = target[..., 1].float() if target.dim() == 3 else None
+            class_labels = target[..., 0].long() if target.dim() >= 2 else target.long()
+            # With vararg [3, 5, 2] or [3, 8, 2], task_change is encoded in the last digit
+            if hasattr(self, 'vararg_config') and self.vararg_config is not None and len(self.vararg_config) == 3:
+                is_task_change = (class_labels % 10).float()
+            else:
+                is_task_change = target[..., 1].float() if target.dim() == 3 else None
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
@@ -2954,7 +2958,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
     """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetCrossEntropy.
     Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
     """
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -3138,8 +3142,12 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
         device = logits.device
 
         if sequence_predict:
-            class_labels = target[..., 0].long() if target.dim() == 3 else target.long()
-            is_task_change = target[..., 1].float() if target.dim() == 3 else None
+            class_labels = target[..., 0].long() if target.dim() >= 2 else target.long()
+            # With vararg [3, 5, 2] or [3, 8, 2], task_change is encoded in the last digit
+            if hasattr(self, 'vararg_config') and self.vararg_config is not None and len(self.vararg_config) == 3:
+                is_task_change = (class_labels % 10).float()
+            else:
+                is_task_change = target[..., 1].float() if target.dim() == 3 else None
             lengths = _infer_sequence_lengths(x).to(device).long()
             weight = self.class_weights.to(device) if (self.use_class_weights and self.class_weights is not None) else None
 
