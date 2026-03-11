@@ -280,12 +280,12 @@ class TAMPOrchestrator:
         self._wait_until(self.config.time_before_train, "Training")
         
         # Freeze normalization updates across all datasets at train start
-        try:
-            for _ds in self.shared_datasets.values():
-                if hasattr(_ds, 'freeze_normalization') and _ds.freeze_normalization is not None:
-                    _ds.freeze_normalization.value = True
-        except Exception:
-            pass
+        # try:
+        #     for _ds in self.shared_datasets.values():
+        #         if hasattr(_ds, 'freeze_normalization') and _ds.freeze_normalization is not None:
+        #             _ds.freeze_normalization.value = True
+        # except Exception:
+        #     pass
 
         # Start Train Servers
         print("Starting Train Servers...")
