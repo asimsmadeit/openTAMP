@@ -7,7 +7,7 @@ import copy
 import torch
 import os
 import threading
-from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class
+from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, get_env_kwargs
 
 IS_OPEN_WORLD = True
 
@@ -398,7 +398,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
-        sim_cls = load_env_class(env.config.env.env_type)()
+        sim_cls = load_env_class(env.config.env.env_type)(**get_env_kwargs(env.config.env))
         custom_rollout_logic = load_rollout_logic_class(env.config.env.rollout_logic_type)()
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)
@@ -1018,7 +1018,7 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
-        sim_cls = load_env_class(env.config.env.env_type)()
+        sim_cls = load_env_class(env.config.env.env_type)(**get_env_kwargs(env.config.env))
         custom_rollout_logic = load_rollout_logic_class(env.config.env.rollout_logic_type)()
         new_obs_hist = []
         obs = sim_cls.reset_to_state(x0)

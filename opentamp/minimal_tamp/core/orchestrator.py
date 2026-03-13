@@ -17,7 +17,7 @@ from opentamp.minimal_tamp.rollout import produce_plan
 from opentamp.minimal_tamp.servers import save_gif, is_recurrent_model, analyze_training_results, PlanServer, TrainServer, RolloutServer, plot_training_curves
 from opentamp.minimal_tamp.servers import rollout_policy_hlrepredict
 
-from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method
+from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method, get_env_kwargs
 
 
 def _assert_no_nan_in_arrays(obj, path="root"):
@@ -353,7 +353,7 @@ class TAMPOrchestrator:
 
         # Run final rollouts with the trained model
         EnvClass = load_env_class(self.config.env.env_type)
-        env = EnvClass()
+        env = EnvClass(**get_env_kwargs(self.config.env))
         stats_dicts = []
         for i in range(self.config.rollout.num_rollouts):
             _, _, _, _, _, stats_dict = rollout_policy_hlrepredict(self.config, self.trial_path + "/weights", acts, env, i, animate_path=self.trial_path + "/GIFs", recur_hl=self.config.recur_hl, separate_hl_param=self.config.separate_hl_param, break_early=False)
@@ -403,7 +403,7 @@ class TAMPOrchestrator:
         
         # Load Env
         EnvClass = load_env_class(self.config.env.env_type)
-        env = EnvClass()
+        env = EnvClass(**get_env_kwargs(self.config.env))
         
         # We need acts list - assume it comes from file specified in config
         with open(self.config.env.acts_file, 'r') as f:

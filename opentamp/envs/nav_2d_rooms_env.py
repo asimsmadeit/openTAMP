@@ -657,7 +657,7 @@ class Nav2DRoomsEnv(gym.Env):
         max_steps=600,
         view_range=2.0,
         img_size=128,
-        obs_size=64,
+        obs_size=128,
         action_scale=1.0,
         movement_step_size=0.1,
         robot_radius=0.15,

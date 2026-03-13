@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
 from opentamp.minimal_tamp.core.config import TAMPConfig
-from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, load_plan_logic_class, load_plan_context_method
+from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, load_plan_logic_class, load_plan_context_method, get_env_kwargs
 from opentamp.minimal_tamp.rollout import produce_plan, produce_symbolic_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 from opentamp.minimal_tamp.constants import (
@@ -968,7 +968,7 @@ class PlanServer():
         self.separate_hl_param = separate_hl_param
         self.plan_lock = plan_lock
         self.model_locks = model_locks
-        self.env = load_env_class(config.env.env_type)()
+        self.env = load_env_class(config.env.env_type)(**get_env_kwargs(config.env))
         self.get_plan_ctx = load_plan_context_method(config.env.plan_context_type)
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
@@ -1231,7 +1231,7 @@ class RolloutServer():
         self.server_idx = idx  # Store the server index for naming GIFs + storing stats? 
         self.separate_hl_param = separate_hl_param
         self.device_id = device_id
-        self.env = load_env_class(config.env.env_type)()
+        self.env = load_env_class(config.env.env_type)(**get_env_kwargs(config.env))
         
         # Store timing parameters
         self.time_before_train = time_before_train

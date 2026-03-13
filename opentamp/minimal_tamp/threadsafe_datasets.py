@@ -86,12 +86,16 @@ class ThreadSafeDataset(Dataset):
         self._n = 0
         self._mean_tail = None
         self._M2_tail = None
-        # Running stats for image prefix (per-channel across 64x64 contiguous blocks)
-        self._img_block_pixels = 64 * 64
+        # Running stats for image prefix (per-channel contiguous blocks). Derive from img_prefix:
+        # img_prefix = 3*H*W*2 (two images, 3 channels) -> block = H*W = img_prefix//6
+        if self.img_prefix is not None and self.img_prefix % 6 == 0:
+            self._img_block_pixels = self.img_prefix // 6
+        else:
+            self._img_block_pixels = 64 * 64  # default for 64x64
         self._img_channels = None
         self._img_sum = None
         self._img_sumsq = None
-        self._img_count = 0  # total pixels accumulated per channel (rows * 64*64)
+        self._img_count = 0
         self._act_total_dim = None
         self._act_n = 0
         self._act_mean = None

@@ -51,6 +51,15 @@ def load_class_from_registry(registry, type_name, registry_name="registry"):
 def load_env_class(env_type: str):
     return load_class_from_registry(ENV_REGISTRY, env_type, "ENV_REGISTRY")
 
+
+def get_env_kwargs(env_config):
+    """Return kwargs to pass when creating env (e.g. img_size, obs_size)."""
+    kwargs = {}
+    if hasattr(env_config, "img_size") and env_config.img_size is not None:
+        kwargs["img_size"] = env_config.img_size
+        kwargs["obs_size"] = env_config.img_size
+    return kwargs
+
 def load_plan_logic_class(logic_type: str):
     return load_class_from_registry(PLAN_LOGIC_REGISTRY, logic_type, "PLAN_LOGIC_REGISTRY")
 
