@@ -2,7 +2,7 @@ from opentamp.minimal_tamp.rollout import BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 600
+MAX_POLICY_TIMESTEP = 300  # temporarily reduced from 600 for robot search
 GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.8
 GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.1
 GLOBAL_MEMORY_FRACTION_ROLLOUT_HL = 0.1
