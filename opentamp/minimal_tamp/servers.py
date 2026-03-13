@@ -257,8 +257,8 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if last_hl_selected_objects is not None:
             idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
             past_task_object_onehot[idx_val] = 1.0
-        # task_change=1 at t==0 or when we changed action at previous step (last_hl_action_change)
-        task_change_idx = np.array([1.0 if (t == 0 or last_hl_action_change) else 0.0], dtype=np.float32)
+        # task_change=1 when we changed action at previous step; initial timesteps (t==0) have no task changes
+        task_change_idx = np.array([1.0 if (t != 0 and last_hl_action_change) else 0.0], dtype=np.float32)
         concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx])
         # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
         #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])

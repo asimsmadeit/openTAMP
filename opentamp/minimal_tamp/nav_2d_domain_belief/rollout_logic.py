@@ -204,25 +204,11 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
                 door_idx = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
                     task_object_select[k] if k < len(task_object_select) else 0
                 )
-                # task_change=1 whenever the action in the plan changes: task_id, object, or param
-                task_change = np.array([1]) if k == 0 else np.array([0])
-                if k > 0:
-                    prev_task_id = int(task_idx[k - 1])
-                    prev_obj = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
-                        task_object_select[k - 1] if (k - 1) < len(task_object_select) else 0
-                    )
-                    prev_tp = np.asarray(task_param[k - 1], dtype=np.float64)
-                    curr_tp = np.asarray(task_param[k], dtype=np.float64)
-                    task_id_changed = task_id != prev_task_id
-                    objects_changed = door_idx != prev_obj
-                    param_changed = (
-                        prev_tp is not None and curr_tp is not None
-                        and len(prev_tp) > 0 and len(curr_tp) > 0
-                        and np.linalg.norm(curr_tp - prev_tp) > HL_PARAM_CHANGE_THRESH
-                        and np.linalg.norm(prev_tp) < 0.5
-                    )
-                    if task_id_changed or objects_changed or param_changed:
-                        task_change = np.array([1])
+                # task_change from next obs final entry (past_task_change_idx) when present
+                task_change = np.array([0.0])
+                if k + 1 < len(ts_list):
+                    next_t = ts_list[k + 1]
+                    task_change = np.array([float(obs_hist[next_t][-1])])
                 # Encode as 100*task_id + 10*object + task_change for vararg [3, 5, 2]
                 encoded = 100 * task_id + 10 * door_idx + int(task_change.item())
                 out.setdefault("hl", []).append((hl_seq, np.array([encoded], dtype=np.int64), t))

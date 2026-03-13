@@ -84,6 +84,7 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         controls_task_params, task_object_select_arr = custom_rollout_logic.get_auxiliary_info(
             plan, act_idx, controls_actions, pln_ctx, custom_plan_logic
         )
+        prev_step_was_task_boundary = False  # at first step of action, prev step was from prev action
 
     for idx in range(len(controls_actions)):
         action = controls_actions[idx]
@@ -93,10 +94,13 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             task_param = controls_task_params[idx]
             hist_arr_dict['task_param_hist'].append(task_param)
             hist_arr_dict['actions_hist'].append(controls_actions[idx])
-            # task_change=1 at first step of each action (idx==0), else 0
-            task_change_idx = np.array([1.0 if idx == 0 else 0.0], dtype=np.float32)
+            # past_task_change_idx=1 when previous step was a task boundary; initial timesteps (first action) have no task changes
+            if act_idx == 0:
+                past_task_change_idx = np.array([0.0], dtype=np.float32)
+            else:
+                past_task_change_idx = np.array([1.0 if prev_step_was_task_boundary else 0.0], dtype=np.float32)
             hist_arr_dict['obs_hist'].append(np.concatenate([
-                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, past_task_change_idx
             ]))
             hist_arr_dict['task_hist'].append(acts_list_idx)
             hist_arr_dict['task_object_select_hist'].append(task_object_select_arr[idx])
@@ -104,6 +108,8 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
             past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
             past_task_object_onehot = task_object_select_arr[idx]
+            # Don't set prev_step_was_task_boundary for first action (initial timesteps have no task changes)
+            prev_step_was_task_boundary = (idx == 0) if act_idx > 0 else False
         if save_frames and frames is not None:
             frames.append(env.render())
         observation = new_observation
@@ -113,9 +119,9 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         num_no_ops = 2
         last_task_object = hist_arr_dict['task_object_select_hist'][-1] if hist_arr_dict['task_object_select_hist'] else np.zeros(task_obj_size, dtype=np.float32)
         for _ in range(num_no_ops):
-            task_change_idx = np.array([0.0], dtype=np.float32)  # no-op: task unchanged
+            past_task_change_idx = np.array([0.0], dtype=np.float32)  # no-op: prev step was not a task boundary
             hist_arr_dict['obs_hist'].append(np.concatenate([
-                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx
+                observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, past_task_change_idx
             ]))
             hist_arr_dict['actions_hist'].append(np.array([0.0, 0.0]))
             hist_arr_dict['task_param_hist'].append(np.zeros(task_param_dim, dtype=np.float32))
