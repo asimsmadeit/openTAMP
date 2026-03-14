@@ -87,7 +87,6 @@ nvidia-nvshmem-cu12==3.3.20
 nvidia-nvtx-cu12==12.8.90
 openctm==0.0.5
 opencv-python==4.9.0.80
--e git+https://github.com/Algorithmic-Alignment-Lab/openTAMP.git@5a976a3153b521da7c7c0cc7b6ad207a5c231873#egg=opentamp
 opt-einsum==3.3.0
 osqp==0.6.5
 packaging==24.0
@@ -151,7 +150,6 @@ timeout-decorator==0.5.0
 toml==0.10.2
 tomli==2.0.1
 torch==2.9.0
-torchvision==0.17.1
 tqdm==4.66.2
 traitlets==5.14.2
 trimesh==4.3.0
