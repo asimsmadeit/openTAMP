@@ -122,6 +122,7 @@ pybullet==3.2.6
 pycparser==2.21
 pydot==2.0.0
 pyglet==1.5.28
+pygame-ce>=2.4.0
 Pygments==2.17.2
 PyJWT==2.8.0
 pynmea2==1.19.0
