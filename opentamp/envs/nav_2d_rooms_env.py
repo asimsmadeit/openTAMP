@@ -7,7 +7,8 @@ Map is defined by:
 
 Default: two rooms (0,0)-(8,8) and (8,0)-(16,8), door at (8,3)-(8,5).
 
-Observation: concatenation of [egocentric view, full map view].
+Observation: concatenation of [egocentric view, room-centric map view].
+Map view is centered on the current room and changes discretely only when the agent changes rooms.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ def _surface_to_array(screen):
 # World size for procedural generation (30x30)
 WORLD_SIZE = 30.0
 MAP_CENTER = 15.0  # used for default rooms spawn
+MAP_VIEW_EXTENT = 15.0  # room-centric map view shows 15x15 world units
 
 # Default map: two rooms, one door, centered around (15,15)
 # Rooms in [5,25] x [5,25]; (15,15) inside first room
@@ -589,7 +591,7 @@ class Nav2DRoomsEnv(gym.Env):
 
     Map: rooms (axis-aligned rectangles) + doors (axis-aligned intervals).
     Robot navigates to reach a target object. Observation is a concatenation of
-    egocentric view (range 2) and full map view.
+    egocentric view (range 2) and room-centric map view (centered on current room).
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
@@ -1625,21 +1627,43 @@ class Nav2DRoomsEnv(gym.Env):
         py = int((1 - (rel[1] / self.view_range + 1) * 0.5) * (sx - 2) + 1)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
+    def _get_current_room_for_map(self):
+        """Return the room the agent is in for map view. Room-centric: view changes only when room changes.
+        Fallback: if agent is in doorway (no room), use nearest room by distance to center."""
+        room = self._room_containing_point(self._state)
+        if room is not None:
+            return room
+        # Agent in doorway or boundary - use nearest room
+        (x_lo, y_lo), (x_hi, y_hi) = self.rooms[0]
+        best = (self.rooms[0], np.inf)
+        for r in self.rooms:
+            (xl, yl), (xh, yh) = r
+            cx, cy = (xl + xh) / 2, (yl + yh) / 2
+            d = np.linalg.norm(self._state - np.array([cx, cy]))
+            if d < best[1]:
+                best = (r, d)
+        return best[0]
+
     def _world_to_full_pixel(self, pos, size=None):
-        """Map world pos to pixel in full map view. Fixed 30x30 world canvas, no resizing."""
+        """Map world pos to pixel in room-centric map view. 15x15 world extent centered on room;
+        view is translated to center on current room. Blank spacing in corners preserves uniform scale."""
         sx = size if size is not None else self.img_size
-        # Fixed 30x30 canvas - always same extent, no resize based on room layout
-        canvas_low = np.array([0.0, 0.0], dtype=np.float64)
-        canvas_high = np.array([WORLD_SIZE, WORLD_SIZE], dtype=np.float64)
-        world_w = canvas_high[0] - canvas_low[0] + 1e-9
-        world_h = canvas_high[1] - canvas_low[1] + 1e-9
+        room = self._get_current_room_for_map()
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        room_center = np.array([(x_lo + x_hi) / 2, (y_lo + y_hi) / 2], dtype=np.float64)
+        # 15x15 view extent centered on room
+        half_extent = MAP_VIEW_EXTENT / 2
+        view_low = room_center - half_extent
+        view_high = room_center + half_extent
+        world_w = MAP_VIEW_EXTENT
+        world_h = MAP_VIEW_EXTENT
         scale = (sx - 2) / max(world_w, world_h)
         scaled_w = world_w * scale
         scaled_h = world_h * scale
         pad_x = max(0, (sx - 2 - scaled_w) / 2)
         pad_y = max(0, (sx - 2 - scaled_h) / 2)
-        px = int((pos[0] - canvas_low[0]) * scale + 1 + pad_x)
-        norm_y = (pos[1] - canvas_low[1]) / world_h
+        px = int((pos[0] - view_low[0]) * scale + 1 + pad_x)
+        norm_y = (pos[1] - view_low[1]) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
@@ -1655,9 +1679,10 @@ class Nav2DRoomsEnv(gym.Env):
         pygame.draw.line(screen, (120, 125, 135), p0, p_elbow, max(1, line_w))
         pygame.draw.line(screen, (120, 125, 135), p_elbow, p1, max(1, line_w))
 
-    def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0, size=None):
+    def _draw_prior_on_surface(self, screen, world_to_pixel_fn, radius_scale=1.0, size=None, view_bounds=None):
         """Draw prior/possible locations: same pixel size as robot in map view.
-        When size is given (map view), uses r = max(3, size // 16) to match robot exactly."""
+        When size is given (map view), uses r = max(3, size // 16) to match robot exactly.
+        view_bounds: when provided ((x_lo,y_lo),(x_hi,y_hi)), only draw points within that rect."""
         import pygame
         if self._prior_draw_sample is not None:
             locs = self._prior_draw_sample
@@ -1677,6 +1702,10 @@ class Nav2DRoomsEnv(gym.Env):
             room = self._room_containing_point(pos)
             if room is None:
                 continue
+            if view_bounds is not None:
+                (vx_lo, vy_lo), (vx_hi, vy_hi) = view_bounds
+                if not (vx_lo <= pos[0] <= vx_hi and vy_lo <= pos[1] <= vy_hi):
+                    continue
             center = world_to_pixel_fn(pos)
             cx, cy = int(center[0]), int(center[1])
             s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
@@ -1799,17 +1828,32 @@ class Nav2DRoomsEnv(gym.Env):
         return _surface_to_array(screen)
 
     def _build_full_static_surface(self, size):
-        """Build cached static layer: floor, doors, walls, prior, target. Per size, per episode."""
+        """Build static layer for room-centric map view: floor, doors, walls, prior, target.
+        Only draws geometry in/overlapping current room view; prior and target only if in current room."""
         _ensure_pygame()
         import pygame
         sx = size
+        current_room = self._get_current_room_for_map()
         full_pixel = lambda pos: self._world_to_full_pixel(pos, size=sx)
         surf = pygame.Surface((sx, sx))
         surf.fill((22, 24, 28))
 
-        # Plain solid floor per room
+        # View bounds: 15x15 centered on room (matches _world_to_full_pixel)
+        (x_lo, y_lo), (x_hi, y_hi) = current_room
+        room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
+        half_extent = MAP_VIEW_EXTENT / 2
+        view_lo = (room_center[0] - half_extent, room_center[1] - half_extent)
+        view_hi = (room_center[0] + half_extent, room_center[1] + half_extent)
+
+        def _rect_overlaps_view(r):
+            (rx_lo, ry_lo), (rx_hi, ry_hi) = r
+            return not (rx_hi < view_lo[0] or rx_lo > view_hi[0] or ry_hi < view_lo[1] or ry_lo > view_hi[1])
+
+        # Plain solid floor per room (only rooms overlapping view)
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
+            if not _rect_overlaps_view(room):
+                continue
             (x_lo, y_lo), (x_hi, y_hi) = room
             p_tl = full_pixel(np.array([x_lo, y_hi]))
             p_br = full_pixel(np.array([x_hi, y_lo]))
@@ -1828,7 +1872,8 @@ class Nav2DRoomsEnv(gym.Env):
 
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
-            self._draw_prior_on_surface(surf, full_pixel, size=sx)
+            # Prior particles: render all, including those outside 15x15 (they appear at edge)
+            self._draw_prior_on_surface(surf, full_pixel, size=sx, view_bounds=None)
 
         # Doors drawn after particles so they stay visible through the haze; clip to surface
         surf_rect = surf.get_rect()
@@ -1841,7 +1886,7 @@ class Nav2DRoomsEnv(gym.Env):
             x1, y1 = int(np.clip(pd1[0], surf_rect.left, surf_rect.right - 1)), int(np.clip(pd1[1], surf_rect.top, surf_rect.bottom - 1))
             if (x0, y0) != (x1, y1):
                 pygame.draw.line(surf, (100, 220, 255), (x0, y0), (x1, y1), 3)
-        if not self.unseen_targ:
+        if not self.unseen_targ and _rect_contains_point((view_lo, view_hi), self._target):
             pt = full_pixel(self._target)
             if self.is_manipulation:
                 pygame.draw.circle(surf, (40, 180, 40), pt, r)
@@ -1854,7 +1899,7 @@ class Nav2DRoomsEnv(gym.Env):
         return surf
 
     def _render_full_map(self, size=None):
-        """Render full map view. Shows entire world (low_bound to high_bound); image resolution from obs_size/img_size."""
+        """Render room-centric map view. Centered on current room; changes discretely only when agent changes rooms."""
         _ensure_pygame()
         import pygame
 
@@ -1863,7 +1908,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self._screen_full is None or self._screen_full.get_width() != sx:
             self._screen_full = pygame.Surface((sx, sx))
 
-        # Rebuild static layer each frame (robot-centered view changes with robot position)
+        # Rebuild static layer each frame (room-centric: changes only when room changes)
         static_surf = self._build_full_static_surface(sx)
         self._screen_full.blit(static_surf, (0, 0))
 
