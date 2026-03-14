@@ -289,13 +289,14 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
       - Fusion MLP over [avg1, max1, avg2, max2] -> fused features
 
     Output equals the "fused_features" used by that network (shape: 2 * features_dim).
-    Expects observations as a flattened vector containing two 64x64 RGB images.
+    Expects observations as a flattened vector containing two img_dim x img_dim RGB images.
     """
 
-    def __init__(self, observation_space, features_dim: int = 128):
+    def __init__(self, observation_space, features_dim: int = 128, img_dim: int = 64):
         super().__init__(observation_space, features_dim)
+        self._img_dim = img_dim
 
-        channels, height, width = 3, 64, 64
+        channels, height, width = 3, img_dim, img_dim
         # CNN encoders (no pooling inside, mirrors model_utils ImagePairVecFusionLSTMNetCrossEntropy)
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=3, stride=1, padding=1),
@@ -368,13 +369,14 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
 
     def forward(self, observations: th.Tensor) -> th.Tensor:
         batch_size = observations.shape[0]
+        hw = getattr(self, '_img_dim', 64)  # backward compat for older checkpoints
 
         # Split flattened observation into images
-        img_size = 2 * 3 * 64 * 64
+        img_size = 2 * 3 * hw * hw
         img_obs = observations[:, :img_size]
 
-        # Reshape images to (B, 6, 64, 64) then split into two 3-channel images
-        img_obs = img_obs.view(batch_size, 6, 64, 64)
+        # Reshape images to (B, 6, hw, hw) then split into two 3-channel images
+        img_obs = img_obs.view(batch_size, 6, hw, hw)
         observations1 = img_obs[:, :3, :, :]
         observations2 = img_obs[:, 3:, :, :]
 

@@ -288,7 +288,10 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
                 'features_extractor_class': PairImageFusionCNNFeatureExtractor,
-                'features_extractor_kwargs': {'features_dim': 128},
+                'features_extractor_kwargs': {
+                    'features_dim': 128,
+                    'img_dim': hyperparams.get('img_dim', 64),
+                },
             })
         model_params = {
             'policy': AuxiliaryFeedforwardMlpLSTMPolicy if use_aux else hyperparams['policy'],
@@ -485,6 +488,7 @@ if __name__ == '__main__':
     parser.add_argument("--display_metrics", action="store_true", default=False, help="Show metric plots on training end")
     parser.add_argument("--env", nargs='?', default='opentamp.envs.experimental_floorplan_env.FloorplanEnvWrapper', type=str, help='Module path for enviroment to use.')
     parser.add_argument("--pixel_feat", action="store_true", default=False, help="Use CNN feature extractor for pixel observations (with VecTransposeImage and norm_obs=False)")
+    parser.add_argument("--img_dim", default=64, type=int, help="Image dimension (H=W) for pixel feature networks. Default 64.")
     # training configuration. hyperparam defaults match SB3 defaults.
     parser.add_argument("--success_checkpoint", default=1.0, type=float, help="Rollout success rate to save policy version at")
     parser.add_argument("--checkpoint_interval", default=500000, type=int, help="Timestep interval to save model checkpoints")
@@ -546,6 +550,7 @@ if __name__ == '__main__':
             'max_grad_norm': args.max_grad_norm,
             'non_recurrent': args.non_recurrent,
             'pixel_feat': args.pixel_feat,
+            'img_dim': args.img_dim,
             'aux': use_aux,
             'aux_dense': args.aux_dense,
             'aux_coef': args.aux_coef,
