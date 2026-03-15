@@ -189,8 +189,11 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
         task_obj_size = self.get_task_object_onehot_size()
         task_param_dim = self.get_task_param_dim()
         acts_len = len(acts)
-        # obs_hist[t] = [raw_obs | past_acts | past_task_param | past_task_object]; LL needs raw_obs + task_param only
+        # obs_hist[t] = [raw_obs | past_acts | past_task_param | past_task_object | task_change]; LL needs raw_obs + task_param only
         raw_obs_len = None
+        task_change_dim = self.get_task_change_dim()
+        if obs_hist is not None and len(obs_hist) > 0:
+            raw_obs_len = obs_hist[0].shape[0] - acts_len - task_param_dim - task_obj_size - task_change_dim
 
         for k, t in enumerate(ts_list):
             task_id = int(task_idx[k])
@@ -198,8 +201,20 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
 
             if obs_hist is not None:
                 hl_seq = np.array(obs_hist[: t + 1])
-                # Use full history for all hl_param policies (recurrent models need sequences)
-                hl_param_state = np.array(obs_hist[: t + 1])
+                # hl_param_state: base_obs + hl_param from obs_hist/task_param; hl_action, hl_object, task_change from [1:next]
+                hl_param_state = np.array(obs_hist[: t + 1], dtype=np.float32).copy()
+                ptp_start = raw_obs_len + acts_len
+                ptp_end = ptp_start + task_param_dim
+                task_obj_start = ptp_end
+                task_obj_end = task_obj_start + task_obj_size
+                task_change_start = task_obj_end
+                # Replace past_task_param with task_param[i-1] (hl_param prediction)
+                
+                # Shift hl_action, hl_object, task_change by +1
+                obs_next = np.array(obs_hist[1: min(t + 2, len(obs_hist)+1)], dtype=np.float32)
+                hl_param_state[:min(t+1, len(obs_hist)), raw_obs_len:ptp_start] = obs_next[:, raw_obs_len:ptp_start]
+                hl_param_state[:min(t+1, len(obs_hist)), task_obj_start:task_obj_end] = obs_next[:, task_obj_start:task_obj_end]
+                hl_param_state[:min(t+1, len(obs_hist)), task_change_start:] = obs_next[:, task_change_start:]
 
                 door_idx = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
                     task_object_select[k] if k < len(task_object_select) else 0
@@ -216,7 +231,6 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
                 out.setdefault("hl_param_" + task_name, []).append((hl_param_state, tp, t))
                 # LL: raw observation + task_param only (no past_acts, past_task_param, past_task_object, task_change)
                 obs_full = np.array(obs_hist[t])
-                task_change_dim = self.get_task_change_dim()
                 if raw_obs_len is None:
                     raw_obs_len = obs_full.shape[0] - acts_len - task_param_dim - task_obj_size - task_change_dim
                 raw_obs = obs_full[:raw_obs_len]

@@ -361,9 +361,25 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             if separate_hl_param: # proceed with hl_param
                 hl_param_policy_name = 'hl_param_' + acts[hl_action]
                 if hl_action < len(acts):
-                    # Capture unnormalized input for logging
+                    # Capture unnormalized input for logging: copy stacked_states, shift acts/object/task_change by +1, populate last row with newly predicted hl info
                     try:
-                        last_hl_param_input = stacked_states
+                        last_hl_param_input = stacked_states.copy()
+                        base_obs_dim = obs_len
+                        past_acts_slice = slice(base_obs_dim, base_obs_dim + acts_len)
+                        past_task_object_slice = slice(base_obs_dim + acts_len + task_param_dim, base_obs_dim + acts_len + task_param_dim + task_obj_size)
+                        task_change_slice = slice(base_obs_dim + acts_len + task_param_dim + task_obj_size, feat_dim)
+                        last_hl_param_input[:-1, past_acts_slice] = stacked_states[1:, past_acts_slice]
+                        last_hl_param_input[:-1, past_task_object_slice] = stacked_states[1:, past_task_object_slice]
+                        last_hl_param_input[:-1, task_change_slice] = stacked_states[1:, task_change_slice]
+                        past_acts_current = np.zeros(acts_len, dtype=np.float32)
+                        past_acts_current[min(int(hl_action), acts_len - 1)] = 1.0
+                        past_task_object_current = np.zeros(task_obj_size, dtype=np.float32)
+                        if hl_selected_objects:
+                            idx_val = min(int(hl_selected_objects[0]), task_obj_size - 1)
+                            past_task_object_current[idx_val] = 1.0
+                        last_hl_param_input[-1, past_acts_slice] = past_acts_current
+                        last_hl_param_input[-1, past_task_object_slice] = past_task_object_current
+                        last_hl_param_input[-1, task_change_slice] = 1.0 if int(hl_task_change_pred.item()) == 1 else 0.0
                     except Exception:
                         last_hl_param_input = None
                     # Raw HL_PARAM input (unnormalized)
