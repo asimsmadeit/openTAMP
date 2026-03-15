@@ -212,9 +212,9 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
                 
                 # Shift hl_action, hl_object, task_change by +1
                 obs_next = np.array(obs_hist[1: min(t + 2, len(obs_hist)+1)], dtype=np.float32)
-                hl_param_state[:min(t+1, len(obs_hist)), raw_obs_len:ptp_start] = obs_next[:, raw_obs_len:ptp_start]
-                hl_param_state[:min(t+1, len(obs_hist)), task_obj_start:task_obj_end] = obs_next[:, task_obj_start:task_obj_end]
-                hl_param_state[:min(t+1, len(obs_hist)), task_change_start:] = obs_next[:, task_change_start:]
+                hl_param_state[:min(t+1, len(obs_next)), raw_obs_len:ptp_start] = obs_next[:, raw_obs_len:ptp_start]
+                hl_param_state[:min(t+1, len(obs_next)), task_obj_start:task_obj_end] = obs_next[:, task_obj_start:task_obj_end]
+                hl_param_state[:min(t+1, len(obs_next)), task_change_start:] = obs_next[:, task_change_start:]
 
                 door_idx = Nav2DBeliefCustomRolloutLogic._task_object_to_index(
                     task_object_select[k] if k < len(task_object_select) else 0
