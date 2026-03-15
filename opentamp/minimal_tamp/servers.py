@@ -1113,6 +1113,17 @@ class PlanServer():
                 if DEBUG:
                     print('Plan Done!')
 
+                # Only populate dataset if plan execution ended in success (env stores success state)
+                is_success = self.env.is_success() if hasattr(self.env, 'is_success') else True
+                if not is_success:
+                    print("Plan completed but is_success=False -- skipping dataset population")
+                    del plan
+                    del pln_ctx
+                    del samples
+                    del frames
+                    gc.collect()
+                    continue
+
                 # populate each training job
                 for pol_name, pol_samples in samples.items():
                     if pol_samples and pol_samples[0][2] < MAX_POLICY_TIMESTEP and self.shared_datasets[pol_name]._should_accept_samples(): # check that a sample doesn't start after the max policy horizon
@@ -1735,8 +1746,8 @@ class TrainServer():
                                         for cls_idx in range(self.num_acts):
                                             c = float(counts_dict.get(cls_idx, 0))
                                             freq = c / (total + eps)
-                                            # Inverse frequency weighting (normalized later)
-                                            w = 1.0 / max(freq, eps)
+                                            # Square root inverse frequency weighting (normalized later)
+                                            w = 1.0 / np.sqrt(max(freq, eps))
                                             weights[cls_idx] = w
                                         # Normalize weights to mean 1 for stability
                                         mean_w = float(np.mean(weights)) if np.any(weights > 0) else 1.0

@@ -443,6 +443,9 @@ class TAMPOrchestrator:
             )
             duration = time.time() - start_ts
 
+            is_success = env.is_success() if (plan is not None and hasattr(env, 'is_success')) else (None if plan is None else True)
+            print(f"Plan is_success: {is_success}")
+
             if record_data_for_debug:
                 if samples:
                     breakpoint()

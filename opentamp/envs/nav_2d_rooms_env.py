@@ -63,12 +63,12 @@ _MAP_CANVAS_LO = 0.0
 _MAP_CANVAS_HI = WORLD_SIZE
 
 
-def _procedural_generate_map(rng, max_rooms):
+def _procedural_generate_map(rng, min_rooms, max_rooms):
     """
     Procedurally generate rooms and doors inside [0, 30] x [0, 30].
     Rooms are 4-8 units wide/tall. Returns (rooms, doors).
     """
-    n_rooms = int(rng.integers(1, max_rooms + 1))
+    n_rooms = int(rng.integers(min_rooms, max_rooms + 1))
     rooms = []
     doors = []
     DOOR_WIDTH = 1.0
@@ -655,6 +655,7 @@ class Nav2DRoomsEnv(gym.Env):
         self,
         rooms=None,
         doors=None,
+        procgen_map_minnum=None,
         procgen_map_maxnum=None,
         max_steps=600,
         view_range=2.0,
@@ -672,6 +673,7 @@ class Nav2DRoomsEnv(gym.Env):
         seed=None,
     ):
         super().__init__()
+        self.procgen_map_minnum = procgen_map_minnum
         self.procgen_map_maxnum = procgen_map_maxnum
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
@@ -770,6 +772,24 @@ class Nav2DRoomsEnv(gym.Env):
         y = self.np_random.uniform(y_lo + margin, y_hi - margin)
         return np.array([x, y], dtype=np.float64)
 
+    def _sample_possible_locations_distributed(self, n_possible, max_per_room=3):
+        """Sample n_possible locations with at most max_per_room in any room (rejection sampling).
+        Returns list of (x, y) tuples. Falls back to unconstrained sampling if max_attempts exceeded."""
+        max_attempts = 500
+        for _ in range(max_attempts):
+            possible = []
+            room_counts = {}
+            for _ in range(n_possible):
+                p = self._sample_valid_position()
+                ri = self._room_index_of_point(p)
+                if room_counts.get(ri, 0) >= max_per_room:
+                    break
+                possible.append(tuple(p))
+                room_counts[ri] = room_counts.get(ri, 0) + 1
+            if len(possible) == n_possible:
+                return possible
+        return [tuple(self._sample_valid_position()) for _ in range(n_possible)]
+
     def _sample_valid_position_avoiding(self, avoid_positions, min_dist=0.5):
         """Sample position inside a room, avoiding positions in avoid_positions."""
         for _ in range(100):
@@ -790,6 +810,13 @@ class Nav2DRoomsEnv(gym.Env):
             if _rect_contains_point(room, p):
                 return room
         return None
+
+    def _room_index_of_point(self, p):
+        """Return the room index containing p, or 0 if not found."""
+        for ri, room in enumerate(self.rooms):
+            if _rect_contains_point(room, p):
+                return ri
+        return 0
 
     def _sample_prior_particles_in_rooms(self, possible, n_particles=5000, sigma=0.25):
         """Sample n_particles from possible locations, resampling only from particles inside each room.
@@ -1025,9 +1052,11 @@ class Nav2DRoomsEnv(gym.Env):
         super().reset(seed=seed)
         self._np_random = np.random.default_rng(seed)
 
-        if self.procgen_map_maxnum is not None:
+        if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
+            min_rooms = self.procgen_map_minnum if self.procgen_map_minnum is not None else 6
+            min_rooms = max(1, min(min_rooms, self.procgen_map_maxnum))
             self.rooms, self.doors = _procedural_generate_map(
-                self._np_random, self.procgen_map_maxnum
+                self._np_random, min_rooms, self.procgen_map_maxnum
             )
             self.walls, self.door_connections = _compute_walls_and_door_connections(
                 self.rooms, self.doors
@@ -1042,7 +1071,7 @@ class Nav2DRoomsEnv(gym.Env):
             self._full_static_cache.clear()
 
         # Spawn robot: random room (procgen) or (15,15) for default rooms
-        if self.procgen_map_maxnum is not None:
+        if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
             spawn = self._sample_valid_position()
         else:
             spawn = np.array([MAP_CENTER, MAP_CENTER], dtype=np.float64)
@@ -1059,6 +1088,8 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             self._state = spawn.copy()
 
+        use_procgen = self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0
+
         if self.is_manipulation:
             # Object to pick, target = drop-off (always visible)
             self._object_pos = self._sample_valid_position()
@@ -1072,20 +1103,16 @@ class Nav2DRoomsEnv(gym.Env):
                 self._target = self._sample_valid_position()
             if self.unseen_targ:
                 n_possible = int(self._np_random.integers(2, 7))
-                possible = []
-                for _ in range(n_possible):
-                    p = self._sample_valid_position()
-                    possible.append(tuple(p))
+                possible = (self._sample_possible_locations_distributed(n_possible, max_per_room=3)
+                            if use_procgen else [tuple(self._sample_valid_position()) for _ in range(n_possible)])
                 obj_idx = int(self._np_random.integers(0, len(possible)))
                 self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
                 self._possible_locations = possible
-                # 5000 prior particles: sample around possible locations, keep only in-room, resample
                 self._prior_particles = self._sample_prior_particles_in_rooms(
                     possible, n_particles=5000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
-                # is_visited: True if particle in view at reset (vectorized, squared dist)
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1125,20 +1152,16 @@ class Nav2DRoomsEnv(gym.Env):
                 self._target = self._sample_valid_position()
             if self.unseen_targ:
                 n_possible = int(self._np_random.integers(2, 7))
-                possible = []
-                for _ in range(n_possible):
-                    p = self._sample_valid_position()
-                    possible.append(tuple(p))
+                possible = (self._sample_possible_locations_distributed(n_possible, max_per_room=3)
+                            if use_procgen else [tuple(self._sample_valid_position()) for _ in range(n_possible)])
                 target_idx = int(self._np_random.integers(0, len(possible)))
                 self._target = np.array(possible[target_idx], dtype=np.float64)
                 self._possible_locations = possible
-                # 5000 prior particles: sample around possible locations, keep only in-room, resample
                 self._prior_particles = self._sample_prior_particles_in_rooms(
                     possible, n_particles=5000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
-                # is_visited: True if particle in view at reset (vectorized, squared dist)
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1978,10 +2001,11 @@ class Nav2DRoomsEnv(gym.Env):
 
 
 class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
-    """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms."""
+    """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms."""
 
     def __init__(self, **kwargs):
         super().__init__(
+            procgen_map_minnum=6,
             procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
