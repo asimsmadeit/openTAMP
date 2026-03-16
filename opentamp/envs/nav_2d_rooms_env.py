@@ -47,7 +47,7 @@ WORLD_SIZE = 30.0
 MAP_CENTER = 15.0  # used for default rooms spawn
 MAP_VIEW_EXTENT = 15.0  # room-centric map view shows 15x15 world units
 
-# One-time success bonus (also used as wall penalty magnitude when wall_avoid=True)
+# One-time success bonus when target is reached (withheld if wall hit before target seen)
 SUCCESS_BONUS = 10.0
 
 # Default map: two rooms, one door, centered around (15,15)
@@ -1129,7 +1129,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_particles = None
                 self._prior_draw_sample = None
                 self._prior_is_visited = None
-                self._target_seen_this_episode = False
+                self._target_seen_this_episode = True  # target (drop-off) visible from start
                 self._full_static_cache.clear()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
@@ -1178,14 +1178,14 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_particles = None
                 self._prior_draw_sample = None
                 self._prior_is_visited = None
-                self._target_seen_this_episode = False
+                self._target_seen_this_episode = True  # target known from start
                 self._full_static_cache.clear()
 
         self._step_count = 0
         self._ever_succeeded = False
         self._success_bonus_given = False
         self._step_at_success = None
-        self._wall_hit_this_episode = False
+        self._wall_hit_before_target_seen = False
         self._episode_start_state = self._state.copy()
         self._prev_state = self._state.copy()
         if self.is_manipulation:
@@ -1243,8 +1243,9 @@ class Nav2DRoomsEnv(gym.Env):
         # Wall collision
         if self._wall_collides(self._state, new_pos):
             if self.wall_avoid:
-                self._wall_hit_this_episode = True
-                wall_penalty_this_step = -SUCCESS_BONUS
+                wall_penalty_this_step = -2.0 / self.max_steps
+                if not self._target_seen_this_episode:
+                    self._wall_hit_before_target_seen = True
             new_pos = self._state.copy()
 
         # Must be inside a room
@@ -1321,7 +1322,7 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist = np.linalg.norm(self._object_pos - self._target)
             success = curr_dist < self.success_threshold
             if self.wall_avoid:
-                success = success and not self._wall_hit_this_episode
+                success = success and not self._wall_hit_before_target_seen
             reward = prev_dist - curr_dist + wall_penalty_this_step
             if success and not self._success_bonus_given:
                 reward += SUCCESS_BONUS
@@ -1335,7 +1336,7 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
             success = curr_dist < self.success_threshold
             if self.wall_avoid:
-                success = success and not self._wall_hit_this_episode
+                success = success and not self._wall_hit_before_target_seen
             reward = wall_penalty_this_step
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
             if self.unseen_targ and (self._prior_particles is None or self._prior_is_visited is None):
@@ -1553,7 +1554,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._ever_succeeded = False
         self._success_bonus_given = False
-        self._wall_hit_this_episode = False
+        self._wall_hit_before_target_seen = False
         self._episode_start_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
