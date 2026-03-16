@@ -47,6 +47,9 @@ WORLD_SIZE = 30.0
 MAP_CENTER = 15.0  # used for default rooms spawn
 MAP_VIEW_EXTENT = 15.0  # room-centric map view shows 15x15 world units
 
+# One-time success bonus (also used as wall penalty magnitude when wall_avoid=True)
+SUCCESS_BONUS = 10.0
+
 # Default map: two rooms, one door, centered around (15,15)
 # Rooms in [5,25] x [5,25]; (15,15) inside first room
 DEFAULT_ROOMS = [
@@ -670,6 +673,7 @@ class Nav2DRoomsEnv(gym.Env):
         is_manipulation=False,
         num_obstacles=0,
         waypoint_reward=False,
+        wall_avoid=False,
         seed=None,
     ):
         super().__init__()
@@ -677,6 +681,7 @@ class Nav2DRoomsEnv(gym.Env):
         self.procgen_map_maxnum = procgen_map_maxnum
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
+        self.wall_avoid = wall_avoid
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
         assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
@@ -1180,6 +1185,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._ever_succeeded = False
         self._success_bonus_given = False
         self._step_at_success = None
+        self._wall_hit_this_episode = False
         self._episode_start_state = self._state.copy()
         self._prev_state = self._state.copy()
         if self.is_manipulation:
@@ -1233,8 +1239,12 @@ class Nav2DRoomsEnv(gym.Env):
         # Clamp to world bounds
         new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
 
+        wall_penalty_this_step = 0.0
         # Wall collision
         if self._wall_collides(self._state, new_pos):
+            if self.wall_avoid:
+                self._wall_hit_this_episode = True
+                wall_penalty_this_step = -SUCCESS_BONUS
             new_pos = self._state.copy()
 
         # Must be inside a room
@@ -1310,9 +1320,11 @@ class Nav2DRoomsEnv(gym.Env):
             # Success: object at drop-off target (robot need not be at target)
             curr_dist = np.linalg.norm(self._object_pos - self._target)
             success = curr_dist < self.success_threshold
-            reward = prev_dist - curr_dist
+            if self.wall_avoid:
+                success = success and not self._wall_hit_this_episode
+            reward = prev_dist - curr_dist + wall_penalty_this_step
             if success and not self._success_bonus_given:
-                reward += 10.0
+                reward += SUCCESS_BONUS
                 self._success_bonus_given = True
                 self._step_at_success = self._step_count + 1
             if not success:
@@ -1322,7 +1334,9 @@ class Nav2DRoomsEnv(gym.Env):
             self._cached_heuristic_dist = curr_dist_heuristic
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
             success = curr_dist < self.success_threshold
-            reward = 0.0
+            if self.wall_avoid:
+                success = success and not self._wall_hit_this_episode
+            reward = wall_penalty_this_step
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
             if self.unseen_targ and (self._prior_particles is None or self._prior_is_visited is None):
                 if np.linalg.norm(self._target - self._state) < self.view_range:
@@ -1353,7 +1367,7 @@ class Nav2DRoomsEnv(gym.Env):
             else:
                 reward += prev_dist - curr_dist_heuristic
             if success and not self._success_bonus_given:
-                reward += 10.0
+                reward += SUCCESS_BONUS
                 self._success_bonus_given = True
                 self._step_at_success = self._step_count + 1
             if not success:
@@ -1539,6 +1553,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count = 0
         self._ever_succeeded = False
         self._success_bonus_given = False
+        self._wall_hit_this_episode = False
         self._episode_start_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
@@ -1999,6 +2014,19 @@ class Nav2DRoomsEnv(gym.Env):
         state["_full_static_cache"] = {}
         return state
 
+
+class Nav2DRoomsEnv8RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, 6-8 procedurally generated rooms, wall avoidance."""
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=6,
+            procgen_map_maxnum=8,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            **kwargs,
+        )
 
 class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms."""
