@@ -54,6 +54,27 @@ class AbstractCustomRolloutLogic:
         """Dimension of task_change indicator in obs_hist (default 1)."""
         return 1
 
+    def preprocess_obs_hist_task_change_at_episode_starts(self, obs_hist, episode_start_indices=None):
+        """
+        Preprocessing: set task_change=1 for the first timestep of each episode (correction/replan boundary).
+        obs_hist[t][-1] is past_task_change_idx (1 if step t-1 was a boundary). The target at t uses
+        obs_hist[t+1][-1], so we set obs_hist[i+1][-1]=1 for episode start i to signal that step i was a boundary.
+        Modifies obs_hist in place.
+        episode_start_indices: list of indices where a new episode starts (default [0]).
+        """
+        if obs_hist is None or len(obs_hist) == 0:
+            return
+        indices = episode_start_indices if episode_start_indices is not None else [0]
+        arr = np.asarray(obs_hist)
+        for i in indices:
+            # Set obs at i+1 so target at t=i gets task_change=1 (step i was episode boundary)
+            j = i + 1
+            if 0 <= j < len(obs_hist):
+                if arr.ndim >= 2:
+                    arr[j, -1] = 1.0
+                elif arr.ndim == 1 and j == 0:
+                    arr[-1] = 1.0
+
     def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
         """
         Populates sample and frame dictionaries with data collected during action execution.
@@ -323,8 +344,8 @@ class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
 
 
 
-from opentamp.minimal_tamp.env import ProcthorEnv
-from opentamp.envs.procthor_gym_env import ProcthorGymEnv
+# from opentamp.minimal_tamp.env import ProcthorEnv
+# from opentamp.envs.procthor_gym_env import ProcthorGymEnv
 import numpy as np
 
 class ProcthorCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):

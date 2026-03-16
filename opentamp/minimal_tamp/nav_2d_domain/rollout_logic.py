@@ -169,13 +169,18 @@ class Nav2DCustomRolloutLogic(FullobsNavCustomRolloutLogic):
         traj = getattr(env, "trajectory", None)
         has_iff = traj and traj.get("inputs_for_earliest_fail_event")
         if has_iff:
-            prepended_obs_hist_arr = np.concatenate(
-                [traj["inputs_for_earliest_fail_event"]["hl"], obs_hist_arr], axis=0
-            )
             iff = traj["inputs_for_earliest_fail_event"]
+            iff_hl = np.asarray(iff["hl"], dtype=np.float32)
+            prepended_obs_hist_arr = np.concatenate(
+                [iff_hl, np.asarray(obs_hist_arr, dtype=np.float32)], axis=0
+            )
+            # First timestep of new episode (after correction) signals task change
+            self.preprocess_obs_hist_task_change_at_episode_starts(
+                prepended_obs_hist_arr, [len(iff_hl)]
+            )
             built = self.build_sample_entries(
                 acts,
-                iff["hl"],
+                iff_hl,
                 iff["hl_actions_history"],
                 iff["hl_param_history"],
                 iff["ll_actions_history"],
