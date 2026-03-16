@@ -2251,12 +2251,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
             device = preds.device
             lengths = _infer_sequence_lengths(x).to(device).long()
 
-            # Extract task_change from input (last element of vec) for upweighting, as in CrossEntropy net
-            x_unpacked = pad_packed_sequence(x, batch_first=True)[0] if (hasattr(x, 'data') and hasattr(x, 'batch_sizes')) else x
-            if x_unpacked.dim() == 2:
-                x_unpacked = x_unpacked.unsqueeze(0)
-            is_task_change = x_unpacked[..., -1].float().to(device)  # [B, T]; 1 when prev step was task boundary
-
+            # hl_param: no is_change upweighting (hl CrossEntropy nets keep it)
             if timesteps is not None:
                 # Count total timesteps and sum all losses
                 total_timesteps = 0
@@ -2279,8 +2274,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none')  # [len(ts_list), D]
                     l_b = l_b.view(l_b.shape[0], -1).mean(dim=1)  # [len(ts_list)]
-                    task_change_b = is_task_change[b, ts_list]
-                    l_b = l_b + 9 * l_b * task_change_b  # upweight 10x at task change index, as in CrossEntropy net
                     total_loss += l_b.sum()
                     total_timesteps += len(ts_list)
                 if total_timesteps == 0:
@@ -2291,7 +2284,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 B, T, D = preds.shape
                 l = F.mse_loss(preds, target, reduction='none')  # [B, T, D]
                 l = l.view(B, T, -1).mean(dim=2)  # [B, T]
-                l = l + 9 * l * is_task_change  # upweight 10x at task change index, as in CrossEntropy net
                 mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)  # [B, T]
                 total_loss = (l * mask.float()).sum()
                 total_timesteps = mask.sum()
@@ -2927,12 +2919,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
             device = preds.device
             lengths = _infer_sequence_lengths(x).to(device).long()
 
-            # Extract task_change from input (last element of vec) for upweighting, as in CrossEntropy net
-            x_unpacked = pad_packed_sequence(x, batch_first=True)[0] if (hasattr(x, 'data') and hasattr(x, 'batch_sizes')) else x
-            if x_unpacked.dim() == 2:
-                x_unpacked = x_unpacked.unsqueeze(0)
-            is_task_change = x_unpacked[..., -1].float().to(device)  # [B, T]; 1 when prev step was task boundary
-
+            # hl_param: no is_change upweighting (hl CrossEntropy nets keep it)
             if timesteps is not None:
                 total_timesteps = 0
                 total_loss = 0.0
@@ -2954,8 +2941,6 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
                     t_b = target[b, ts_list, ...]
                     l_b = F.mse_loss(p_b, t_b, reduction='none').view(p_b.shape[0], -1).mean(dim=1) if p_b.numel() > 0 else torch.zeros(0, device=device)
                     if p_b.numel() > 0:
-                        task_change_b = is_task_change[b, ts_list]
-                        l_b = l_b + 9 * l_b * task_change_b  # upweight 10x@ at task change index, as in CrossEntropy net
                         total_loss += l_b.sum()
                         total_timesteps += len(ts_list)
                 if total_timesteps == 0:
@@ -2964,7 +2949,6 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
             else:
                 B, T, D = preds.shape
                 l = F.mse_loss(preds, target, reduction='none').view(B, T, -1).mean(dim=2)
-                l = l + 9 * l * is_task_change  # upweight 10x at task change index, as in CrossEntropy net
                 mask = torch.arange(T, device=device).unsqueeze(0) < lengths.unsqueeze(1)
                 total_loss = (l * mask.float()).sum()
                 total_timesteps = mask.sum()
