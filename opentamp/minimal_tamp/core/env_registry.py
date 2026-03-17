@@ -8,6 +8,7 @@ ENV_REGISTRY = {
     "fourroom": "opentamp.envs.floorplan_env_fourroom_new.FloorplanEnvFourroom",
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecGymEnv",
     "nav_2d": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen",
+    "nav_2d_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseenWallAvoid",
 }
 
 PLAN_LOGIC_REGISTRY = {
@@ -56,8 +57,7 @@ def get_env_kwargs(env_config):
     """Return kwargs to pass when creating env (e.g. img_size, obs_size)."""
     kwargs = {}
     if hasattr(env_config, "img_size") and env_config.img_size is not None:
-        kwargs["img_size"] = env_config.img_size
-        kwargs["obs_size"] = env_config.img_size
+        kwargs["obs_size"] = env_config.img_obs_size
     return kwargs
 
 def load_plan_logic_class(logic_type: str):
