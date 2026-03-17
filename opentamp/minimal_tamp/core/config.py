@@ -61,7 +61,7 @@ class EnvironmentConfig:
     plan_logic_type: str = "test_spec"  # Identifier for plan logic registry
     rollout_logic_type: str = "test_spec"  # Identifier for rollout logic registry
     plan_context_type: str = "test_spec"  # Identifier for plan context registry
-    img_size: Optional[int] = None  # Image/observation resolution (e.g. 64 or 128). None = env default.
+    img_obs_size: Optional[int] = None  # Image/observation resolution (e.g. 64 or 128). None = env default.
     
 @dataclass
 class TAMPConfig:
