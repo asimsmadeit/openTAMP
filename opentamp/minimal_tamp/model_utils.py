@@ -1928,9 +1928,15 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 
 class PairCNNBackboneDualPool(nn.Module):
-    def __init__(self, img_shape, cnn_latent_dim):
+    """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias."""
+    SPATIAL_POOL_H = 16
+    SPATIAL_POOL_W = 16
+    CONV_CHANNELS = 96
+
+    def __init__(self, img_shape, cnn_latent_dim, use_spatial_softmax=False):
         super().__init__()
         self.img_shape = img_shape
+        self.use_spatial_softmax = use_spatial_softmax
         # Two conv stacks (separate weights for each image), no pooling here
         self.cnn_conv1 = nn.Sequential(
             nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
@@ -1960,9 +1966,14 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
         )
-        self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((8, 8))
-        pooled_features = 96 * 8 * 8
-        # Mean-pool only; project to full latent dim
+        self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((self.SPATIAL_POOL_H, self.SPATIAL_POOL_W))
+        pooled_features = self.CONV_CHANNELS * self.SPATIAL_POOL_H * self.SPATIAL_POOL_W
+        if use_spatial_softmax:
+            self.spatial_softmax1 = SpatialSoftmax(self.SPATIAL_POOL_H, self.SPATIAL_POOL_W)
+            self.spatial_softmax2 = SpatialSoftmax(self.SPATIAL_POOL_H, self.SPATIAL_POOL_W)
+            self.spatial_dim = self.CONV_CHANNELS * 2
+            pooled_features = pooled_features + self.spatial_dim
+        # Mean-pool (+ optional spatial) project to full latent dim
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features, elementwise_affine=True),
             nn.Linear(pooled_features, 512),
@@ -1982,16 +1993,23 @@ class PairCNNBackboneDualPool(nn.Module):
         # imgs1/imgs2: [N, C, H, W]
         f1 = self.cnn_conv1(imgs1)
         f2 = self.cnn_conv2(imgs2)
-        # mean pool only
-        avg1 = self.adaptive_avg_pool(f1).flatten(1)
-        avg2 = self.adaptive_avg_pool(f2).flatten(1)
+        # mean pool to fixed spatial size
+        p1 = self.adaptive_avg_pool(f1)
+        p2 = self.adaptive_avg_pool(f2)
+        avg1 = p1.flatten(1)
+        avg2 = p2.flatten(1)
+        if self.use_spatial_softmax:
+            sp1 = self.spatial_softmax1(p1)
+            sp2 = self.spatial_softmax2(p2)
+            avg1 = torch.cat([avg1, sp1], dim=1)
+            avg2 = torch.cat([avg2, sp2], dim=1)
         lat1 = self.cnn_avg_linear1(avg1)
         lat2 = self.cnn_avg_linear2(avg2)
         return lat1, lat2
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2000,8 +2018,8 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
 
-        # Shared backbone (avg + max pool over common conv features)
-        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        # Shared backbone (avg pool + optional SpatialSoftmax for position inductive bias)
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
 
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
@@ -2301,15 +2319,15 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
 
 class ImagePairVecFusionMLPNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256, vec_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, hidden_dim=256, vec_dropout_p: float = 0.0, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
         self.output_dim = output_dim
         self.vec_dropout_p = vec_dropout_p
 
-        # Shared backbone (avg + max pool over common conv features)
-        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        # Shared backbone (avg pool + optional SpatialSoftmax for position inductive bias)
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
 
         # # Small fusion MLP to combine both CNN features and vector (simplified)
         self.fusion_mlp = nn.Sequential(
@@ -2383,7 +2401,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2394,7 +2412,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
 
-        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
@@ -2759,7 +2777,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
     """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetMSE.
     Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
     """
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2768,7 +2786,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
 
-        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),
@@ -2960,7 +2978,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
     """Flat (non-hierarchical) RNN version of ImagePairVecFusionLSTMNetCrossEntropy.
     Uses a single LSTM over fused features + vec, with same target supervision and sequence_predict.
     """
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2971,7 +2989,7 @@ class ImagePairVecFusionLSTMNetFlatCrossEntropy(nn.Module):
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
 
-        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim)
+        self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
         self.fusion_mlp = nn.Sequential(
             nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
             nn.SiLU(),

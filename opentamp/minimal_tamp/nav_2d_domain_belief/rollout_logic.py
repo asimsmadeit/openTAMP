@@ -252,9 +252,10 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
         has_iff = traj and traj.get("inputs_for_earliest_fail_event")
         if has_iff:
             iff = traj["inputs_for_earliest_fail_event"]
+            iff_hl = np.asarray(iff["hl"], dtype=np.float32)
             built = self.build_sample_entries(
                 acts,
-                iff["hl"],
+                iff_hl,
                 iff["hl_actions_history"],
                 iff["hl_param_history"],
                 iff["ll_actions_history"],
@@ -264,10 +265,15 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
             for k, vals in built.items():
                 sample_dict.setdefault(k, []).extend(vals)
             prepended_obs_hist_arr = np.concatenate(
-                [iff["hl"], obs_hist_arr], axis=0
+                [iff_hl, np.asarray(obs_hist_arr, dtype=np.float32)], axis=0
+            )
+            # First timestep of new episode (after correction) signals task change
+            self.preprocess_obs_hist_task_change_at_episode_starts(
+                prepended_obs_hist_arr, [len(iff_hl)]
             )
         else:
-            prepended_obs_hist_arr = obs_hist_arr
+            prepended_obs_hist_arr = np.asarray(obs_hist_arr, dtype=np.float32).copy()
+            self.preprocess_obs_hist_task_change_at_episode_starts(prepended_obs_hist_arr, [0])
 
         if len(task_hist_arr) > 0:
             offset = len(prepended_obs_hist_arr) - len(obs_hist_arr)

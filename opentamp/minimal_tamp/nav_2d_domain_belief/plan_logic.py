@@ -5,7 +5,7 @@ Uses Nav2DRoomsEnv.ml_targ_from_belief as single source of truth for ML target c
 """
 import numpy as np
 
-from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv
+from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv, _rect_contains_point
 from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
     Nav2DCustomPlanLogic,
     _parse_rooms_doors_from_state,
@@ -13,6 +13,20 @@ from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
 )
 
 CLOSE_THRESHOLD = 2.0
+
+
+def _visited_room_indices_from_prior(prior_particles, is_visited, rooms):
+    """Return set of room indices where the agent has visited (at least one particle in that room has is_visited)."""
+    if prior_particles is None or is_visited is None or len(prior_particles) != len(is_visited) or not rooms:
+        return None
+    visited = set()
+    for i, p in enumerate(prior_particles):
+        if is_visited[i]:
+            for ri, room in enumerate(rooms):
+                if _rect_contains_point(room, p):
+                    visited.add(ri)
+                    break
+    return visited
 
 
 def _map_diagonal_from_state(state):
@@ -29,8 +43,12 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     """Call Nav2DRoomsEnv.ml_targ_from_belief with parsed state. Plan_logic entry point."""
     _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
     map_diag = _map_diagonal_from_state(state)
+    prior = _extract_belief_from_state(state)
+    is_visited = _extract_prior_is_visited_from_state(state)
+    visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
     return Nav2DRoomsEnv.ml_targ_from_belief(
-        belief, robot_pos, rooms, doors, door_connections, map_diag, last_move
+        belief, robot_pos, rooms, doors, door_connections, map_diag, last_move,
+        visited_room_indices=visited_room_indices,
     )
 
 

@@ -45,7 +45,7 @@ def _surface_to_array(screen):
 # World size for procedural generation (30x30)
 WORLD_SIZE = 30.0
 MAP_CENTER = 15.0  # used for default rooms spawn
-MAP_VIEW_EXTENT = 15.0  # room-centric map view shows 15x15 world units
+MAP_VIEW_EXTENT = 25.0  # room-centric map view shows 25x25 world units
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
 SUCCESS_BONUS = 10.0
@@ -600,11 +600,14 @@ class Nav2DRoomsEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
 
     @staticmethod
-    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None):
+    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None):
         """Pick best target from belief: optimize (density fraction) - (heuristic distance fraction).
         Uses heuristic path distance through rooms/doors. Room constraint: if robot's room has >5%
         of particles, only consider particles in that room. Single source of truth for plan_logic
-        and waypoint_reward; call with beliefs dynamically constructed (e.g. unseen particles)."""
+        and waypoint_reward; call with beliefs dynamically constructed (e.g. unseen particles).
+
+        When changing rooms (room swap): if visited_room_indices is provided and not all rooms have
+        been visited, only consider particles in unvisited rooms."""
         if belief is None or len(belief) == 0:
             return None
         belief = np.asarray(belief, dtype=np.float64)
@@ -628,6 +631,17 @@ class Nav2DRoomsEnv(gym.Env):
         frac_in_robot_room = len(particles_in_robot_room) / n if particles_in_robot_room else 0.0
         must_stay_in_room = frac_in_robot_room > 0.01
 
+        # When swapping rooms: before every room is visited, restrict to unvisited rooms only
+        restrict_to_unvisited = (
+            not must_stay_in_room
+            and visited_room_indices is not None
+            and len(rooms) > 0
+            and len(visited_room_indices) < len(rooms)
+        )
+        unvisited_rooms = None
+        if restrict_to_unvisited:
+            unvisited_rooms = set(range(len(rooms))) - set(visited_room_indices)
+
         last_move = np.asarray(last_move, dtype=np.float64).flatten() if last_move is not None else np.zeros(2)
         n_last = np.linalg.norm(last_move) + 1e-9
 
@@ -642,12 +656,14 @@ class Nav2DRoomsEnv(gym.Env):
                 if not _rect_contains_point(rooms[robot_room_idx], belief[i]):
                     continue
             targ_room_idx = room_of(belief[i])
+            if restrict_to_unvisited and unvisited_rooms is not None and targ_room_idx not in unvisited_rooms:
+                continue
             room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
             dist_to_robot = heuristic_dist_to_robot(belief[i])
             dist_norm = dist_to_robot / map_diag
             dists = np.linalg.norm(belief - belief[i], axis=1)
             count_norm = np.sum(dists <= BELIEF_RADIUS) / n
-            candidates.append((room_swaps, 0.1 * dist_norm - count_norm, i))
+            candidates.append((room_swaps, dist_norm - count_norm, i))
         if not candidates:
             return belief[0].copy()
         candidates.sort(key=lambda x: (x[0], x[1]))
@@ -985,6 +1001,20 @@ class Nav2DRoomsEnv(gym.Env):
         if map_diag < 1e-8:
             map_diag = 1.0
 
+        def _room_of(p):
+            for ri, room in enumerate(self.rooms):
+                if _rect_contains_point(room, p):
+                    return ri
+            return None
+
+        visited_room_indices = set()
+        if self._prior_is_visited is not None and len(self._prior_is_visited) == n_particles:
+            for i, p in enumerate(self._prior_particles):
+                if self._prior_is_visited[i]:
+                    ri = _room_of(p)
+                    if ri is not None:
+                        visited_room_indices.add(ri)
+
         path = []
         last_move = np.zeros(2)
         max_waypoints = 50  # cap to avoid infinite loops
@@ -996,7 +1026,8 @@ class Nav2DRoomsEnv(gym.Env):
             belief = self._prior_particles[unseen_idx]
             next_wp = Nav2DRoomsEnv.ml_targ_from_belief(
                 belief, viewpoint, self.rooms, self.doors, self.door_connections,
-                map_diag, last_move
+                map_diag, last_move,
+                visited_room_indices=visited_room_indices if self._prior_is_visited is not None else None,
             )
             if next_wp is None:
                 break
@@ -1006,6 +1037,9 @@ class Nav2DRoomsEnv(gym.Env):
                 path.append(self._target.copy())
                 break
             path.append(next_wp.copy())
+            ri = _room_of(next_wp)
+            if ri is not None:
+                visited_room_indices.add(ri)
             last_move = next_wp - viewpoint
             viewpoint = next_wp.copy()
             seen_mask |= np.sum((self._prior_particles - viewpoint) ** 2, axis=1) < (self.view_range ** 2)
@@ -1186,6 +1220,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._success_bonus_given = False
         self._step_at_success = None
         self._wall_hit_before_target_seen = False
+        self._ever_hit_wall = False
         self._episode_start_state = self._state.copy()
         self._prev_state = self._state.copy()
         if self.is_manipulation:
@@ -1244,6 +1279,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self._wall_collides(self._state, new_pos):
             if self.wall_avoid:
                 wall_penalty_this_step = -2.0 / self.max_steps
+                self._ever_hit_wall = True
                 if not self._target_seen_this_episode:
                     self._wall_hit_before_target_seen = True
             new_pos = self._state.copy()
@@ -1322,7 +1358,7 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist = np.linalg.norm(self._object_pos - self._target)
             success = curr_dist < self.success_threshold
             if self.wall_avoid:
-                success = success and not self._wall_hit_before_target_seen
+                success = success and not self._ever_hit_wall
             reward = prev_dist - curr_dist + wall_penalty_this_step
             if success and not self._success_bonus_given:
                 reward += SUCCESS_BONUS
@@ -1336,7 +1372,7 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
             success = curr_dist < self.success_threshold
             if self.wall_avoid:
-                success = success and not self._wall_hit_before_target_seen
+                success = success and not self._ever_hit_wall
             reward = wall_penalty_this_step
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
             if self.unseen_targ and (self._prior_particles is None or self._prior_is_visited is None):
@@ -1522,18 +1558,22 @@ class Nav2DRoomsEnv(gym.Env):
             proposed = np.asarray(proposed_hl_param, dtype=np.float64).flatten()[:2]
             return float(np.linalg.norm(actual_displacement - proposed)) < thresh
 
+        def _no_wall_collision():
+            """When wall_avoid: pre/post require never having collided with wall."""
+            return not self.wall_avoid or not self._ever_hit_wall
+
         cond = {
             "navigate_to_other_room": {
-                "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: _in_other_room(prev_state),
+                "pre": lambda hl_param: _no_wall_collision() and True,
+                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _in_other_room(prev_state),
             },
             "nav_to_targ_and_observe": {
-                "pre": lambda hl_param: not self._target_seen_this_episode,
-                "post": lambda prev_hl_param, prev_state, hl_param: _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
+                "pre": lambda hl_param: _no_wall_collision() and not self._target_seen_this_episode,
+                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_certain_targ": {
-                "pre": lambda hl_param: self._target_seen_this_episode and self._in_same_room(self._state, self._target),
-                "post": lambda prev_hl_param, prev_state, hl_param: _at_target(),
+                "pre": lambda hl_param: _no_wall_collision() and self._target_seen_this_episode and self._in_same_room(self._state, self._target),
+                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _at_target(),
             },
         }
         return cond
@@ -1555,6 +1595,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._ever_succeeded = False
         self._success_bonus_given = False
         self._wall_hit_before_target_seen = False
+        self._ever_hit_wall = False
         self._episode_start_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
@@ -1684,13 +1725,13 @@ class Nav2DRoomsEnv(gym.Env):
         return best[0]
 
     def _world_to_full_pixel(self, pos, size=None):
-        """Map world pos to pixel in room-centric map view. 15x15 world extent centered on room;
+        """Map world pos to pixel in room-centric map view. 25x25 world extent centered on room;
         view is translated to center on current room. Blank spacing in corners preserves uniform scale."""
         sx = size if size is not None else self.img_size
         room = self._get_current_room_for_map()
         (x_lo, y_lo), (x_hi, y_hi) = room
         room_center = np.array([(x_lo + x_hi) / 2, (y_lo + y_hi) / 2], dtype=np.float64)
-        # 15x15 view extent centered on room
+        # 25x25 view extent centered on room
         half_extent = MAP_VIEW_EXTENT / 2
         view_low = room_center - half_extent
         view_high = room_center + half_extent
@@ -1877,7 +1918,7 @@ class Nav2DRoomsEnv(gym.Env):
         surf = pygame.Surface((sx, sx))
         surf.fill((22, 24, 28))
 
-        # View bounds: 15x15 centered on room (matches _world_to_full_pixel)
+        # View bounds: 25x25 centered on room (matches _world_to_full_pixel)
         (x_lo, y_lo), (x_hi, y_hi) = current_room
         room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
         half_extent = MAP_VIEW_EXTENT / 2
@@ -1911,15 +1952,25 @@ class Nav2DRoomsEnv(gym.Env):
 
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
-            # Prior particles: render all, including those outside 15x15 (they appear at edge)
+            # Prior particles: render all, including those outside 25x25 (they appear at edge)
             self._draw_prior_on_surface(surf, full_pixel, size=sx, view_bounds=None)
 
         # Doors drawn after particles so they stay visible through the haze; clip to surface
+        # Map view: draw doors 2x longer for visibility
         surf_rect = surf.get_rect()
+        DOOR_DISPLAY_LENGTH_SCALE = 2.0
         for door in self.doors:
             (d0, d1) = door
-            pd0 = full_pixel(np.array(d0))
-            pd1 = full_pixel(np.array(d1))
+            d0a, d1a = np.array(d0), np.array(d1)
+            center = (d0a + d1a) / 2
+            vec = d1a - d0a
+            L = float(np.linalg.norm(vec)) + 1e-9
+            half_display = L * DOOR_DISPLAY_LENGTH_SCALE / 2
+            dir_vec = vec / L
+            d0_disp = center - dir_vec * half_display
+            d1_disp = center + dir_vec * half_display
+            pd0 = full_pixel(d0_disp)
+            pd1 = full_pixel(d1_disp)
             # Clip line to surface bounds to prevent bleed
             x0, y0 = int(np.clip(pd0[0], surf_rect.left, surf_rect.right - 1)), int(np.clip(pd0[1], surf_rect.top, surf_rect.bottom - 1))
             x1, y1 = int(np.clip(pd1[0], surf_rect.left, surf_rect.right - 1)), int(np.clip(pd1[1], surf_rect.top, surf_rect.bottom - 1))
@@ -2017,15 +2068,16 @@ class Nav2DRoomsEnv(gym.Env):
 
 
 class Nav2DRoomsEnv8RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
-    """Pure navigation, unseen target, 0.3 step size, 6-8 procedurally generated rooms, wall avoidance."""
+    """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, wall avoidance."""
     def __init__(self, **kwargs):
         super().__init__(
             procgen_map_minnum=6,
-            procgen_map_maxnum=8,
+            procgen_map_maxnum=12,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
             wall_avoid=True,
+            img_size=64,
             **kwargs,
         )
 
@@ -2035,7 +2087,7 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
     def __init__(self, **kwargs):
         super().__init__(
             procgen_map_minnum=6,
-            procgen_map_maxnum=8,
+            procgen_map_maxnum=12,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
@@ -2044,10 +2096,11 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
 
 
 class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv):
-    """Pure navigation, unseen target, 0.3 step size, up to 8 procedurally generated rooms, waypoint reward."""
+    """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, waypoint reward."""
     def __init__(self, **kwargs):
         super().__init__(
-            procgen_map_maxnum=8,
+            procgen_map_minnum=6,
+            procgen_map_maxnum=12,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
