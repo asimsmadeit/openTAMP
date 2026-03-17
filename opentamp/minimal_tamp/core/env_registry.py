@@ -56,7 +56,7 @@ def load_env_class(env_type: str):
 def get_env_kwargs(env_config):
     """Return kwargs to pass when creating env (e.g. img_size, obs_size)."""
     kwargs = {}
-    if hasattr(env_config, "img_size") and env_config.img_size is not None:
+    if hasattr(env_config, "img_obs_size") and env_config.img_obs_size is not None:
         kwargs["obs_size"] = env_config.img_obs_size
     return kwargs
 
