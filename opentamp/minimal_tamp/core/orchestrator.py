@@ -215,7 +215,7 @@ class TAMPOrchestrator:
         for i, (policy, ds) in enumerate(self.shared_datasets.items()):
             # Logic for device_id from main.py
             num_gpus = self.config.num_gpus
-            device_id = (i % num_gpus) if is_recurrent_model(self.config.model_dict[policy]) else (num_gpus - 1)
+            device_id = (i % num_gpus)
             
             ts = TrainServer(
                 self.config.model_dict[policy],
