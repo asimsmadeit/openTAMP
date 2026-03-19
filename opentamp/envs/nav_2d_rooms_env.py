@@ -2109,6 +2109,21 @@ class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv):
         )
 
 
+class Nav2DRoomsEnv8RoomProcUnseenWallAvoidWaypoint(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, wall avoidance + waypoint reward."""
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=6,
+            procgen_map_maxnum=12,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            waypoint_reward=True,
+            **kwargs,
+        )
+
+
 if __name__ == "__main__":
     # Quick smoke test
     env = Nav2DRoomsEnv(max_steps=10)
