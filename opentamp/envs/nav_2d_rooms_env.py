@@ -5,10 +5,10 @@ Map is defined by:
 - rooms: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned rectangles
 - doors: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned intervals (openings in walls)
 
-Default: two rooms (0,0)-(8,8) and (8,0)-(16,8), door at (8,3)-(8,5).
+Default: two rooms (2.5,4.5)-(6.5,8.5) and (6.5,4.5)-(10.5,8.5), door at (6.5,5.5)-(6.5,6.5).
 
 Observation: concatenation of [room-centered ego map, world-centered map view].
-Left: 10x10 room-centered view (swaps when agent changes rooms), view circle in faint yellow. Right: fixed world map.
+Left: 5x5 room-centered view (swaps when agent changes rooms), view circle in faint yellow. Right: fixed world map.
 """
 
 from __future__ import annotations
@@ -42,41 +42,41 @@ def _surface_to_array(screen):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
-# World size for procedural generation (30x30)
-WORLD_SIZE = 30.0
-MAP_CENTER = 15.0  # used for default rooms spawn
-MAP_VIEW_EXTENT = 30.0  # world-centered map view shows full 30x30 world
-EGO_MAP_EXTENT = 10.0  # room-centered ego map view extent (10x10 world units)
+# World size for procedural generation (15x15)
+WORLD_SIZE = 15.0
+MAP_CENTER = 7.5  # used for default rooms spawn
+MAP_VIEW_EXTENT = 15.0  # world-centered map view shows full 15x15 world
+EGO_MAP_EXTENT = 5.0  # room-centered ego map view extent (5x5 world units, zoomed on current room)
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
 SUCCESS_BONUS = 10.0
 
-# Default map: two rooms, one door, centered around (15,15)
-# Rooms in [5,25] x [5,25]; (15,15) inside first room
+# Default map: two rooms, one door, centered around (7.5,7.5)
+# Rooms in [2.5,10.5] x [4.5,8.5]; (7.5,7.5) inside second room
 DEFAULT_ROOMS = [
-    ((5.0, 5.0), (16.0, 16.0)),
-    ((16.0, 5.0), (25.0, 16.0)),
+    ((2.5, 4.5), (6.5, 8.5)),
+    ((6.5, 4.5), (10.5, 8.5)),
 ]
 DEFAULT_DOORS = [
-    ((16.0, 8.0), (16.0, 12.0)),  # vertical door at x=16
+    ((6.5, 5.5), (6.5, 6.5)),  # vertical door at x=6.5
 ]
 
 
-# Procedural gen bounds: [0, 30] x [0, 30]
+# Procedural gen bounds: [0, 15] x [0, 15]
 _MAP_CANVAS_LO = 0.0
 _MAP_CANVAS_HI = WORLD_SIZE
 
 
 def _procedural_generate_map(rng, min_rooms, max_rooms):
     """
-    Procedurally generate rooms and doors inside [0, 30] x [0, 30].
-    Rooms are 4-8 units wide/tall. Returns (rooms, doors).
+    Procedurally generate rooms and doors inside [0, 15] x [0, 15].
+    Rooms are 2-4 units wide/tall. Returns (rooms, doors).
     """
     n_rooms = int(rng.integers(min_rooms, max_rooms + 1))
     rooms = []
     doors = []
     DOOR_WIDTH = 1.0
-    MIN_DIM, MAX_DIM = 4, 8
+    MIN_DIM, MAX_DIM = 2, 4
     MAX_PLACEMENT_ATTEMPTS = 50
 
     for i in range(n_rooms):
@@ -1765,13 +1765,13 @@ class Nav2DRoomsEnv(gym.Env):
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
     def _world_to_ego_map_pixel(self, pos, size=None):
-        """Map world pos to pixel in room-centered ego map view. 10x10 extent centered on current room;
+        """Map world pos to pixel in room-centered ego map view. 5x5 extent centered on current room;
         view swaps when agent changes rooms."""
         room = self._get_current_room_for_ego_map()
         return self._world_to_ego_map_pixel_for_room(pos, room, size)
 
     def _world_to_full_pixel(self, pos, size=None):
-        """Map world pos to pixel in world-centered map view. Fixed extent [0,30]x[0,30];
+        """Map world pos to pixel in world-centered map view. Fixed extent [0,15]x[0,15];
         map does not follow agent."""
         sx = size if size is not None else self.img_size
         # Fixed world extent centered on map center
@@ -1891,7 +1891,7 @@ class Nav2DRoomsEnv(gym.Env):
         return surf
 
     def _render_egocentric(self, size=None):
-        """Render room-centered map view: 10x10 extent centered on current room; swaps when agent changes rooms.
+        """Render room-centered map view: 5x5 extent centered on current room; swaps when agent changes rooms.
         View circle in faint yellow at agent position. Static layer cached when room unchanged."""
         _ensure_pygame()
         import pygame
@@ -1934,12 +1934,12 @@ class Nav2DRoomsEnv(gym.Env):
         pr = ego_pixel(self._state)
         r_body = max(4, sx // 16)
 
-        # Faint yellow circle: agent's visibility range (view_range), centered on robot
+        # Faint yellow filled circle: agent's visibility range (view_range), centered on robot
         world_scale = (sx - 2) / EGO_MAP_EXTENT
         view_radius_px = int(self.view_range * world_scale)
         if view_radius_px > 2:
             s = pygame.Surface((view_radius_px * 2 + 4, view_radius_px * 2 + 4), pygame.SRCALPHA)
-            pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 2)
+            pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 0)
             screen.blit(s, (pr[0] - view_radius_px - 2, pr[1] - view_radius_px - 2))
 
         # Robot at ego_pixel(self._state)
