@@ -775,6 +775,8 @@ class Nav2DRoomsEnv(gym.Env):
         # Cached static geometry per episode (full map: floor, doors, walls, prior)
         # Key: size -> pygame.Surface; invalidated on reset
         self._full_static_cache = {}
+        # Ego map static layer per (size, room_idx); invalidated on reset, cache hit when room unchanged
+        self._ego_static_cache = {}
         # Prior: 5000 particles, draw all for rendering
         self._prior_particles = None  # (5000, 2) when unseen_targ
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
@@ -1119,6 +1121,7 @@ class Nav2DRoomsEnv(gym.Env):
             self._screen_ego = None
             self._screen_full = None
             self._full_static_cache.clear()
+            self._ego_static_cache.clear()
 
         # Spawn robot: random room (procgen) or (15,15) for default rooms
         if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
@@ -1163,6 +1166,7 @@ class Nav2DRoomsEnv(gym.Env):
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
+                self._ego_static_cache.clear()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1176,6 +1180,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_is_visited = None
                 self._target_seen_this_episode = True  # target (drop-off) visible from start
                 self._full_static_cache.clear()
+                self._ego_static_cache.clear()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
             self._gripper_angle = 0.0
@@ -1212,6 +1217,7 @@ class Nav2DRoomsEnv(gym.Env):
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._full_static_cache.clear()
+                self._ego_static_cache.clear()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1225,6 +1231,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_is_visited = None
                 self._target_seen_this_episode = True  # target known from start
                 self._full_static_cache.clear()
+                self._ego_static_cache.clear()
 
         self._step_count = 0
         self._ever_succeeded = False
@@ -1660,6 +1667,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._screen_ego = None
                 self._screen_full = None
                 self._full_static_cache.clear()
+                self._ego_static_cache.clear()
 
             # Prior particles and is_visited (unseen_targ mode; from get_state)
             if self.unseen_targ and len(state) >= map_end + 1:
@@ -1673,6 +1681,7 @@ class Nav2DRoomsEnv(gym.Env):
                     self._prior_draw_sample = self._build_prior_draw_sample_from_particles()
                     self._target_seen_this_episode = all(self._prior_is_visited)
                     self._full_static_cache.clear()
+                    self._ego_static_cache.clear()
                     map_end = map_end + prior_len
             # Obstacles (manipulation only, after map; when prior not present)
             elif self.is_manipulation and len(state) >= map_end + 1:
@@ -1727,11 +1736,17 @@ class Nav2DRoomsEnv(gym.Env):
                 best = (r, d)
         return best[0]
 
-    def _world_to_ego_map_pixel(self, pos, size=None):
-        """Map world pos to pixel in room-centered ego map view. 10x10 extent centered on current room;
-        view swaps when agent changes rooms."""
-        sx = size if size is not None else self.img_size
+    def _get_current_room_index_for_ego_map(self):
+        """Return room index for ego map cache key. Uses same fallback as _get_current_room_for_ego_map."""
         room = self._get_current_room_for_ego_map()
+        for ri, r in enumerate(self.rooms):
+            if r == room:
+                return ri
+        return 0
+
+    def _world_to_ego_map_pixel_for_room(self, pos, room, size=None):
+        """Map world pos to pixel in room-centered ego map view for a given room."""
+        sx = size if size is not None else self.img_size
         (x_lo, y_lo), (x_hi, y_hi) = room
         room_center = np.array([(x_lo + x_hi) / 2, (y_lo + y_hi) / 2], dtype=np.float64)
         half_extent = EGO_MAP_EXTENT / 2
@@ -1748,6 +1763,12 @@ class Nav2DRoomsEnv(gym.Env):
         norm_y = (pos[1] - view_low[1]) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
+
+    def _world_to_ego_map_pixel(self, pos, size=None):
+        """Map world pos to pixel in room-centered ego map view. 10x10 extent centered on current room;
+        view swaps when agent changes rooms."""
+        room = self._get_current_room_for_ego_map()
+        return self._world_to_ego_map_pixel_for_room(pos, room, size)
 
     def _world_to_full_pixel(self, pos, size=None):
         """Map world pos to pixel in world-centered map view. Fixed extent [0,30]x[0,30];
@@ -1816,22 +1837,13 @@ class Nav2DRoomsEnv(gym.Env):
             pygame.draw.circle(s, (*color, 255), (r + 1, r + 1), r)
             screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
-    def _render_egocentric(self, size=None):
-        """Render room-centered map view: 10x10 extent centered on current room; swaps when agent changes rooms.
-        View circle in faint yellow at agent position."""
+    def _build_ego_static_surface(self, sx, room):
+        """Build static layer for ego map (rooms, doors, walls, prior). Cached per (sx, room_idx)."""
         _ensure_pygame()
         import pygame
-
-        sx = size if size is not None else self.img_size
-        ego_pixel = lambda pos: self._world_to_ego_map_pixel(pos, size=sx)
-        if self._screen_ego is None or self._screen_ego.get_width() != sx:
-            self._screen_ego = pygame.Surface((sx, sx))
-
-        screen = self._screen_ego
-        screen.fill((22, 24, 28))  # Dark background
-
-        # View bounds: room-centered 10x10
-        room = self._get_current_room_for_ego_map()
+        ego_pixel = lambda pos: self._world_to_ego_map_pixel_for_room(pos, room, sx)
+        surf = pygame.Surface((sx, sx))
+        surf.fill((22, 24, 28))
         (x_lo, y_lo), (x_hi, y_hi) = room
         room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
         half_extent = EGO_MAP_EXTENT / 2
@@ -1842,21 +1854,19 @@ class Nav2DRoomsEnv(gym.Env):
             (rx_lo, ry_lo), (rx_hi, ry_hi) = r
             return not (rx_hi < view_lo[0] or rx_lo > view_hi[0] or ry_hi < view_lo[1] or ry_lo > view_hi[1])
 
-        # Plain solid floor per room
         room_colors = [(72, 76, 84), (62, 66, 74)]
-        for ri, room in enumerate(self.rooms):
-            if not _rect_overlaps_view(room):
+        for ri, r in enumerate(self.rooms):
+            if not _rect_overlaps_view(r):
                 continue
-            (x_lo, y_lo), (x_hi, y_hi) = room
-            p_tl = ego_pixel(np.array([x_lo, y_hi]))
-            p_br = ego_pixel(np.array([x_hi, y_lo]))
+            (xl, yl), (xh, yh) = r
+            p_tl = ego_pixel(np.array([xl, yh]))
+            p_br = ego_pixel(np.array([xh, yl]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
             y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
-            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
+            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(surf.get_rect())
             if rect.width > 0 and rect.height > 0:
-                pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
+                pygame.draw.rect(surf, room_colors[ri % len(room_colors)], rect)
 
-        # Doors
         for door in self.doors:
             (d0, d1) = door
             d0a, d1a = np.array(d0), np.array(d1)
@@ -1869,18 +1879,42 @@ class Nav2DRoomsEnv(gym.Env):
             d1_disp = center + dir_vec * half_display
             pd0 = ego_pixel(d0_disp)
             pd1 = ego_pixel(d1_disp)
-            pygame.draw.line(screen, (100, 220, 255), pd0, pd1, 2)
-        # Walls
+            pygame.draw.line(surf, (100, 220, 255), pd0, pd1, 2)
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
             p0 = ego_pixel(np.array(w0))
             p1 = ego_pixel(np.array(w1))
-            pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
-
-        # Prior particles (if in view bounds)
+            pygame.draw.line(surf, (220, 222, 228), p0, p1, wall_w)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
-            self._draw_prior_on_surface(screen, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
+            self._draw_prior_on_surface(surf, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
+        return surf
+
+    def _render_egocentric(self, size=None):
+        """Render room-centered map view: 10x10 extent centered on current room; swaps when agent changes rooms.
+        View circle in faint yellow at agent position. Static layer cached when room unchanged."""
+        _ensure_pygame()
+        import pygame
+
+        sx = size if size is not None else self.img_size
+        ego_pixel = lambda pos: self._world_to_ego_map_pixel(pos, size=sx)
+        if self._screen_ego is None or self._screen_ego.get_width() != sx:
+            self._screen_ego = pygame.Surface((sx, sx))
+
+        screen = self._screen_ego
+        room = self._get_current_room_for_ego_map()
+        room_idx = self._get_current_room_index_for_ego_map()
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
+        half_extent = EGO_MAP_EXTENT / 2
+        view_lo = (room_center[0] - half_extent, room_center[1] - half_extent)
+        view_hi = (room_center[0] + half_extent, room_center[1] + half_extent)
+
+        # Cache static layer per (sx, room_idx); rebuild only when room changes
+        cache_key = (sx, room_idx)
+        if cache_key not in self._ego_static_cache:
+            self._ego_static_cache[cache_key] = self._build_ego_static_surface(sx, room)
+        screen.blit(self._ego_static_cache[cache_key], (0, 0))
 
         # Target (only when within agent's view cone, i.e. within view_range)
         r = max(3, sx // 16)
@@ -2105,6 +2139,7 @@ class Nav2DRoomsEnv(gym.Env):
         state["_screen_ego"] = None
         state["_screen_full"] = None
         state["_full_static_cache"] = {}
+        state["_ego_static_cache"] = {}
         return state
 
 
