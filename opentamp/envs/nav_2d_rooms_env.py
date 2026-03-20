@@ -7,8 +7,8 @@ Map is defined by:
 
 Default: two rooms (0,0)-(8,8) and (8,0)-(16,8), door at (8,3)-(8,5).
 
-Observation: concatenation of [egocentric view, world-centered map view].
-Map view is fixed (world-centered, full extent); agent view remains egocentric.
+Observation: concatenation of [room-centered ego map, world-centered map view].
+Left: 10x10 room-centered view (swaps when agent changes rooms), view circle in faint yellow. Right: fixed world map.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ def _surface_to_array(screen):
 WORLD_SIZE = 30.0
 MAP_CENTER = 15.0  # used for default rooms spawn
 MAP_VIEW_EXTENT = 30.0  # world-centered map view shows full 30x30 world
+EGO_MAP_EXTENT = 10.0  # room-centered ego map view extent (10x10 world units)
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
 SUCCESS_BONUS = 10.0
@@ -594,7 +595,7 @@ class Nav2DRoomsEnv(gym.Env):
 
     Map: rooms (axis-aligned rectangles) + doors (axis-aligned intervals).
     Robot navigates to reach a target object. Observation is a concatenation of
-    egocentric view (range 2) and world-centered map view (fixed full extent).
+    agent-centered map (view circle highlighted) and world-centered map (fixed full extent).
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
@@ -946,9 +947,19 @@ class Nav2DRoomsEnv(gym.Env):
         return (float(arm_angle), float(elbow_angle))
 
     def _wall_collides(self, p_from, p_to):
-        """Check if movement from p_from to p_to comes within robot_radius of a wall."""
+        """Check if movement from p_from to p_to comes within robot_radius of a wall.
+        Uses AABB pre-filter to skip walls that cannot intersect the expanded segment."""
+        # AABB of segment expanded by robot_radius
+        x_lo = min(p_from[0], p_to[0]) - self.robot_radius
+        x_hi = max(p_from[0], p_to[0]) + self.robot_radius
+        y_lo = min(p_from[1], p_to[1]) - self.robot_radius
+        y_hi = max(p_from[1], p_to[1]) + self.robot_radius
         for wall in self.walls:
             (w0, w1) = wall
+            wx_lo, wx_hi = min(w0[0], w1[0]), max(w0[0], w1[0])
+            wy_lo, wy_hi = min(w0[1], w1[1]), max(w0[1], w1[1])
+            if x_hi < wx_lo or x_lo > wx_hi or y_hi < wy_lo or y_lo > wy_hi:
+                continue
             dist = _seg_seg_distance(p_from, p_to, w0, w1)
             if dist < self.robot_radius:
                 return True
@@ -1699,12 +1710,43 @@ class Nav2DRoomsEnv(gym.Env):
         ego_chw = ego_obs.transpose(2, 0, 1).flatten()
         return np.concatenate([full_chw, ego_chw])
 
-    def _world_to_ego_pixel(self, pos, size=None):
-        """Map world pos to pixel in egocentric view (robot at center, range view_range)."""
+    def _get_current_room_for_ego_map(self):
+        """Return the room the agent is in for ego map view. Room-centric: view changes only when room changes.
+        Fallback: if agent is in doorway (no room), use nearest room by distance to center."""
+        room = self._room_containing_point(self._state)
+        if room is not None:
+            return room
+        # Agent in doorway or boundary - use nearest room
+        (x_lo, y_lo), (x_hi, y_hi) = self.rooms[0]
+        best = (self.rooms[0], np.inf)
+        for r in self.rooms:
+            (xl, yl), (xh, yh) = r
+            cx, cy = (xl + xh) / 2, (yl + yh) / 2
+            d = np.linalg.norm(self._state - np.array([cx, cy]))
+            if d < best[1]:
+                best = (r, d)
+        return best[0]
+
+    def _world_to_ego_map_pixel(self, pos, size=None):
+        """Map world pos to pixel in room-centered ego map view. 10x10 extent centered on current room;
+        view swaps when agent changes rooms."""
         sx = size if size is not None else self.img_size
-        rel = pos - self._state
-        px = int((rel[0] / self.view_range + 1) * 0.5 * (sx - 2) + 1)
-        py = int((1 - (rel[1] / self.view_range + 1) * 0.5) * (sx - 2) + 1)
+        room = self._get_current_room_for_ego_map()
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        room_center = np.array([(x_lo + x_hi) / 2, (y_lo + y_hi) / 2], dtype=np.float64)
+        half_extent = EGO_MAP_EXTENT / 2
+        view_low = room_center - half_extent
+        view_high = room_center + half_extent
+        world_w = EGO_MAP_EXTENT
+        world_h = EGO_MAP_EXTENT
+        scale = (sx - 2) / max(world_w, world_h)
+        scaled_w = world_w * scale
+        scaled_h = world_h * scale
+        pad_x = max(0, (sx - 2 - scaled_w) / 2)
+        pad_y = max(0, (sx - 2 - scaled_h) / 2)
+        px = int((pos[0] - view_low[0]) * scale + 1 + pad_x)
+        norm_y = (pos[1] - view_low[1]) / world_h
+        py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
     def _world_to_full_pixel(self, pos, size=None):
@@ -1775,24 +1817,37 @@ class Nav2DRoomsEnv(gym.Env):
             screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
     def _render_egocentric(self, size=None):
-        """Render egocentric view at given size. size=None uses self.img_size."""
+        """Render room-centered map view: 10x10 extent centered on current room; swaps when agent changes rooms.
+        View circle in faint yellow at agent position."""
         _ensure_pygame()
         import pygame
 
         sx = size if size is not None else self.img_size
-        ego_pixel = lambda pos: self._world_to_ego_pixel(pos, size=sx)
+        ego_pixel = lambda pos: self._world_to_ego_map_pixel(pos, size=sx)
         if self._screen_ego is None or self._screen_ego.get_width() != sx:
             self._screen_ego = pygame.Surface((sx, sx))
 
         screen = self._screen_ego
         screen.fill((22, 24, 28))  # Dark background
 
-        # Plain solid floor per room (higher contrast) - cull rooms outside ego view
+        # View bounds: room-centered 10x10
+        room = self._get_current_room_for_ego_map()
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
+        half_extent = EGO_MAP_EXTENT / 2
+        view_lo = (room_center[0] - half_extent, room_center[1] - half_extent)
+        view_hi = (room_center[0] + half_extent, room_center[1] + half_extent)
+
+        def _rect_overlaps_view(r):
+            (rx_lo, ry_lo), (rx_hi, ry_hi) = r
+            return not (rx_hi < view_lo[0] or rx_lo > view_hi[0] or ry_hi < view_lo[1] or ry_lo > view_hi[1])
+
+        # Plain solid floor per room
         room_colors = [(72, 76, 84), (62, 66, 74)]
         for ri, room in enumerate(self.rooms):
-            (x_lo, y_lo), (x_hi, y_hi) = room
-            if not self._rect_in_ego_view(x_lo, y_lo, x_hi, y_hi):
+            if not _rect_overlaps_view(room):
                 continue
+            (x_lo, y_lo), (x_hi, y_hi) = room
             p_tl = ego_pixel(np.array([x_lo, y_hi]))
             p_br = ego_pixel(np.array([x_hi, y_lo]))
             x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
@@ -1801,89 +1856,95 @@ class Nav2DRoomsEnv(gym.Env):
             if rect.width > 0 and rect.height > 0:
                 pygame.draw.rect(screen, room_colors[ri % len(room_colors)], rect)
 
-        # Door openings (light indicator) - cull doors outside ego view
+        # Doors
         for door in self.doors:
             (d0, d1) = door
-            if not self._segment_in_ego_view(np.array(d0), np.array(d1)):
-                continue
-            pd0 = ego_pixel(np.array(d0))
-            pd1 = ego_pixel(np.array(d1))
+            d0a, d1a = np.array(d0), np.array(d1)
+            center = (d0a + d1a) / 2
+            vec = d1a - d0a
+            L = float(np.linalg.norm(vec)) + 1e-9
+            half_display = L * 2.0 / 2
+            dir_vec = vec / L
+            d0_disp = center - dir_vec * half_display
+            d1_disp = center + dir_vec * half_display
+            pd0 = ego_pixel(d0_disp)
+            pd1 = ego_pixel(d1_disp)
             pygame.draw.line(screen, (100, 220, 255), pd0, pd1, 2)
-        # Walls - thin to avoid overlap, cull walls outside ego view
+        # Walls
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
-            if not self._segment_in_ego_view(np.array(w0), np.array(w1)):
-                continue
             p0 = ego_pixel(np.array(w0))
             p1 = ego_pixel(np.array(w1))
             pygame.draw.line(screen, (220, 222, 228), p0, p1, wall_w)
 
-        # Target / object / prior (only when close enough - not at edge of screen)
-        # unseen_targ: target shown in egocentric only when sufficiently close; never in map view
-        inner_frac = 0.75
-        targ_vis_range = self.ego_targ_visible_range if self.unseen_targ else self.view_range
-        if self.is_manipulation:
-            targ_dist = np.linalg.norm(self._target - self._state)
-            if targ_dist < targ_vis_range * inner_frac:
-                pt = ego_pixel(self._target)
-                r = max(4, sx // 16)
-                for i in range(3, 0, -1):
-                    ri = r * i // 3
-                    c = (50, 200, 50) if i % 2 == 1 else (255, 255, 255)
-                    pygame.draw.circle(screen, c, pt, ri)
-                pygame.draw.circle(screen, (0, 180, 0), pt, max(1, r // 6))
-            if self._holding:
-                obj_pos = self._compute_gripper_pos()
+        # Prior particles (if in view bounds)
+        if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
+            self._draw_prior_on_surface(screen, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
+
+        # Target (only when within agent's view cone, i.e. within view_range)
+        r = max(3, sx // 16)
+        targ_dist = float(np.linalg.norm(self._target - self._state))
+        if targ_dist <= self.view_range and _rect_contains_point((view_lo, view_hi), self._target):
+            pt = ego_pixel(self._target)
+            if self.is_manipulation:
+                pygame.draw.circle(screen, (40, 180, 40), pt, r)
+                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
             else:
-                obj_pos = self._object_pos
-            if np.linalg.norm(obj_pos - self._state) < self.view_range * inner_frac:
-                po = ego_pixel(obj_pos)
-                r_obj = max(4, sx // 16)
-                pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
-                pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
-        else:
-            if np.linalg.norm(self._target - self._state) < targ_vis_range * inner_frac:
-                pt = ego_pixel(self._target)
-                r = max(4, sx // 16)
-                for i in range(3, 0, -1):
-                    ri = r * i // 3
-                    c = (255, 50, 50) if i % 2 == 1 else (255, 255, 255)
-                    pygame.draw.circle(screen, c, pt, ri)
-                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 6))
+                pygame.draw.circle(screen, (200, 40, 40), pt, r)
+                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
 
-        # Obstacles: red circles, visible only in egocentric view when in range
-        if self.is_manipulation and self._obstacle_positions:
-            for obs_pos in self._obstacle_positions:
-                if np.linalg.norm(obs_pos - self._state) < self.view_range * inner_frac:
-                    po = ego_pixel(obs_pos)
-                    r_obs = max(4, sx // 16)
-                    pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
-                    pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
-
-        # Metallic bot - round body, eyes centered on head, pupils follow travel direction
-        cx, cy = sx // 2, sx // 2
+        # Robot position in room (agent moves within fixed room view)
+        pr = ego_pixel(self._state)
         r_body = max(4, sx // 16)
-        pygame.draw.circle(screen, (45, 48, 52), (cx + 1, cy + 1), r_body)
-        pygame.draw.circle(screen, (140, 145, 155), (cx, cy), r_body)
-        pygame.draw.circle(screen, (195, 200, 210), (cx - 1, cy - 1), max(2, r_body - 2))
-        eye_off = r_body // 4  # eyes closer together, more centered on head
+
+        # Faint yellow circle: agent's visibility range (view_range), centered on robot
+        world_scale = (sx - 2) / EGO_MAP_EXTENT
+        view_radius_px = int(self.view_range * world_scale)
+        if view_radius_px > 2:
+            s = pygame.Surface((view_radius_px * 2 + 4, view_radius_px * 2 + 4), pygame.SRCALPHA)
+            pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 2)
+            screen.blit(s, (pr[0] - view_radius_px - 2, pr[1] - view_radius_px - 2))
+
+        # Robot at ego_pixel(self._state)
+        pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r_body)
+        pygame.draw.circle(screen, (140, 145, 155), pr, r_body)
+        pygame.draw.circle(screen, (195, 200, 210), (pr[0] - 1, pr[1] - 1), max(2, r_body - 2))
+        eye_off = r_body // 4
         eye_r = max(2, r_body // 4)
-        pygame.draw.circle(screen, (220, 225, 235), (cx - eye_off, cy - eye_off), eye_r)
-        pygame.draw.circle(screen, (220, 225, 235), (cx + eye_off, cy - eye_off), eye_r)
-        # Pupils start centered; offset in direction of past travel (world +y = up -> screen -y)
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] - eye_off, pr[1] - eye_off), eye_r)
+        pygame.draw.circle(screen, (220, 225, 235), (pr[0] + eye_off, pr[1] - eye_off), eye_r)
         travel = self._state - self._prev_state if self._prev_state is not None else np.zeros(2)
         n = np.linalg.norm(travel) + 1e-9
         dx, dy = (travel[0] / n, -travel[1] / n) if n > 1e-6 else (0.0, 0.0)
         if dy > 0:
-            dy *= 1.8  # cartoony: eyes drop even lower when going downward
-        p_off = max(1, eye_r * 2 // 3)  # larger offset for clearer direction
-        pl = (int(cx - eye_off + dx * p_off), int(cy - eye_off + dy * p_off))
-        pr_eye = (int(cx + eye_off + dx * p_off), int(cy - eye_off + dy * p_off))
+            dy *= 1.8
+        p_off = max(1, eye_r * 2 // 3)
+        pl = (int(pr[0] - eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
+        pr_eye = (int(pr[0] + eye_off + dx * p_off), int(pr[1] - eye_off + dy * p_off))
         pygame.draw.circle(screen, (25, 28, 32), pl, max(1, eye_r // 2))
         pygame.draw.circle(screen, (25, 28, 32), pr_eye, max(1, eye_r // 2))
 
+        # Object/obstacles (manipulation)
         if self.is_manipulation:
+            if self._holding:
+                obj_pos = self._compute_gripper_pos()
+            else:
+                obj_pos = self._object_pos
+            if _rect_contains_point((view_lo, view_hi), obj_pos):
+                po = ego_pixel(obj_pos)
+                r_obj = max(4, sx // 16)
+                pygame.draw.circle(screen, (255, 180, 50), po, r_obj)
+                pygame.draw.circle(screen, (255, 200, 100), po, max(2, r_obj * 2 // 3))
+            if self._obstacle_positions:
+                for obs_pos in self._obstacle_positions:
+                    if _rect_contains_point((view_lo, view_hi), obs_pos):
+                        po = ego_pixel(obs_pos)
+                        r_obs = max(4, sx // 16)
+                        pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
+                        pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
             self._draw_arm_on_surface(screen, ego_pixel, line_w=2)
 
         return _surface_to_array(screen)
@@ -1975,8 +2036,11 @@ class Nav2DRoomsEnv(gym.Env):
         if self._screen_full is None or self._screen_full.get_width() != sx:
             self._screen_full = pygame.Surface((sx, sx))
 
-        # Rebuild static layer each frame (world-centered: fixed view)
-        static_surf = self._build_full_static_surface(sx)
+        # Cache static layer (invalidated on reset via _full_static_cache.clear())
+        cache_key = (sx,)
+        if cache_key not in self._full_static_cache:
+            self._full_static_cache[cache_key] = self._build_full_static_surface(sx)
+        static_surf = self._full_static_cache[cache_key]
         self._screen_full.blit(static_surf, (0, 0))
 
         screen = self._screen_full
