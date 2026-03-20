@@ -772,7 +772,7 @@ class Nav2DRoomsEnv(gym.Env):
         # Cached surfaces for efficiency
         self._screen_ego = None
         self._screen_full = None
-        # Cached static geometry per episode (full map: floor, doors, walls, prior)
+        # Cached static geometry per episode (full map: floor, walls, prior)
         # Key: size -> pygame.Surface; invalidated on reset
         self._full_static_cache = {}
         # Ego map static layer per (size, room_idx); invalidated on reset, cache hit when room unchanged
@@ -1838,7 +1838,7 @@ class Nav2DRoomsEnv(gym.Env):
             screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
 
     def _build_ego_static_surface(self, sx, room):
-        """Build static layer for ego map (rooms, doors, walls, prior). Cached per (sx, room_idx)."""
+        """Build static layer for ego map (rooms, walls, prior). Cached per (sx, room_idx)."""
         _ensure_pygame()
         import pygame
         ego_pixel = lambda pos: self._world_to_ego_map_pixel_for_room(pos, room, sx)
@@ -1854,7 +1854,7 @@ class Nav2DRoomsEnv(gym.Env):
             (rx_lo, ry_lo), (rx_hi, ry_hi) = r
             return not (rx_hi < view_lo[0] or rx_lo > view_hi[0] or ry_hi < view_lo[1] or ry_lo > view_hi[1])
 
-        room_colors = [(72, 76, 84), (62, 66, 74)]
+        room_colors = [(125, 130, 140), (115, 120, 130)]
         for ri, r in enumerate(self.rooms):
             if not _rect_overlaps_view(r):
                 continue
@@ -1867,19 +1867,6 @@ class Nav2DRoomsEnv(gym.Env):
             if rect.width > 0 and rect.height > 0:
                 pygame.draw.rect(surf, room_colors[ri % len(room_colors)], rect)
 
-        for door in self.doors:
-            (d0, d1) = door
-            d0a, d1a = np.array(d0), np.array(d1)
-            center = (d0a + d1a) / 2
-            vec = d1a - d0a
-            L = float(np.linalg.norm(vec)) + 1e-9
-            half_display = L * 2.0 / 2
-            dir_vec = vec / L
-            d0_disp = center - dir_vec * half_display
-            d1_disp = center + dir_vec * half_display
-            pd0 = ego_pixel(d0_disp)
-            pd1 = ego_pixel(d1_disp)
-            pygame.draw.line(surf, (100, 220, 255), pd0, pd1, 2)
         wall_w = 2
         for wall in self.walls:
             (w0, w1) = wall
@@ -1984,7 +1971,7 @@ class Nav2DRoomsEnv(gym.Env):
         return _surface_to_array(screen)
 
     def _build_full_static_surface(self, size):
-        """Build static layer for world-centered map view: floor, doors, walls, prior, target."""
+        """Build static layer for world-centered map view: floor, walls, prior, target."""
         _ensure_pygame()
         import pygame
         sx = size
@@ -2002,7 +1989,7 @@ class Nav2DRoomsEnv(gym.Env):
             return not (rx_hi < view_lo[0] or rx_lo > view_hi[0] or ry_hi < view_lo[1] or ry_lo > view_hi[1])
 
         # Plain solid floor per room (only rooms overlapping view)
-        room_colors = [(72, 76, 84), (62, 66, 74)]
+        room_colors = [(125, 130, 140), (115, 120, 130)]
         for ri, room in enumerate(self.rooms):
             if not _rect_overlaps_view(room):
                 continue
@@ -2020,34 +2007,13 @@ class Nav2DRoomsEnv(gym.Env):
             (w0, w1) = wall
             p0 = full_pixel(np.array(w0))
             p1 = full_pixel(np.array(w1))
-            pygame.draw.line(surf, (240, 242, 248), p0, p1, wall_w)
+            pygame.draw.line(surf, (255, 255, 255), p0, p1, wall_w)
 
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             # Prior particles: render all, including those outside 25x25 (they appear at edge)
             self._draw_prior_on_surface(surf, full_pixel, size=sx, view_bounds=None)
 
-        # Doors drawn after particles so they stay visible through the haze; clip to surface
-        # Map view: draw doors 2x longer for visibility
-        surf_rect = surf.get_rect()
-        DOOR_DISPLAY_LENGTH_SCALE = 2.0
-        for door in self.doors:
-            (d0, d1) = door
-            d0a, d1a = np.array(d0), np.array(d1)
-            center = (d0a + d1a) / 2
-            vec = d1a - d0a
-            L = float(np.linalg.norm(vec)) + 1e-9
-            half_display = L * DOOR_DISPLAY_LENGTH_SCALE / 2
-            dir_vec = vec / L
-            d0_disp = center - dir_vec * half_display
-            d1_disp = center + dir_vec * half_display
-            pd0 = full_pixel(d0_disp)
-            pd1 = full_pixel(d1_disp)
-            # Clip line to surface bounds to prevent bleed
-            x0, y0 = int(np.clip(pd0[0], surf_rect.left, surf_rect.right - 1)), int(np.clip(pd0[1], surf_rect.top, surf_rect.bottom - 1))
-            x1, y1 = int(np.clip(pd1[0], surf_rect.left, surf_rect.right - 1)), int(np.clip(pd1[1], surf_rect.top, surf_rect.bottom - 1))
-            if (x0, y0) != (x1, y1):
-                pygame.draw.line(surf, (100, 220, 255), (x0, y0), (x1, y1), 3)
         if not self.unseen_targ and _rect_contains_point((view_lo, view_hi), self._target):
             pt = full_pixel(self._target)
             if self.is_manipulation:

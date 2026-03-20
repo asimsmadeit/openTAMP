@@ -199,7 +199,9 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
         """Convert planned pose trajectory to low-level [dx, dy] actions for nav_2d env.
-        Retimes the path so each step has magnitude 0.3, following the original path exactly."""
+        Retimes the path so each step has magnitude 0.3, following the original path exactly.
+        Each control is the displacement between interpolated positions on the path (convex
+        combination of waypoints), avoiding corner-cutting that could cause wall collisions."""
         action = plan.actions[act_idx]
         ts = action.active_timesteps
         rob = plan.params["rob"]
@@ -217,24 +219,26 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
         if total_length < 1e-8:
             return [np.array([0.0, 0.0], dtype=np.float32)]
 
-        # Walk along path in increments of step_magnitude
+        def _pos_at_arc_length(s_val):
+            """Interpolate position on path at arc-length s_val (convex combination of waypoints)."""
+            s_clamped = np.clip(s_val, 0.0, total_length)
+            seg_idx = np.searchsorted(cum_lengths, s_clamped, side="right") - 1
+            seg_idx = min(seg_idx, len(seg_lengths) - 1)
+            if seg_lengths[seg_idx] < 1e-8:
+                return pose[:, seg_idx + 1].copy()
+            t_local = (s_clamped - cum_lengths[seg_idx]) / seg_lengths[seg_idx]
+            p0 = pose[:, seg_idx]
+            p1 = pose[:, seg_idx + 1]
+            return p0 + t_local * (p1 - p0)
+
+        # Walk along path in increments of step_magnitude; each control = displacement along path
         controls = []
         s = 0.0
         while s < total_length - 1e-8:
             step = min(step_magnitude, total_length - s)
-            # Find segment containing s
-            seg_idx = np.searchsorted(cum_lengths, s, side="right") - 1
-            seg_idx = min(seg_idx, len(seg_lengths) - 1)
-            if seg_lengths[seg_idx] < 1e-8:
-                s += step
-                controls.append(np.array([0.0, 0.0], dtype=np.float32))
-                continue
-            # Direction of this segment (unit tangent)
-            p0 = pose[:, seg_idx]
-            p1 = pose[:, seg_idx + 1]
-            direction = (p1 - p0) / seg_lengths[seg_idx]
-            # Step along path (magnitude step_magnitude, or remainder at end)
-            act = (direction * step).astype(np.float32)
+            pos_start = _pos_at_arc_length(s)
+            pos_end = _pos_at_arc_length(s + step)
+            act = (pos_end - pos_start).astype(np.float32)
             controls.append(act)
             s += step
         return [control / 0.3 for control in controls] if controls else [[np.array([0.0, 0.0], dtype=np.float32)]]
