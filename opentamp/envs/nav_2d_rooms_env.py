@@ -20,6 +20,7 @@ from gymnasium import spaces
 
 # For waypoint_reward: belief-based search path (ported from nav_2d_domain_belief/plan_logic)
 BELIEF_RADIUS = 2.0
+POSSIBLE_LOC_THRESHOLD = 0.5  # max distance from belief particle to a possible_location to count as valid
 
 # Lazy pygame init on first render (pygame-ce recommended for optimizations)
 _pygame_inited = False
@@ -601,14 +602,18 @@ class Nav2DRoomsEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
 
     @staticmethod
-    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None):
+    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None):
         """Pick best target from belief: optimize (density fraction) - (heuristic distance fraction).
         Uses heuristic path distance through rooms/doors. Room constraint: if robot's room has >5%
         of particles, only consider particles in that room. Single source of truth for plan_logic
         and waypoint_reward; call with beliefs dynamically constructed (e.g. unseen particles).
 
         When changing rooms (room swap): if visited_room_indices is provided and not all rooms have
-        been visited, only consider particles in unvisited rooms."""
+        been visited, only consider particles in unvisited rooms.
+
+        When possible_locations is provided (and target not yet seen): only consider belief particles
+        that are within POSSIBLE_LOC_THRESHOLD of at least one possible_location. Ensures ml_targ
+        stays among valid target spawn positions."""
         if belief is None or len(belief) == 0:
             return None
         belief = np.asarray(belief, dtype=np.float64)
@@ -651,8 +656,15 @@ class Nav2DRoomsEnv(gym.Env):
                 return float(np.linalg.norm(targ - robot_pos))
             return _heuristic_dist_rooms(robot_pos, targ, rooms, doors, door_connections)
 
+        possible_arr = np.array(possible_locations, dtype=np.float64) if possible_locations else None
+        has_possible = possible_arr is not None and len(possible_arr) > 0
+
         candidates = []
         for i in range(n):
+            if has_possible:
+                min_d = np.min(np.linalg.norm(possible_arr - belief[i], axis=1))
+                if min_d > POSSIBLE_LOC_THRESHOLD:
+                    continue
             if must_stay_in_room and robot_room_idx is not None:
                 if not _rect_contains_point(rooms[robot_room_idx], belief[i]):
                     continue
@@ -664,8 +676,12 @@ class Nav2DRoomsEnv(gym.Env):
             dist_norm = dist_to_robot / map_diag
             dists = np.linalg.norm(belief - belief[i], axis=1)
             count_norm = np.sum(dists <= BELIEF_RADIUS) / n
-            candidates.append((room_swaps, dist_norm - count_norm, i))
+            candidates.append((room_swaps, dist_norm, i))
         if not candidates:
+            print('NO CANDIDATE FOUND')
+            if has_possible:
+                best_possible_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in possible_arr]))
+                return np.array(possible_arr[best_possible_idx], dtype=np.float64)
             return belief[0].copy()
         candidates.sort(key=lambda x: (x[0], x[1]))
         best_idx = candidates[0][2]
@@ -1041,6 +1057,7 @@ class Nav2DRoomsEnv(gym.Env):
                 belief, viewpoint, self.rooms, self.doors, self.door_connections,
                 map_diag, last_move,
                 visited_room_indices=visited_room_indices if self._prior_is_visited is not None else None,
+                possible_locations=self._possible_locations,
             )
             if next_wp is None:
                 break
@@ -1498,6 +1515,10 @@ class Nav2DRoomsEnv(gym.Env):
             prior_flat = self._prior_particles.flatten()
             is_visited_flat = np.array([1.0 if v else 0.0 for v in self._prior_is_visited], dtype=np.float64)
             out.append(np.concatenate([[float(n_prior)], prior_flat, is_visited_flat]))
+        if self._possible_locations is not None:
+            n_possible = len(self._possible_locations)
+            possible_flat = np.array(self._possible_locations, dtype=np.float64).flatten()
+            out.append(np.concatenate([[float(n_possible)], possible_flat]))
         return np.concatenate(out).astype(np.float64)
 
     def is_success(self):
@@ -1670,6 +1691,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._ego_static_cache.clear()
 
             # Prior particles and is_visited (unseen_targ mode; from get_state)
+            prior_end = map_end
             if self.unseen_targ and len(state) >= map_end + 1:
                 n_prior = int(state[map_end])
                 prior_len = 1 + n_prior * 2 + n_prior
@@ -1682,7 +1704,14 @@ class Nav2DRoomsEnv(gym.Env):
                     self._target_seen_this_episode = all(self._prior_is_visited)
                     self._full_static_cache.clear()
                     self._ego_static_cache.clear()
-                    map_end = map_end + prior_len
+                    prior_end = map_end + prior_len
+            # Possible locations (when target unseen; from get_state)
+            if self.unseen_targ and len(state) >= prior_end + 1:
+                n_possible = int(state[prior_end])
+                possible_len = 1 + n_possible * 2
+                if n_possible > 0 and len(state) >= prior_end + possible_len:
+                    possible_flat = state[prior_end + 1 : prior_end + possible_len]
+                    self._possible_locations = [tuple(possible_flat[i * 2 : (i + 1) * 2]) for i in range(n_possible)]
             # Obstacles (manipulation only, after map; when prior not present)
             elif self.is_manipulation and len(state) >= map_end + 1:
                 n_obs = int(state[map_end])
@@ -2008,6 +2037,36 @@ class Nav2DRoomsEnv(gym.Env):
             p0 = full_pixel(np.array(w0))
             p1 = full_pixel(np.array(w1))
             pygame.draw.line(surf, (255, 255, 255), p0, p1, wall_w)
+
+        # Highlight doorway regions: door opening + 1.0 unit in perpendicular direction each side
+        DOORWAY_EXTENT = 1.0
+        for door in self.doors:
+            (d0, d1) = door
+            (dx0, dy0), (dx1, dy1) = d0, d1
+            if abs(dx0 - dx1) < 1e-6:
+                # Vertical door: extend in x (perpendicular)
+                x_lo = min(dx0, dx1) - DOORWAY_EXTENT
+                x_hi = max(dx0, dx1) + DOORWAY_EXTENT
+                y_lo = min(dy0, dy1)
+                y_hi = max(dy0, dy1)
+            else:
+                # Horizontal door: extend in y (perpendicular)
+                x_lo = min(dx0, dx1)
+                x_hi = max(dx0, dx1)
+                y_lo = min(dy0, dy1) - DOORWAY_EXTENT
+                y_hi = max(dy0, dy1) + DOORWAY_EXTENT
+            doorway_rect = ((x_lo, y_lo), (x_hi, y_hi))
+            if not _rect_overlaps_view(doorway_rect):
+                continue
+            p_tl = full_pixel(np.array([x_lo, y_hi]))
+            p_br = full_pixel(np.array([x_hi, y_lo]))
+            x0, x1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+            y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+            rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(surf.get_rect())
+            if rect.width > 0 and rect.height > 0:
+                overlay = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+                overlay.fill((80, 180, 180, 140))  # teal doorway highlight, ~55% opacity
+                surf.blit(overlay, (rect.x, rect.y))
 
         r = max(3, sx // 16)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):

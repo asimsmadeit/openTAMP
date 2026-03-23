@@ -46,9 +46,13 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     prior = _extract_belief_from_state(state)
     is_visited = _extract_prior_is_visited_from_state(state)
     visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
+    possible_locations = _extract_possible_locations_from_state(state)
+    if is_visited is not None and len(is_visited) > 0 and all(is_visited):
+        possible_locations = None
     return Nav2DRoomsEnv.ml_targ_from_belief(
         belief, robot_pos, rooms, doors, door_connections, map_diag, last_move,
         visited_room_indices=visited_room_indices,
+        possible_locations=possible_locations,
     )
 
 
@@ -91,6 +95,30 @@ def _extract_prior_is_visited_from_state(state):
         return None
     is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
     return [bool(v > 0.5) for v in is_visited_flat]
+
+
+def _extract_possible_locations_from_state(state):
+    """Extract possible target locations from full nav_2d state (when unseen_targ).
+    Returns list of (x,y) or None if not present."""
+    state = np.asarray(state, dtype=np.float64)
+    pose_len, rooms, _, _ = _parse_rooms_doors_from_state(state)
+    if len(state) < pose_len + 2 or not rooms:
+        return None
+    map_start = pose_len + 2
+    n_rooms = int(state[pose_len])
+    n_doors = int(state[pose_len + 1])
+    map_end = map_start + n_rooms * 4 + n_doors * 4
+    n_prior = int(state[map_end]) if len(state) > map_end else 0
+    prior_len = 1 + n_prior * 2 + n_prior
+    prior_end = map_end + prior_len
+    if len(state) < prior_end + 1:
+        return None
+    n_possible = int(state[prior_end])
+    possible_len = 1 + n_possible * 2
+    if n_possible <= 0 or len(state) < prior_end + possible_len:
+        return None
+    possible_flat = state[prior_end + 1 : prior_end + possible_len]
+    return [(float(possible_flat[i * 2]), float(possible_flat[i * 2 + 1])) for i in range(n_possible)]
 
 
 class Nav2DBeliefPlnCtx:
