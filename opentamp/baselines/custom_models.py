@@ -976,3 +976,139 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
             actions = actions.squeeze(axis=0)
 
         return actions, states
+
+
+"""
+custom_models_additions.py
+==========================
+Paste the contents of this file at the BOTTOM of custom_models.py.
+
+Adds MetaPolicyFusionExtractor — the feature extractor for the LOF
+meta-policy. Extends PairImageFusionCNNFeatureExtractor to append a
+fsa_dim-dimensional FSA state one-hot to the CNN embedding, making the
+current FSA state visible to the LSTM without touching the CNN weights.
+
+Also documents the correct way to call PairImageFusionCNNFeatureExtractor
+from lof_baseline.py (it already accepts features_dim and img_dim as kwargs,
+so no changes to that class are needed).
+
+Usage in lof_baseline.py
+------------------------
+# Option policies — same extractor as RPPO but scaled up
+policy_kwargs = {
+    'features_extractor_class': PairImageFusionCNNFeatureExtractor,
+    'features_extractor_kwargs': {
+        'features_dim': 384,   # scaled to meet LOF >= OpenPLAN param count
+        'img_dim': 128,        # env default obs_size
+    },
+}
+
+# Meta-policy — same CNN + FSA one-hot appended
+meta_policy_kwargs = {
+    'features_extractor_class': MetaPolicyFusionExtractor,
+    'features_extractor_kwargs': {
+        'features_dim': 384,
+        'img_dim': 128,
+        'fsa_dim': 3,          # |FSA states| = 3 for Nav2D
+    },
+}
+
+Usage in rppo_baseline.py (unchanged — existing call still works)
+-----------------------------------------------------------------
+policy_kwargs = {
+    'features_extractor_class': PairImageFusionCNNFeatureExtractor,
+    'features_extractor_kwargs': {
+        'features_dim': 128,
+        'img_dim': 64,
+    },
+}
+"""
+
+import torch
+import torch.nn as nn
+
+
+class MetaPolicyFusionExtractor(PairImageFusionCNNFeatureExtractor):
+    """
+    Feature extractor for the LOF meta-policy.
+
+    Extends PairImageFusionCNNFeatureExtractor by appending a one-hot
+    encoding of the current FSA state to the CNN embedding. This gives
+    the meta-policy's LSTM direct access to the FSA state without the
+    CNN needing to infer it from pixels.
+
+    The FSA one-hot is the last fsa_dim elements of the observation
+    vector. The CNN only processes the image prefix (first
+    2 * img_channels * img_dim * img_dim elements), matching exactly
+    what PairImageFusionCNNFeatureExtractor expects.
+
+    Parameters
+    ----------
+    observation_space : gymnasium.spaces.Space
+        Passed automatically by SB3. Must have shape
+        (2 * img_channels * img_dim**2 + fsa_dim,).
+    features_dim : int
+        CNN embedding width. Output of PairImageFusionCNN is 2*features_dim,
+        so total output of this extractor is 2*features_dim + fsa_dim.
+        Default 384 (matches LOF option policies).
+    img_dim : int
+        Square image side length. Default 128 (Nav2DRoomsEnv obs_size).
+    fsa_dim : int
+        Number of FSA states. Default 3 (q0, q1, q2 for Nav2D).
+
+    Output shape
+    ------------
+    (B, 2 * features_dim + fsa_dim)
+    e.g. features_dim=384, fsa_dim=3 → (B, 771)
+
+    Note on _features_dim
+    ----------------------
+    SB3 reads self._features_dim to wire the LSTM input size. We override
+    it here to reflect the true output width including the FSA one-hot.
+    """
+
+    def __init__(
+        self,
+        observation_space,
+        features_dim: int = 384,
+        img_dim: int = 128,
+        fsa_dim: int = 3,
+        img_channels: int = 3,
+    ):
+        # Initialise parent with the image-only observation space.
+        # We pass the full observation_space so SB3 infers the correct
+        # input shape; the parent's forward() is overridden below to
+        # only read the image prefix.
+        super().__init__(
+            observation_space,
+            features_dim=features_dim,
+            img_dim=img_dim,
+        )
+        self.fsa_dim  = fsa_dim
+        self._img_pixels = img_channels * img_dim * img_dim  # per image
+
+        # Override _features_dim so SB3 wires LSTM input correctly:
+        # parent outputs 2*features_dim; we add fsa_dim on top.
+        self._features_dim = 2 * features_dim + fsa_dim
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+        """
+        Parameters
+        ----------
+        observations : torch.Tensor
+            Shape (B, 2 * img_channels * img_dim**2 + fsa_dim).
+            Layout: [map_CHW_flat | ego_CHW_flat | fsa_one_hot].
+
+        Returns
+        -------
+        torch.Tensor shape (B, 2 * features_dim + fsa_dim)
+        """
+        # Split image prefix and FSA one-hot
+        img_prefix = observations[:, : 2 * self._img_pixels]   # (B, 2*C*H*W)
+        fsa_hot    = observations[:, -self.fsa_dim:].float()    # (B, fsa_dim)
+
+        # Run parent CNN on image prefix only
+        cnn_emb = super().forward(img_prefix)   # (B, 2*features_dim)
+
+        # Concatenate and return
+        return torch.cat([cnn_emb, fsa_hot], dim=-1)  # (B, 2*fd + fsa_dim)
