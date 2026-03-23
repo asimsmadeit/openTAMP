@@ -59,10 +59,10 @@
     ],
     "eff": [
       {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 12]},
-      {"type": "RobotAtVantage", "args": ["?robot", "?vantage_room"], "active_timesteps": [12, 12]},
+      {"type": "RobotAtVantagePermissive", "args": ["?robot", "?vantage_room"], "active_timesteps": [12, 12]},
       {"type": "~RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [15, 19]},
       {"type": "RobotInRoom", "args": ["?robot", "?other_room"], "active_timesteps": [15, 19]},
-      {"type": "~RobotAtVantage", "args": ["?robot", "?vantage_room"], "active_timesteps": [19, 19]},
+      {"type": "~RobotAtVantagePermissive", "args": ["?robot", "?vantage_room"], "active_timesteps": [19, 19]},
       {"type": "RobotAtVantage", "args": ["?robot", "?vantage_other"], "active_timesteps": [19, 19]},
       {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
     ],

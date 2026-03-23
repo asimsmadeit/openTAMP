@@ -602,7 +602,7 @@ class Nav2DRoomsEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
 
     @staticmethod
-    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None):
+    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None, target_seen=False, true_target=None):
         """Pick best target from belief: optimize (density fraction) - (heuristic distance fraction).
         Uses heuristic path distance through rooms/doors. Room constraint: if robot's room has >5%
         of particles, only consider particles in that room. Single source of truth for plan_logic
@@ -611,9 +611,10 @@ class Nav2DRoomsEnv(gym.Env):
         When changing rooms (room swap): if visited_room_indices is provided and not all rooms have
         been visited, only consider particles in unvisited rooms.
 
-        When possible_locations is provided (and target not yet seen): only consider belief particles
-        that are within POSSIBLE_LOC_THRESHOLD of at least one possible_location. Ensures ml_targ
-        stays among valid target spawn positions."""
+        Eligibility: belief particles must be within POSSIBLE_LOC_THRESHOLD of an anchor.
+        - When target_seen and true_target provided: use true_target as anchor (candidates around true target).
+        - When possible_locations provided (target not seen): use possible_locations as anchors.
+        - Otherwise: all particles eligible."""
         if belief is None or len(belief) == 0:
             return None
         belief = np.asarray(belief, dtype=np.float64)
@@ -647,6 +648,7 @@ class Nav2DRoomsEnv(gym.Env):
         unvisited_rooms = None
         if restrict_to_unvisited:
             unvisited_rooms = set(range(len(rooms))) - set(visited_room_indices)
+        true_target_room_idx = room_of(true_target) if true_target is not None else None
 
         last_move = np.asarray(last_move, dtype=np.float64).flatten() if last_move is not None else np.zeros(2)
         n_last = np.linalg.norm(last_move) + 1e-9
@@ -656,13 +658,18 @@ class Nav2DRoomsEnv(gym.Env):
                 return float(np.linalg.norm(targ - robot_pos))
             return _heuristic_dist_rooms(robot_pos, targ, rooms, doors, door_connections)
 
-        possible_arr = np.array(possible_locations, dtype=np.float64) if possible_locations else None
-        has_possible = possible_arr is not None and len(possible_arr) > 0
+        # Eligibility anchors: when target_seen use true_target; else use possible_locations
+        if target_seen and true_target is not None:
+            elig_arr = np.array([true_target], dtype=np.float64)
+            has_elig = True
+        else:
+            elig_arr = np.array(possible_locations, dtype=np.float64) if possible_locations else None
+            has_elig = elig_arr is not None and len(elig_arr) > 0
 
         candidates = []
         for i in range(n):
-            if has_possible:
-                min_d = np.min(np.linalg.norm(possible_arr - belief[i], axis=1))
+            if has_elig:
+                min_d = np.min(np.linalg.norm(elig_arr - belief[i], axis=1))
                 if min_d > POSSIBLE_LOC_THRESHOLD:
                     continue
             if must_stay_in_room and robot_room_idx is not None:
@@ -670,7 +677,9 @@ class Nav2DRoomsEnv(gym.Env):
                     continue
             targ_room_idx = room_of(belief[i])
             if restrict_to_unvisited and unvisited_rooms is not None and targ_room_idx not in unvisited_rooms:
-                continue
+                # Exception: if true target is in this visited room, allow candidates (we know target is there)
+                if true_target_room_idx != targ_room_idx:
+                    continue
             room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
             dist_to_robot = heuristic_dist_to_robot(belief[i])
             dist_norm = dist_to_robot / map_diag
@@ -678,10 +687,9 @@ class Nav2DRoomsEnv(gym.Env):
             count_norm = np.sum(dists <= BELIEF_RADIUS) / n
             candidates.append((room_swaps, dist_norm, i))
         if not candidates:
-            print('NO CANDIDATE FOUND')
-            if has_possible:
-                best_possible_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in possible_arr]))
-                return np.array(possible_arr[best_possible_idx], dtype=np.float64)
+            if has_elig:
+                best_elig_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in elig_arr]))
+                return np.array(elig_arr[best_elig_idx], dtype=np.float64)
             return belief[0].copy()
         candidates.sort(key=lambda x: (x[0], x[1]))
         best_idx = candidates[0][2]
@@ -998,7 +1006,9 @@ class Nav2DRoomsEnv(gym.Env):
         )
 
     def _point_in_view_from(self, point, viewpoint):
-        """True if point is within view_range of viewpoint (Euclidean, no wall occlusion)."""
+        """True if point is within view_range of viewpoint AND in same room (walls block vision)."""
+        if not self._in_same_room(np.asarray(point), np.asarray(viewpoint)):
+            return False
         return float(np.linalg.norm(np.asarray(point) - np.asarray(viewpoint))) <= self.view_range
 
     def _build_waypoint_search_path(self):
@@ -1014,12 +1024,21 @@ class Nav2DRoomsEnv(gym.Env):
 
         viewpoint = self._state.copy()
         n_particles = len(self._prior_particles)
+        view_range_sq = self.view_range ** 2
+
+        def _particle_visible(i):
+            """Particle i is visible from viewpoint: same room and within view_range."""
+            return (self._in_same_room(self._prior_particles[i], viewpoint) and
+                    np.sum((self._prior_particles[i] - viewpoint) ** 2) < view_range_sq)
+
         # Belief = particles not in view through the path (unseen)
         seen_mask = np.zeros(n_particles, dtype=bool)
-        seen_mask |= np.sum((self._prior_particles - viewpoint) ** 2, axis=1) < (self.view_range ** 2)
+        for i in range(n_particles):
+            if _particle_visible(i):
+                seen_mask[i] = True
 
         # (1) If target seen at start: concentrate to true target, path = [target]
-        if np.linalg.norm(self._target - viewpoint) <= self.view_range:
+        if self._point_in_view_from(self._target, viewpoint):
             self._waypoint_search_path = [self._target.copy()]
             self._waypoint_path_tail = [0.0]
             self._active_waypoint_idx = 0
@@ -1062,7 +1081,7 @@ class Nav2DRoomsEnv(gym.Env):
             if next_wp is None:
                 break
             # If target now in view from next_wp, we can go to target next
-            if np.linalg.norm(self._target - next_wp) <= self.view_range:
+            if self._point_in_view_from(self._target, next_wp):
                 path.append(next_wp.copy())
                 path.append(self._target.copy())
                 break
@@ -1072,7 +1091,9 @@ class Nav2DRoomsEnv(gym.Env):
                 visited_room_indices.add(ri)
             last_move = next_wp - viewpoint
             viewpoint = next_wp.copy()
-            seen_mask |= np.sum((self._prior_particles - viewpoint) ** 2, axis=1) < (self.view_range ** 2)
+            for i in range(n_particles):
+                if self._in_same_room(self._prior_particles[i], viewpoint) and np.sum((self._prior_particles[i] - viewpoint) ** 2) < view_range_sq:
+                    seen_mask[i] = True
 
         if len(path) == 0 or np.linalg.norm(path[-1] - self._target) > 1e-6:
             path.append(self._target.copy())
@@ -1188,7 +1209,8 @@ class Nav2DRoomsEnv(gym.Env):
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
                 dist_sq = np.sum(diff ** 2, axis=1)
-                self._prior_is_visited = [d < view_range_sq for d in dist_sq]
+                same_room = np.array([self._in_same_room(p, self._state) for p in self._prior_particles])
+                self._prior_is_visited = [(d < view_range_sq and sr) for d, sr in zip(dist_sq, same_room)]
                 self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
@@ -1239,7 +1261,8 @@ class Nav2DRoomsEnv(gym.Env):
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
                 dist_sq = np.sum(diff ** 2, axis=1)
-                self._prior_is_visited = [d < view_range_sq for d in dist_sq]
+                same_room = np.array([self._in_same_room(p, self._state) for p in self._prior_particles])
+                self._prior_is_visited = [(d < view_range_sq and sr) for d, sr in zip(dist_sq, same_room)]
                 self._target_seen_this_episode = False
             else:
                 self._possible_locations = None
@@ -1410,18 +1433,20 @@ class Nav2DRoomsEnv(gym.Env):
                 success = success and not self._ever_hit_wall
             reward = wall_penalty_this_step
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
+            # Target and particles only visible when in same room (walls block vision)
             if self.unseen_targ and (self._prior_particles is None or self._prior_is_visited is None):
-                if np.linalg.norm(self._target - self._state) < self.view_range:
+                if self._point_in_view_from(self._target, self._state):
                     self._target_seen_this_episode = True
             if self.unseen_targ and self._prior_particles is not None and self._prior_is_visited is not None:
                 view_range_sq = self.view_range ** 2
                 unseen_idx = [i for i in range(len(self._prior_is_visited)) if not self._prior_is_visited[i]]
                 for i in unseen_idx:
-                    d = self._prior_particles[i] - self._state
-                    if d[0] * d[0] + d[1] * d[1] < view_range_sq:
-                        self._prior_is_visited[i] = True
-                        reward += 5/ len(self._prior_particles)
-                targ_in_view = np.linalg.norm(self._target - self._state) < self.view_range
+                    if self._in_same_room(self._prior_particles[i], self._state):
+                        d = self._prior_particles[i] - self._state
+                        if d[0] * d[0] + d[1] * d[1] < view_range_sq:
+                            self._prior_is_visited[i] = True
+                            reward += 5/ len(self._prior_particles)
+                targ_in_view = self._point_in_view_from(self._target, self._state)
                 if targ_in_view and not self._target_seen_this_episode:
                     self._target_seen_this_episode = True
                     num_unseen = sum(1 for v in self._prior_is_visited if not v)
@@ -1932,10 +1957,9 @@ class Nav2DRoomsEnv(gym.Env):
             self._ego_static_cache[cache_key] = self._build_ego_static_surface(sx, room)
         screen.blit(self._ego_static_cache[cache_key], (0, 0))
 
-        # Target (only when within agent's view cone, i.e. within view_range)
+        # Target (only when in same room and within view_range - walls block vision)
         r = max(3, sx // 16)
-        targ_dist = float(np.linalg.norm(self._target - self._state))
-        if targ_dist <= self.view_range and _rect_contains_point((view_lo, view_hi), self._target):
+        if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
             pt = ego_pixel(self._target)
             if self.is_manipulation:
                 pygame.draw.circle(screen, (40, 180, 40), pt, r)
@@ -2068,21 +2092,7 @@ class Nav2DRoomsEnv(gym.Env):
                 overlay.fill((80, 180, 180, 140))  # teal doorway highlight, ~55% opacity
                 surf.blit(overlay, (rect.x, rect.y))
 
-        r = max(3, sx // 16)
-        if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
-            # Prior particles: render all, including those outside 25x25 (they appear at edge)
-            self._draw_prior_on_surface(surf, full_pixel, size=sx, view_bounds=None)
-
-        if not self.unseen_targ and _rect_contains_point((view_lo, view_hi), self._target):
-            pt = full_pixel(self._target)
-            if self.is_manipulation:
-                pygame.draw.circle(surf, (40, 180, 40), pt, r)
-                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(surf, (0, 150, 0), pt, max(1, r // 3))
-            else:
-                pygame.draw.circle(surf, (200, 40, 40), pt, r)
-                pygame.draw.circle(surf, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(surf, (255, 0, 0), pt, max(1, r // 3))
+        # Target and prior drawn dynamically in _render_full_map (depend on robot pos for same-room)
         return surf
 
     def _render_full_map(self, size=None):
@@ -2141,6 +2151,24 @@ class Nav2DRoomsEnv(gym.Env):
 
         if self.is_manipulation:
             self._draw_arm_on_surface(screen, full_pixel, line_w=2)
+
+        # Target and prior: drawn dynamically each frame (same-room check depends on current robot pos)
+        r = max(3, sx // 16)
+        half_extent = MAP_VIEW_EXTENT / 2
+        view_lo = (MAP_CENTER - half_extent, MAP_CENTER - half_extent)
+        view_hi = (MAP_CENTER + half_extent, MAP_CENTER + half_extent)
+        if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
+            self._draw_prior_on_surface(screen, full_pixel, size=sx, view_bounds=None)
+        if not self.unseen_targ and self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
+            pt = full_pixel(self._target)
+            if self.is_manipulation:
+                pygame.draw.circle(screen, (40, 180, 40), pt, r)
+                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
+            else:
+                pygame.draw.circle(screen, (200, 40, 40), pt, r)
+                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
 
         return _surface_to_array(screen)
 

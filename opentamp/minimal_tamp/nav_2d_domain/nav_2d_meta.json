@@ -25,6 +25,7 @@
     "DoorConnectsVantages": ["Door", "VantagePoint", "VantagePoint"],
     "VantageInRoom": ["VantagePoint", "Room"],
     "RobotAtVantage": ["Robot", "VantagePoint"],
+    "RobotAtVantagePermissive": ["Robot", "VantagePoint"],
     "AtRoomCenter": ["Robot", "Room"]
   }
 }

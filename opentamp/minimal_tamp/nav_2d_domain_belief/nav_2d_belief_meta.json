@@ -66,6 +66,10 @@
       "Robot",
       "VantagePoint"
     ],
+    "RobotAtVantagePermissive": [
+      "Robot",
+      "VantagePoint"
+    ],
     "AtRoomCenter": [
       "Robot",
       "Room"

@@ -47,12 +47,16 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     is_visited = _extract_prior_is_visited_from_state(state)
     visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
     possible_locations = _extract_possible_locations_from_state(state)
-    if is_visited is not None and len(is_visited) > 0 and all(is_visited):
+    target_seen = is_visited is not None and len(is_visited) > 0 and all(is_visited)
+    if target_seen:
         possible_locations = None
+    true_target = state[2:4].copy() if len(state) >= 4 else None
     return Nav2DRoomsEnv.ml_targ_from_belief(
         belief, robot_pos, rooms, doors, door_connections, map_diag, last_move,
         visited_room_indices=visited_room_indices,
         possible_locations=possible_locations,
+        target_seen=target_seen,
+        true_target=true_target,
     )
 
 
@@ -260,12 +264,14 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             )
 
         def _door_vantage_points(door):
+            """Two points 0.5 from door center each side, 1.0 apart total."""
             (dx0, dy0), (dx1, dy1) = door
             cx = (dx0 + dx1) / 2.0
             cy = (dy0 + dy1) / 2.0
+            half = 0.5
             if abs(dx1 - dx0) < 1e-8:
-                return ([cx + 1.0, cy], [cx - 1.0, cy])
-            return ([cx, cy + 1.0], [cx, cy - 1.0])
+                return ([cx + half, cy], [cx - half, cy])
+            return ([cx, cy + half], [cx, cy - half])
 
         for di, door in enumerate(doors):
             (dx0, dy0), (dx1, dy1) = door

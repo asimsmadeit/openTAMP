@@ -182,35 +182,48 @@ class ParagraphExplainsThesis(ExprPredicate):
         return hello_agree
     
 class RobotAtVantage(ExprPredicate):
-    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        # NOTE: Below line is for debugging purposes only, should be commented out
-        # and line below should be commented in
-        # self._debug = True
-        # self._debug = debug
+    """Robot exactly at vantage point (used for arrival at other-room vantage)."""
 
-        # if self._debug:
-        #     self._env.SetViewer("qtcoin")
-        # self._env = env
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot, self.vantage) = params
         attr_inds = OrderedDict(
             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
             (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
         )
-        # self._param_to_body = {
-        #     self.rp: self.lazy_spawn_or_body(self.rp, self.rp.name, self.rp.geom),
-        #     self.targ: self.lazy_spawn_or_body(
-        #         self.targ, self.targ.name, self.targ.geom
-        #     ),
-        # }
-
-        # INCONTACT_COEFF = 1e1
         A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
         b = np.zeros((2,1))
         dummy_expr = AffExpr(A, b)
-        val = np.zeros((2, 1)) # output of fcn should be zero
-        # val = np.zeros((1, 1))
+        val = np.zeros((2, 1))
         e = EqExpr(dummy_expr, val)
         super(RobotAtVantage, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+
+
+class RobotAtVantagePermissive(ExprPredicate):
+    """Robot within box (0.3 per coordinate) of door vantage on current-room side.
+    Used when approaching the door from current room; other-room vantage stays strict."""
+    DOOR_VANTAGE_BOX_HALF = 0.3  # within 0.3 in each coordinate of the door vantage
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+            (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        a = self.DOOR_VANTAGE_BOX_HALF
+        A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((4, 1)) * a
+        e = LEqExpr(dummy_expr, val)
+        super(RobotAtVantagePermissive, self).__init__(
             name,
             e,
             attr_inds,
