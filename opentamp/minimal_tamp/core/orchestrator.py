@@ -276,8 +276,8 @@ class TAMPOrchestrator:
             p.start()
             procs.append(p)
             
-        # Wait for Train
-        self._wait_until(self.config.time_before_train, "Training")
+        # Wait for Train (scheduled time or all policy train buffers full)
+        self._wait_until_training_phase()
         
         # Freeze normalization updates across all datasets at train start
         # try:
@@ -394,6 +394,64 @@ class TAMPOrchestrator:
             seconds = int(remaining % 60)
             print(f"Waiting for {phase_name}: {minutes}m {seconds}s remaining...")
             time.sleep(min(10, remaining))
+
+    def _train_buffer_capacity(self, ds: ThreadSafeDataset) -> int:
+        """Effective train ring capacity (matches ThreadSafeDataset write path)."""
+        try:
+            ds._attach_arrays_if_needed()
+            if ds._state_arr is not None:
+                return int(ds._state_arr.shape[0])
+        except Exception:
+            pass
+        return int(ds.max_size)
+
+    def _all_shared_train_buffers_full(self) -> bool:
+        """True when every shared policy dataset's train buffer has reached capacity."""
+        if not self.shared_datasets:
+            return False
+        for ds in self.shared_datasets.values():
+            cap = self._train_buffer_capacity(ds)
+            if int(ds._filled_train.value) < cap:
+                return False
+        return True
+
+    def _wait_until_training_phase(self):
+        """
+        Block until the scheduled training start time, or until all shared train buffers are full
+        (whichever comes first), then start TrainServer processes.
+        """
+        target = self.config.time_before_train
+        phase_name = "Training"
+        while True:
+            elapsed = time.time() - self.start_time
+            if elapsed >= target:
+                print(f"Starting {phase_name}: reached time_before_train ({target}s elapsed).")
+                break
+            if self._all_shared_train_buffers_full():
+                saved = target - elapsed
+                fills = [
+                    f"{name}={int(ds._filled_train.value)}/{self._train_buffer_capacity(ds)}"
+                    for name, ds in self.shared_datasets.items()
+                ]
+                print(
+                    f"[Orchestrator] Breaking early: all train buffers full before "
+                    f"time_before_train ({elapsed:.1f}s of {target}s; ~{saved:.1f}s saved). "
+                    f"Buffers: {', '.join(fills)}"
+                )
+                print(f"Starting {phase_name} (early buffer trigger).")
+                break
+            remaining = target - elapsed
+            minutes = int(remaining // 60)
+            seconds = int(remaining % 60)
+            fills = []
+            for name, ds in self.shared_datasets.items():
+                cap = self._train_buffer_capacity(ds)
+                fills.append(f"{name}={int(ds._filled_train.value)}/{cap}")
+            print(
+                f"Waiting for {phase_name}: {minutes}m {seconds}s remaining "
+                f"(or all buffers full: {', '.join(fills)})..."
+            )
+            time.sleep(min(10.0, remaining, max(0.1, target - elapsed)))
 
     def run_planning_phase(self):
         """Execute the planning-only phase."""
