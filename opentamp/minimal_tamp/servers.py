@@ -559,7 +559,6 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     earliest_hl_selected_objects = hl_selected_objects
         elif current_action_start_pre_failed and new_pre_ok is not None and (new_pre_ok):
             current_action_start_pre_failed = False
-            current_action_start_timestep = None
 
         # (1) Count postcond truths since last action change
         if action_changed:

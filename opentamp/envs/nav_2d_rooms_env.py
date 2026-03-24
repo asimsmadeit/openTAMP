@@ -1637,7 +1637,7 @@ class Nav2DRoomsEnv(gym.Env):
 
         cond = {
             "navigate_to_other_room": {
-                "pre": lambda hl_param: _no_wall_collision() and True,
+                "pre": lambda hl_param: _no_wall_collision(),
                 "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _in_other_room(prev_state),
             },
             "nav_to_targ_and_observe": {
