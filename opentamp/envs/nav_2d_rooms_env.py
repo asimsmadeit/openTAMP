@@ -806,9 +806,9 @@ class Nav2DRoomsEnv(gym.Env):
         # Prior: 5000 particles, draw all for rendering
         self._prior_particles = None  # (5000, 2) when unseen_targ
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
-        # Waypoint search path: always built at episode start (nav mode); waypoint_reward flag controls reward use
+        # Waypoint search path: built at episode start only when waypoint_reward (nav mode)
         self._waypoint_search_path = None  # list of (x,y) waypoints
-        self._waypoint_path_tail = None  # tail distances for reward
+        self._waypoint_path_tail = None  # tail distances for reward / optimal-step metric
         self._active_waypoint_idx = 0
         self._episode_start_state = None  # robot pos at episode start (for path length metric)
         self._step_at_success = None  # step count when first succeeded (for steps-to-optimal metric)
@@ -1014,10 +1014,14 @@ class Nav2DRoomsEnv(gym.Env):
         return float(np.linalg.norm(np.asarray(point) - np.asarray(viewpoint))) <= self.view_range
 
     def _build_waypoint_search_path(self):
-        """Build search path at episode start (always for nav mode).
-        Belief: (1) if target seen at start -> path=[target]; (2) else -> use particles not in view.
-        Path = sequence of ml_locations (from _ml_targ_from_belief) until target in view, then target.
-        waypoint_reward flag controls whether this path is used for reward."""
+        """Build belief-based waypoint path when waypoint_reward is enabled (reward, get_next_waypoint, metrics).
+        Clears path state and returns immediately if waypoint_reward is False. Otherwise: (1) target seen at
+        start -> path=[target]; (2) else iterate ml_targ_from_belief until target in view, then target."""
+        if not self.waypoint_reward:
+            self._waypoint_search_path = None
+            self._waypoint_path_tail = None
+            self._active_waypoint_idx = 0
+            return
         if not self.unseen_targ or self._prior_particles is None or len(self._prior_particles) == 0:
             self._waypoint_search_path = [self._target.copy()]
             self._waypoint_path_tail = [0.0]
@@ -1129,8 +1133,8 @@ class Nav2DRoomsEnv(gym.Env):
         return dist_to_next + tail
 
     def get_next_waypoint(self):
-        """Return the next waypoint (x, y) for the policy to hit, in all cases.
-        Uses the waypoint search path when built; otherwise returns the target.
+        """Return the next waypoint (x, y) for the policy. Uses _waypoint_search_path when
+        waypoint_reward is enabled and a path was built; otherwise returns the target.
         Path index advances in step() via _compute_waypoint_potential(advance=True)."""
         if (
             self._waypoint_search_path is not None
@@ -1315,7 +1319,11 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             prev_dist = self._cached_heuristic_dist
         prev_waypoint_potential = None
-        if not self.is_manipulation and self._waypoint_search_path is not None:
+        if (
+            self.waypoint_reward
+            and not self.is_manipulation
+            and self._waypoint_search_path is not None
+        ):
             prev_waypoint_potential = self._compute_waypoint_potential(self._state.copy(), advance=False)
 
         self._prev_state = self._state.copy()
@@ -1455,14 +1463,10 @@ class Nav2DRoomsEnv(gym.Env):
                     reward += 5/ len(self._prior_particles) * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
-            # Distance reward: waypoint progression (when flag set) or heuristic distance
-            # Always advance waypoint index when path exists so get_next_waypoint() stays correct
+            # Distance reward: waypoint progression potential or heuristic distance to target
             if prev_waypoint_potential is not None:
                 curr_waypoint_potential = self._compute_waypoint_potential(self._state, advance=True)
-                if self.waypoint_reward:
-                    reward += prev_waypoint_potential - curr_waypoint_potential
-                else:
-                    reward += prev_dist - curr_dist_heuristic
+                reward += prev_waypoint_potential - curr_waypoint_potential
             else:
                 reward += prev_dist - curr_dist_heuristic
             if success and not self._success_bonus_given:
@@ -1481,14 +1485,16 @@ class Nav2DRoomsEnv(gym.Env):
         if terminated:
             self._last_episode_success = self._ever_succeeded
             self._last_episode_final_dist = float(curr_dist)
-            # Steps to success (or max_steps if not succeeded) minus optimal steps along waypoint path
+            # Steps to success (or max_steps if not succeeded) minus optimal steps (waypoint path if built, else heuristic)
             steps_to_success = (
                 self._step_at_success if self._ever_succeeded else self.max_steps
             )
             if self._episode_start_state is not None:
                 if (
-                    self._waypoint_search_path is not None
+                    self.waypoint_reward
+                    and self._waypoint_search_path is not None
                     and len(self._waypoint_search_path) > 0
+                    and self._waypoint_path_tail is not None
                 ):
                     path_length = float(
                         np.linalg.norm(
@@ -1571,7 +1577,8 @@ class Nav2DRoomsEnv(gym.Env):
                 else self._step_count
             )
             if (
-                self._waypoint_search_path is not None
+                self.waypoint_reward
+                and self._waypoint_search_path is not None
                 and len(self._waypoint_search_path) > 0
                 and self._waypoint_path_tail is not None
             ):
