@@ -139,11 +139,11 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
             })
 
         def _door_vantage_points(door):
-            """Two points 0.5 from door center each side, 1.0 apart total."""
+            """Two points 1.0 from door center each side, 2.0 apart total."""
             (dx0, dy0), (dx1, dy1) = door
             cx = (dx0 + dx1) / 2.0
             cy = (dy0 + dy1) / 2.0
-            half = 0.5
+            half = 1.0
             if abs(dx1 - dx0) < 1e-8:  # vertical door
                 return ([cx + half, cy], [cx - half, cy])
             else:  # horizontal door

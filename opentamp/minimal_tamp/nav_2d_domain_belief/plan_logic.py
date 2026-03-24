@@ -12,7 +12,46 @@ from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
     _point_to_room_name,
 )
 
-CLOSE_THRESHOLD = 2.0
+# Match Nav2DRoomsEnv default view_range for same-room + radius visibility.
+VIEW_RANGE = 2.0
+
+
+def _in_same_room_points(p1, p2, rooms):
+    """Match Nav2DRoomsEnv._in_same_room: both points inside the same room rectangle."""
+    if not rooms:
+        return True
+    p1 = np.asarray(p1, dtype=np.float64).flatten()
+    p2 = np.asarray(p2, dtype=np.float64).flatten()
+    for room in rooms:
+        if _rect_contains_point(room, p1) and _rect_contains_point(room, p2):
+            return True
+    return False
+
+
+def _target_observable_from_robot(robot_pos, target_pos, rooms, view_range):
+    """Match Nav2DRoomsEnv._point_in_view_from (target): same room and within view_range."""
+    robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
+    target_pos = np.asarray(target_pos, dtype=np.float64).flatten()
+    if not _in_same_room_points(robot_pos, target_pos, rooms):
+        return False
+    return float(np.linalg.norm(robot_pos - target_pos)) <= float(view_range)
+
+
+def _same_room_mask_robot_particles(robot_pos, particles, rooms):
+    """(n,) bool: particle i in same room as robot. If rooms is empty, all True."""
+    if not rooms:
+        return np.ones(len(particles), dtype=bool)
+    robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
+    particles = np.asarray(particles, dtype=np.float64)
+    n = len(particles)
+    out = np.zeros(n, dtype=bool)
+    for room in rooms:
+        if not _rect_contains_point(room, robot_pos):
+            continue
+        for i in range(n):
+            if _rect_contains_point(room, particles[i]):
+                out[i] = True
+    return out
 
 
 def _visited_room_indices_from_prior(prior_particles, is_visited, rooms):
@@ -142,22 +181,30 @@ class Nav2DBeliefPlnCtx:
         }
 
 
-def _update_belief(belief, robot_pos, target_pos, rng=None):
-    """Update belief: when close to target, collapse to target; else resample from particles NOT close to target."""
+def _update_belief(belief, robot_pos, target_pos, rng=None, rooms=None, view_range=None):
+    """Update belief: collapse to true target only if observable (same room + within view_range, like env).
+    Else resample from particles not currently visible from the robot (same rule as env is_visited)."""
     if belief is None or len(belief) == 0:
         return belief
     rng = rng or np.random.default_rng()
-    dist = np.linalg.norm(robot_pos - target_pos)
-    if dist < CLOSE_THRESHOLD:
+    vr = float(view_range) if view_range is not None else float(VIEW_RANGE)
+    robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
+    target_pos = np.asarray(target_pos, dtype=np.float64).flatten()
+    belief = np.asarray(belief, dtype=np.float64)
+
+    if _target_observable_from_robot(robot_pos, target_pos, rooms or [], vr):
         n = len(belief)
         new_belief = np.tile(target_pos, (n, 1)).astype(np.float64)
     else:
-        # Resample: bootstrap from particles not close ROBOT
-        dists_to_targ = np.linalg.norm(belief - robot_pos, axis=1)
-        far_mask = dists_to_targ >= CLOSE_THRESHOLD
+        # Match env step: particle visible iff same room and dist_sq < view_range_sq
+        view_range_sq = vr * vr
+        same = _same_room_mask_robot_particles(robot_pos, belief, rooms or [])
+        dists_sq = np.sum((belief - robot_pos) ** 2, axis=1)
+        visible = same & (dists_sq < view_range_sq)
+        far_mask = ~visible
         far_particles = belief[far_mask]
         if len(far_particles) == 0:
-            far_particles = belief  # fallback if all particles are close
+            far_particles = belief
         idx = rng.integers(0, len(far_particles), size=len(belief))
         new_belief = far_particles[idx].copy()
 
@@ -192,6 +239,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         state = np.asarray(pln_ctx.state, dtype=np.float64)
         if len(state) < 4:
             return
+        _, rooms, _, _ = _parse_rooms_doors_from_state(state)
 
         # Restrict belief to unseen particles only (subsample from unseen when building from state)
         if hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
@@ -212,9 +260,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             hasattr(pln_ctx, "belief")
             and pln_ctx.belief is not None
             and len(pln_ctx.belief) > 0
-            and np.linalg.norm(robot_pos - true_target) < CLOSE_THRESHOLD
+            and _target_observable_from_robot(robot_pos, true_target, rooms, VIEW_RANGE)
         ):
-            pln_ctx.belief = _update_belief(pln_ctx.belief, robot_pos, true_target, self._rng)
+            pln_ctx.belief = _update_belief(
+                pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
+            )
             pln_ctx.state = pln_ctx.state.copy()
             pln_ctx.state[2:4] = true_target
             state = pln_ctx.state
@@ -236,7 +286,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 if key in plan_attrs:
                     obj[attr] = plan_attrs[key]
 
-        _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
+        _, _, doors, door_connections = _parse_rooms_doors_from_state(state)
         if not rooms:
             return
 
@@ -264,11 +314,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             )
 
         def _door_vantage_points(door):
-            """Two points 0.5 from door center each side, 1.0 apart total."""
+            """Two points 1.0 from door center each side, 2.0 apart total."""
             (dx0, dy0), (dx1, dy1) = door
             cx = (dx0 + dx1) / 2.0
             cy = (dy0 + dy1) / 2.0
-            half = 0.5
+            half = 1.0
             if abs(dx1 - dx0) < 1e-8:
                 return ([cx + half, cy], [cx - half, cy])
             return ([cx, cy + half], [cx, cy - half])
@@ -313,18 +363,23 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             preds.append({"type": "TargetInRoom", "args": ["ml_targ", targ_room]})
 
     def env_step(self, pln_ctx, plan, a_num):
-        """Update belief after refinement step; assume target at ml_targ."""
+        """Update belief after refinement step using true target in pln_ctx.state (matches env visibility)."""
         if not hasattr(pln_ctx, "belief") or pln_ctx.belief is None:
             return pln_ctx
         action = plan.actions[a_num]
         ts = action.active_timesteps
         rob = plan.params.get("rob")
-        ml_targ = plan.params.get("ml_targ")
-        if rob is None or ml_targ is None:
+        if rob is None:
+            return pln_ctx
+        state_vec = np.asarray(pln_ctx.state, dtype=np.float64)
+        if len(state_vec) < 4:
             return pln_ctx
         robot_pos = rob.pose[:, ts[1]].flatten()
-        target_pos = ml_targ.value[:, 0].flatten()
-        pln_ctx.belief = _update_belief(pln_ctx.belief, robot_pos, target_pos, self._rng)
+        true_target = state_vec[2:4]
+        _, rooms, _, _ = _parse_rooms_doors_from_state(pln_ctx.state)
+        pln_ctx.belief = _update_belief(
+            pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
+        )
         new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, robot_pos, pln_ctx.state)
         pln_ctx
         if new_ml_targ is not None:
@@ -332,8 +387,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         return pln_ctx
 
     def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited):
-        """Update belief after rollout step; use TRUE target from env state.
-        If target was seen at ANY step in the rollout (robot close to target), use that for collapse."""
+        """Update belief after rollout step; use true target from visited states.
+        If the target was observable at any step (same room and within view range), use that pose for collapse."""
         if not states_visited or not hasattr(pln_ctx, "belief") or pln_ctx.belief is None:
             return pln_ctx
         last_state = np.asarray(states_visited[-1], dtype=np.float64)
@@ -341,15 +396,18 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return pln_ctx
         robot_pos = last_state[:2]
         true_target = last_state[2:4]
-        # If we saw the target at any step, use that step to trigger collapse
+        _, rooms, _, _ = _parse_rooms_doors_from_state(pln_ctx.state)
+        # If target was observable at any step (same room + view range), use that pose for collapse
         for state in states_visited:
             s = np.asarray(state, dtype=np.float64)
             if len(s) >= 4:
                 rp, tt = s[:2], s[2:4]
-                if np.linalg.norm(rp - tt) < CLOSE_THRESHOLD:
+                if _target_observable_from_robot(rp, tt, rooms, VIEW_RANGE):
                     robot_pos, true_target = rp, tt
                     break
-        pln_ctx.belief = _update_belief(pln_ctx.belief, robot_pos, true_target, self._rng)
+        pln_ctx.belief = _update_belief(
+            pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
+        )
         last_move = (
             (last_state[:2] - np.asarray(states_visited[-2][:2], dtype=np.float64))
             if len(states_visited) >= 2

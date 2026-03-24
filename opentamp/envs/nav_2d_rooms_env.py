@@ -8,7 +8,7 @@ Map is defined by:
 Default: two rooms (2.5,4.5)-(6.5,8.5) and (6.5,4.5)-(10.5,8.5), door at (6.5,5.5)-(6.5,6.5).
 
 Observation: concatenation of [room-centered ego map, world-centered map view].
-Left: 5x5 room-centered view (swaps when agent changes rooms), view circle in faint yellow. Right: fixed world map.
+Left: 5x5 room-centered view (swaps when agent changes rooms), view circle in faint yellow clipped to the current room. Right: fixed world map.
 """
 
 from __future__ import annotations
@@ -603,8 +603,9 @@ class Nav2DRoomsEnv(gym.Env):
 
     @staticmethod
     def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None, target_seen=False, true_target=None):
-        """Pick best target from belief: optimize (density fraction) - (heuristic distance fraction).
-        Uses heuristic path distance through rooms/doors. Room constraint: if robot's room has >5%
+        """Pick best target from belief: minimize (room_swaps, dist_norm), then maximize local density
+        count_norm (fraction of belief within BELIEF_RADIUS of the candidate). Uses heuristic path
+        distance through rooms/doors. Room constraint: if robot's room has >5%
         of particles, only consider particles in that room. Single source of truth for plan_logic
         and waypoint_reward; call with beliefs dynamically constructed (e.g. unseen particles).
 
@@ -684,13 +685,14 @@ class Nav2DRoomsEnv(gym.Env):
             dist_to_robot = heuristic_dist_to_robot(belief[i])
             dist_norm = dist_to_robot / map_diag
             dists = np.linalg.norm(belief - belief[i], axis=1)
-            count_norm = np.sum(dists <= BELIEF_RADIUS) / n
-            candidates.append((room_swaps, dist_norm, i))
+            count_norm = np.sum(dists <= BELIEF_RADIUS/4) / n
+            candidates.append((room_swaps, dist_norm - count_norm, i))
         if not candidates:
             if has_elig:
                 best_elig_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in elig_arr]))
                 return np.array(elig_arr[best_elig_idx], dtype=np.float64)
             return belief[0].copy()
+        # Prefer fewer door hops, shorter heuristic path, then higher local belief density
         candidates.sort(key=lambda x: (x[0], x[1]))
         best_idx = candidates[0][2]
         return belief[best_idx].copy()
@@ -1933,7 +1935,7 @@ class Nav2DRoomsEnv(gym.Env):
 
     def _render_egocentric(self, size=None):
         """Render room-centered map view: 5x5 extent centered on current room; swaps when agent changes rooms.
-        View circle in faint yellow at agent position. Static layer cached when room unchanged."""
+        View circle (view_range) in faint yellow at agent position, clipped to the current room. Static layer cached when room unchanged."""
         _ensure_pygame()
         import pygame
 
@@ -1974,13 +1976,25 @@ class Nav2DRoomsEnv(gym.Env):
         pr = ego_pixel(self._state)
         r_body = max(4, sx // 16)
 
-        # Faint yellow filled circle: agent's visibility range (view_range), centered on robot
+        # Faint yellow filled circle: view_range around robot, clipped to current room (no bleed through walls)
         world_scale = (sx - 2) / EGO_MAP_EXTENT
         view_radius_px = int(self.view_range * world_scale)
         if view_radius_px > 2:
             s = pygame.Surface((view_radius_px * 2 + 4, view_radius_px * 2 + 4), pygame.SRCALPHA)
             pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 0)
-            screen.blit(s, (pr[0] - view_radius_px - 2, pr[1] - view_radius_px - 2))
+            blit_pos = (pr[0] - view_radius_px - 2, pr[1] - view_radius_px - 2)
+            (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+            p_tl = ego_pixel(np.array([rx_lo, ry_hi]))
+            p_br = ego_pixel(np.array([rx_hi, ry_lo]))
+            rx0, rx1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+            ry0, ry1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+            room_px_rect = pygame.Rect(
+                int(rx0), int(ry0), max(0, int(rx1 - rx0)), max(0, int(ry1 - ry0))
+            ).clip(screen.get_rect())
+            prev_clip = screen.get_clip()
+            screen.set_clip(room_px_rect)
+            screen.blit(s, blit_pos)
+            screen.set_clip(prev_clip)
 
         # Robot at ego_pixel(self._state)
         pygame.draw.circle(screen, (45, 48, 52), (pr[0] + 1, pr[1] + 1), r_body)
