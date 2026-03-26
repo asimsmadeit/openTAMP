@@ -24,7 +24,11 @@ from stable_baselines3.common.utils import zip_strict
 from torch import nn
 
 from sb3_contrib.common.recurrent.type_aliases import RNNStates
-from opentamp.minimal_tamp.model_utils import AntiAliasDownsample2D
+from opentamp.minimal_tamp.model_utils import (
+    AntiAliasDownsample2D,
+    PairCNNBackboneDualPool,
+    TimeLockedDropout,
+)
 
 class ImageCNNFeatureExtractor(BaseFeaturesExtractor):
     """
@@ -277,6 +281,132 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
         x = th.cat([x1, x2, vec_obs], dim=-1)
         x = self.fusion_linear(x)
         return x
+
+
+class ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor(BaseFeaturesExtractor):
+    """
+    SB3 feature extractor matching ``ImagePairVecFusionLSTMNetFlatMSE`` /
+    ``ImagePairVecFusionLSTMNetFlatCrossEntropy`` in ``minimal_tamp.model_utils``
+    from the input through the stage immediately before the LSTM (the same tensor
+    that is passed to ``self.lstm`` after dropout).
+
+    Pipeline (same modules and hyperparameters as in those classes):
+    ``PairCNNBackboneDualPool`` -> ``fusion_mlp`` -> concatenate vector part of
+    the observation -> ``TimeLockedDropout``.
+
+    **Observation layout** (flattened 1D vector per env, same as the flat LSTM nets):
+    ``[img1 | img2 | vec]`` with each image ``C * H * W`` in channel-first raster
+    order after reshape to ``(B, 6, H, W)`` and split into two ``(B, 3, H, W)`` tensors.
+
+    **Output** shape: ``(batch, 2 * cnn_latent_dim + vec_dim)`` — equals
+    ``features_dim`` registered with ``BaseFeaturesExtractor``.
+
+    Defaults match ``ImagePairVecFusionLSTMNetFlatCrossEntropy`` (``cnn_latent_dim=256``).
+    Use ``cnn_latent_dim=128`` to align with ``ImagePairVecFusionLSTMNetFlatMSE``.
+    """
+
+    def __init__(
+        self,
+        observation_space,
+        cnn_latent_dim: int = 256,
+        vec_dim: int = 13,
+        img_shape: tuple = (3, 64, 64),
+        use_spatial_softmax: bool = False,
+        lstm_tl_dropout_p: float = 0.0,
+        vec_dropout_p: float = 0.0,
+    ) -> None:
+        out_dim = 2 * cnn_latent_dim + vec_dim
+        super().__init__(observation_space, out_dim)
+        self.cnn_latent_dim = cnn_latent_dim
+        self.vec_dim = vec_dim
+        self.img_shape = img_shape
+        c, h, w = img_shape
+        self._img_c, self._img_h, self._img_w = int(c), int(h), int(w)
+        self._img_flat = int(c * h * w)
+        self.vec_dropout_p = vec_dropout_p
+
+        self.backbone = PairCNNBackboneDualPool(
+            img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax
+        )
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * cnn_latent_dim, 2 * cnn_latent_dim),
+            nn.SiLU(),
+            nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True),
+        )
+        self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
+        self.apply(self._init_weights_flat)
+
+    def _init_weights_flat(self, module: nn.Module) -> None:
+        """Same rules as ``ImagePairVecFusionLSTMNetFlatCrossEntropy.init_weights``."""
+        if isinstance(module, nn.Linear):
+            nn.init.kaiming_normal_(module.weight, mode="fan_in", nonlinearity="relu")
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+        elif isinstance(module, nn.LSTM):
+            for name, param in module.named_parameters():
+                if "weight_ih" in name:
+                    nn.init.orthogonal_(param)
+                elif "weight_hh" in name:
+                    nn.init.orthogonal_(param)
+                elif "bias" in name:
+                    nn.init.constant_(param, 0)
+                    if "bias_ih" in name:
+                        hidden_size = param.size(0) // 4
+                        param.data[hidden_size : 2 * hidden_size].fill_(1.0)
+        elif isinstance(module, nn.Conv2d):
+            nn.init.kaiming_uniform_(module.weight, mode="fan_in", nonlinearity="relu")
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+    def _apply_vec_dropout(self, vec: th.Tensor) -> th.Tensor:
+        if not self.training or self.vec_dropout_p == 0.0:
+            return vec
+        if vec.dim() == 3:
+            batch_size = vec.shape[0]
+            keep = th.bernoulli(
+                th.full(
+                    (batch_size, 1, 1),
+                    1 - self.vec_dropout_p,
+                    device=vec.device,
+                    dtype=vec.dtype,
+                )
+            )
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        if vec.dim() == 2:
+            batch_size = vec.shape[0]
+            keep = th.bernoulli(
+                th.full(
+                    (batch_size, 1),
+                    1 - self.vec_dropout_p,
+                    device=vec.device,
+                    dtype=vec.dtype,
+                )
+            )
+            keep = keep / (1 - self.vec_dropout_p)
+            return vec * keep
+        return vec
+
+    def forward(self, observations: th.Tensor) -> th.Tensor:
+        batch_size = observations.shape[0]
+        img_bytes = 2 * self._img_flat
+        img_obs = observations[:, :img_bytes]
+        vec_obs = observations[:, img_bytes : img_bytes + self.vec_dim]
+
+        img_obs = img_obs.view(batch_size, 2 * self._img_c, self._img_h, self._img_w)
+        obs1 = img_obs[:, : self._img_c, :, :]
+        obs2 = img_obs[:, self._img_c :, :, :]
+
+        vec_obs = self._apply_vec_dropout(vec_obs)
+        lat1, lat2 = self.backbone(obs1, obs2)
+        fusion_input = th.cat([lat1, lat2], dim=-1)
+        fused_features = self.fusion_mlp(fusion_input)
+        lstm_input = th.cat([fused_features, vec_obs], dim=-1)
+        # Match TimeLockedDropout on (batch, seq, feat): single-step -> seq=1
+        lstm_input = self.lstm_input_dropout(lstm_input.unsqueeze(1)).squeeze(1)
+        return lstm_input
 
 
 class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):

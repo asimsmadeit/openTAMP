@@ -72,6 +72,7 @@ from opentamp.baselines.custom_models import (
     PairImageCNNFeatureExtractor,
     PairImageVecCNNFeatureExtractor,
     PairImageFusionCNNFeatureExtractor,
+    ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor,
     AuxiliaryFeedforwardMlpLSTMPolicy,
 )
 
@@ -287,7 +288,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         
         if hyperparams.get('pixel_feat', False):
             policy_kwargs.update({
-                'features_extractor_class': PairImageFusionCNNFeatureExtractor,
+                'features_extractor_class': ImagePairVecFusionLSTMNetFlatCrossEntropy,
                 'features_extractor_kwargs': {
                     'features_dim': 128,
                     'img_dim': hyperparams.get('img_dim', 64),
