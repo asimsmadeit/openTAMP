@@ -1285,6 +1285,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_at_success = None
         self._wall_hit_before_target_seen = False
         self._ever_hit_wall = False
+        self._wall_change_since_cond_dict = False
         self._episode_start_state = self._state.copy()
         self._prev_state = self._state.copy()
         if self.is_manipulation:
@@ -1348,6 +1349,7 @@ class Nav2DRoomsEnv(gym.Env):
             if self.wall_avoid:
                 wall_penalty_this_step = -2.0 / self.max_steps
                 self._ever_hit_wall = True
+                self._wall_change_since_cond_dict = True
                 if not self._target_seen_this_episode:
                     self._wall_hit_before_target_seen = True
             new_pos = self._state.copy()
@@ -1603,6 +1605,10 @@ class Nav2DRoomsEnv(gym.Env):
             "steps_to_optimal_diff": steps_to_optimal_diff,
         }
 
+    def reset_wall_change_since_task_change(self):
+        """Clear segment-local wall flag for get_cond_dict pre/post (also invoked at end of get_cond_dict)."""
+        self._wall_change_since_cond_dict = False
+
     def get_cond_dict(self):
         """Return pre/post conditions for action switching (hl_repredict API).
         Supports nav_2d and nav_2d_belief action names."""
@@ -1632,23 +1638,24 @@ class Nav2DRoomsEnv(gym.Env):
             return float(np.linalg.norm(actual_displacement - proposed)) < thresh
 
         def _no_wall_collision():
-            """When wall_avoid: pre/post require never having collided with wall."""
-            return not self.wall_avoid or not self._ever_hit_wall
+            """When wall_avoid: pre/post require no wall collision since last HL task change."""
+            return not self.wall_avoid or not self._wall_change_since_cond_dict
 
         cond = {
             "navigate_to_other_room": {
-                "pre": lambda hl_param: _no_wall_collision(),
+                "pre": lambda hl_param: True,
                 "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _in_other_room(prev_state),
             },
             "nav_to_targ_and_observe": {
-                "pre": lambda hl_param: _no_wall_collision() and not self._target_seen_this_episode,
+                "pre": lambda hl_param: not self._target_seen_this_episode,
                 "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_certain_targ": {
-                "pre": lambda hl_param: _no_wall_collision() and self._target_seen_this_episode and self._in_same_room(self._state, self._target),
+                "pre": lambda hl_param: self._target_seen_this_episode and self._in_same_room(self._state, self._target),
                 "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _at_target(),
             },
         }
+        self.reset_wall_change_since_task_change()
         return cond
 
     def reset_to_state(self, state):
@@ -1669,6 +1676,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._success_bonus_given = False
         self._wall_hit_before_target_seen = False
         self._ever_hit_wall = False
+        self._wall_change_since_cond_dict = False
         self._episode_start_state = self._state.copy()
         if self.is_manipulation:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))

@@ -217,10 +217,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     last_ll_policy_name = None
     last_hl_selected_objects = None
 
-    try:
-        cond_dict = env.get_cond_dict()
-    except Exception:
-        cond_dict = None
+    cond_dict = None
     prev_action_name = None
     prev_hl_param = None
     post_true_count_since_action_change = 0
@@ -472,6 +469,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     prev_post_ok = bool(cond_dict[prev_action_name]['post'](proposed_hl_param, action_change_history[-1]['state'], past_task_param))
                 except Exception:
                     prev_post_ok = None
+        if action_changed:
+            try:
+                cond_dict = env.get_cond_dict()
+            except Exception:
+                cond_dict = None
+        if isinstance(cond_dict, dict):
             if action_name in cond_dict and callable(cond_dict[action_name].get('pre', None)):
                 try:
                     new_pre_ok = bool(cond_dict[action_name]['pre'](hl_param))
