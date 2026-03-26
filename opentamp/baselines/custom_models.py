@@ -303,6 +303,9 @@ class ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor(BaseFeaturesExtractor
 
     Defaults match ``ImagePairVecFusionLSTMNetFlatCrossEntropy`` (``cnn_latent_dim=256``).
     Use ``cnn_latent_dim=128`` to align with ``ImagePairVecFusionLSTMNetFlatMSE``.
+
+    For SB3 policy kwargs compatibility, ``features_dim`` is accepted as an alias for
+    ``cnn_latent_dim``, and ``img_dim`` sets ``img_shape`` to ``(3, img_dim, img_dim)``.
     """
 
     def __init__(
@@ -314,7 +317,14 @@ class ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor(BaseFeaturesExtractor
         use_spatial_softmax: bool = False,
         lstm_tl_dropout_p: float = 0.0,
         vec_dropout_p: float = 0.0,
+        features_dim: Optional[int] = None,
+        img_dim: Optional[int] = None,
     ) -> None:
+        if img_dim is not None:
+            d = int(img_dim)
+            img_shape = (3, d, d)
+        if features_dim is not None:
+            cnn_latent_dim = int(features_dim)
         out_dim = 2 * cnn_latent_dim + vec_dim
         super().__init__(observation_space, out_dim)
         self.cnn_latent_dim = cnn_latent_dim
