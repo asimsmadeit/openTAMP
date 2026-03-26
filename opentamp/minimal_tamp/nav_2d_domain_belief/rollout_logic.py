@@ -267,13 +267,8 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
             prepended_obs_hist_arr = np.concatenate(
                 [iff_hl, np.asarray(obs_hist_arr, dtype=np.float32)], axis=0
             )
-            # First timestep of new episode (after correction) signals task change
-            self.preprocess_obs_hist_task_change_at_episode_starts(
-                prepended_obs_hist_arr, [len(iff_hl)]
-            )
         else:
-            prepended_obs_hist_arr = np.asarray(obs_hist_arr, dtype=np.float32).copy()
-            self.preprocess_obs_hist_task_change_at_episode_starts(prepended_obs_hist_arr, [0])
+            prepended_obs_hist_arr = np.asarray(obs_hist_arr, dtype=np.float32)
 
         if len(task_hist_arr) > 0:
             offset = len(prepended_obs_hist_arr) - len(obs_hist_arr)

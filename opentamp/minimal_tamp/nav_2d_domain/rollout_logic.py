@@ -174,10 +174,6 @@ class Nav2DCustomRolloutLogic(FullobsNavCustomRolloutLogic):
             prepended_obs_hist_arr = np.concatenate(
                 [iff_hl, np.asarray(obs_hist_arr, dtype=np.float32)], axis=0
             )
-            # First timestep of new episode (after correction) signals task change
-            self.preprocess_obs_hist_task_change_at_episode_starts(
-                prepended_obs_hist_arr, [len(iff_hl)]
-            )
             built = self.build_sample_entries(
                 acts,
                 iff_hl,
