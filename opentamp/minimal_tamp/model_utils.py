@@ -2009,7 +2009,7 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2017,6 +2017,9 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         self.vec_dropout_p = vec_dropout_p
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
+        self.task_change_dim = int(task_change_dim)
+        if not 0 <= self.task_change_dim <= self.vec_dim:
+            raise ValueError(f"task_change_dim={task_change_dim} must be in [0, vec_dim={vec_dim}]")
 
         # Shared backbone (avg pool + optional SpatialSoftmax for position inductive bias)
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
@@ -2137,7 +2140,22 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
         fused = self.fusion_mlp(torch.cat([lat1, lat2], dim=-1))
         return torch.cat([fused, vec], dim=-1)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, should_pass_hidden_up: bool = False):
+    def _low_segment_end(self, vec, task_ids, b, t, length):
+        """Next timestep index that starts a new HL segment (exclusive end of current low-LSTM run)."""
+        L = int(length)
+        next_t = L
+        tcd = self.task_change_dim
+        for future_t in range(t + 1, L):
+            if tcd > 0:
+                if vec[b, future_t, -tcd:].max() > 0.5:
+                    next_t = future_t
+                    break
+            elif task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                next_t = future_t
+                break
+        return next_t
+
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2177,21 +2195,6 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
-        # Normalize should_pass_hidden_up to a tensor or skip. If True, use the first
-        # timestep of the current sequence as the input to pass upward; if False, skip.
-        hl_inp_full = None
-        if isinstance(should_pass_hidden_up, bool):
-            if should_pass_hidden_up:
-                hl_inp_full = self._prepare_hl_input(x_unpacked[:, 0, :])
-        elif torch.is_tensor(should_pass_hidden_up):
-            hl_inp_full = self._prepare_hl_input(should_pass_hidden_up)
-
-        if hl_inp_full is not None:
-            if hl_inp_full.dim() == 1:
-                hl_inp_full = hl_inp_full.unsqueeze(0).expand(batch, -1)
-            for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], hl_inp_full[b])
-
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
 
@@ -2209,12 +2212,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                     hl_inp = torch.cat([fused_features[b, t - 1, :], vec[b, t - 1, :]], dim=-1)
                     low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], hl_inp)
 
-                # Find next_t: first entry after t which is either a task swap or lengths[b]
-                next_t = lengths[b]  # Default to end of sequence
-                for future_t in range(max(t + 1, 2), int(lengths[b].item())):
-                    if task_ids[b, future_t] != task_ids[b, future_t - 1]:
-                        next_t = future_t
-                        break
+                next_t = self._low_segment_end(vec, task_ids, b, t, lengths[b])
 
                 ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
                 ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
@@ -2249,12 +2247,12 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 return output, (h_n, c_n, high_h, high_c)
             return output
 
-    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
-            output, hidden = self.forward(x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=True, should_pass_hidden_up=should_pass_hidden_up)
+            output, hidden = self.forward(x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, return_tuple=True)
             _, predicted_class = torch.max(output, dim=-1)
             return predicted_class, hidden
-        output = self.forward(x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple, should_pass_hidden_up=should_pass_hidden_up)
+        output = self.forward(x, is_sequential=is_sequential, hidden_cell_tuple=hidden_cell_tuple)
         _, predicted_class = torch.max(output, dim=-1)
         return predicted_class
 
@@ -2401,7 +2399,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2411,6 +2409,9 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         self.class_weights = None
         self.action_count = action_count if action_count is not None else vec_dim
         self.param_count = param_count if param_count is not None else 0
+        self.task_change_dim = int(task_change_dim)
+        if not 0 <= self.task_change_dim <= self.vec_dim:
+            raise ValueError(f"task_change_dim={task_change_dim} must be in [0, vec_dim={vec_dim}]")
 
         self.backbone = PairCNNBackboneDualPool(img_shape, cnn_latent_dim, use_spatial_softmax=use_spatial_softmax)
         self.fusion_mlp = nn.Sequential(
@@ -2527,7 +2528,22 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         fused = self.fusion_mlp(torch.cat([lat1, lat2], dim=-1))
         return torch.cat([fused, vec], dim=-1)
 
-    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False, should_pass_hidden_up: bool = False):
+    def _low_segment_end(self, vec, task_ids, b, t, length):
+        """Next timestep index that starts a new HL segment (exclusive end of current low-LSTM run)."""
+        L = int(length)
+        next_t = L
+        tcd = self.task_change_dim
+        for future_t in range(t + 1, L):
+            if tcd > 0:
+                if vec[b, future_t, -tcd:].max() > 0.5:
+                    next_t = future_t
+                    break
+            elif task_ids[b, future_t] != task_ids[b, future_t - 1]:
+                next_t = future_t
+                break
+        return next_t
+
+    def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
             packed = True
@@ -2567,15 +2583,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
         low_h, low_c, high_h, high_c = self._init_hidden(batch, x_unpacked.device, hidden_cell_tuple, dtype=x_unpacked.dtype)
 
-        assert isinstance(should_pass_hidden_up, bool)
-        if should_pass_hidden_up:
-            hl_inp_full = self._prepare_hl_input(x_unpacked[:, 0, :])
-
-            if hl_inp_full.dim() == 1:
-                hl_inp_full = hl_inp_full.unsqueeze(0).expand(batch, -1)
-            for b in range(batch):
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(low_h[b], low_c[b], high_h[b], high_c[b], hl_inp_full[b])
-
         task_slice = vec[..., : self.action_count]
         task_ids = task_slice.argmax(dim=-1)
 
@@ -2593,11 +2600,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                         low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
                     )
                 
-                next_t = lengths[b]
-                for future_t in range(max(t + 1, 2), int(lengths[b].item())):
-                    if task_ids[b, future_t] != task_ids[b, future_t - 1]:
-                        next_t = future_t
-                        break
+                next_t = self._low_segment_end(vec, task_ids, b, t, lengths[b])
 
                 ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
                 ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
@@ -2634,14 +2637,13 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 return logits, (h_n, c_n, high_h, high_c)
             return logits
 
-    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, should_pass_hidden_up=False):
+    def predict_as_discrete(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False):
         if return_tuple:
             logits, (h_n, c_n, high_h, high_c) = self.forward(
                 x,
                 is_sequential,
                 hidden_cell_tuple=hidden_cell_tuple,
                 return_tuple=True,
-                should_pass_hidden_up=should_pass_hidden_up,
             )
         else:
             logits = self.forward(
@@ -2649,7 +2651,6 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 is_sequential,
                 hidden_cell_tuple=hidden_cell_tuple,
                 return_tuple=False,
-                should_pass_hidden_up=should_pass_hidden_up,
             )
             h_n = c_n = high_h = high_c = None
 

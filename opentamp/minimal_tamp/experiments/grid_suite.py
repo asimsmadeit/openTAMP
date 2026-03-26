@@ -45,11 +45,11 @@ def get_suite():
     
     # Models
     config.model_dict = {
-        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 8, 6, action_count=4, param_count=2),
-        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2),
+        'hl': ImagePairVecFusionLSTMNetCrossEntropy((3, 64, 64), 8, 6, action_count=4, param_count=2, task_change_dim=0),
+        'hl_param_navigate_to_vantage_and_observe': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2, task_change_dim=0),
         'hl_param_navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
         'hl_param_navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 8, 2),
-        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2),
+        'hl_param_navigate_to_other_room': ImagePairVecFusionLSTMNetMSE((3, 64, 64), 8, 2, task_change_dim=0),
         'navigate_to_vantage_and_observe': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
         'navigate_to_found_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
         'navigate_to_unfound_target': ImagePairVecFusionMLPNetMSE((3, 64, 64), 10, 2),
