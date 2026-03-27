@@ -44,9 +44,9 @@ def _surface_to_array(screen):
 
 
 # World size for procedural generation (15x15)
-WORLD_SIZE = 15.0
-MAP_CENTER = 7.5  # used for default rooms spawn
-MAP_VIEW_EXTENT = 15.0  # world-centered map view shows full 15x15 world
+WORLD_SIZE = 10.0
+MAP_CENTER = 5.0  # used for default rooms spawn
+MAP_VIEW_EXTENT = 10.0  # world-centered map view shows full 15x15 world
 EGO_MAP_EXTENT = 5.0  # room-centered ego map view extent (5x5 world units, zoomed on current room)
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
@@ -2247,8 +2247,8 @@ class Nav2DRoomsEnv8RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, wall avoidance."""
     def __init__(self, **kwargs):
         super().__init__(
-            procgen_map_minnum=6,
-            procgen_map_maxnum=12,
+            procgen_map_minnum=4,
+            procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
@@ -2262,8 +2262,8 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
 
     def __init__(self, **kwargs):
         super().__init__(
-            procgen_map_minnum=6,
-            procgen_map_maxnum=12,
+            procgen_map_minnum=4,
+            procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
@@ -2276,8 +2276,8 @@ class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, waypoint reward."""
     def __init__(self, **kwargs):
         super().__init__(
-            procgen_map_minnum=6,
-            procgen_map_maxnum=12,
+            procgen_map_minnum=4,
+            procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
@@ -2291,8 +2291,8 @@ class Nav2DRoomsEnv8RoomProcUnseenWallAvoidWaypoint(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms, wall avoidance + waypoint reward."""
     def __init__(self, **kwargs):
         super().__init__(
-            procgen_map_minnum=6,
-            procgen_map_maxnum=12,
+            procgen_map_minnum=4,
+            procgen_map_maxnum=8,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
