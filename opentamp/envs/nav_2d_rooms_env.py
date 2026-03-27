@@ -1944,6 +1944,24 @@ class Nav2DRoomsEnv(gym.Env):
             p0 = ego_pixel(np.array(w0))
             p1 = ego_pixel(np.array(w1))
             pygame.draw.line(surf, (220, 222, 228), p0, p1, wall_w)
+
+        # Egocentric only: explicit door openings (brown); full map keeps teal doorway overlay as-is
+        door_brown = (118, 77, 46)
+        door_line_w = max(4, sx // 18)
+        eps = 0.05
+        for door in self.doors:
+            (d0, d1) = door
+            (dx0, dy0), (dx1, dy1) = d0, d1
+            if abs(dx0 - dx1) < 1e-6:
+                door_bounds = ((dx0 - eps, min(dy0, dy1)), (dx0 + eps, max(dy0, dy1)))
+            else:
+                door_bounds = ((min(dx0, dx1), dy0 - eps), (max(dx0, dx1), dy0 + eps))
+            if not _rect_overlaps_view(door_bounds):
+                continue
+            p0 = ego_pixel(np.array(d0, dtype=np.float64))
+            p1 = ego_pixel(np.array(d1, dtype=np.float64))
+            pygame.draw.line(surf, door_brown, p0, p1, door_line_w)
+
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(surf, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
         return surf
