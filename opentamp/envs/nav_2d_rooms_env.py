@@ -2235,7 +2235,7 @@ class Nav2DRoomsEnv8RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             is_manipulation=False,
             movement_step_size=0.3,
             wall_avoid=True,
-            img_size=64,
+            img_size=128,
             **kwargs,
         )
 
@@ -2249,7 +2249,7 @@ class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
-            img_size=64,
+            img_size=128,
             **kwargs,
         )
 
@@ -2264,7 +2264,7 @@ class Nav2DRoomsEnv8RoomProcUnseenWaypoint(Nav2DRoomsEnv):
             is_manipulation=False,
             movement_step_size=0.3,
             waypoint_reward=True,
-            img_size=64,
+            img_size=128,
             **kwargs,
         )
 
@@ -2280,7 +2280,7 @@ class Nav2DRoomsEnv8RoomProcUnseenWallAvoidWaypoint(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             waypoint_reward=True,
-            img_size=64,
+            img_size=128,
             **kwargs,
         )
 
