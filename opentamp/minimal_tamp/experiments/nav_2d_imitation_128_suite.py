@@ -23,11 +23,11 @@ def get_suite():
         trial_name="nav_2d_belief_imitation_128",
         mode="full",
         num_plan_servers=8,
-        num_rollout_servers=16,
-        time_before_train=30 * 60,
-        time_before_rollout=45 * 60,
-        time_before_feedback=60 * 60,
-        total_run_time=150 * 60,
+        num_rollout_servers=6,
+        time_before_train=15 * 60,
+        time_before_rollout=25 * 60,
+        time_before_feedback=30 * 60,
+        total_run_time=120 * 60,
         recur_hl=True,
         separate_hl_param=True,
         img_prefix=3 * 128 * 128 * 2,
@@ -43,7 +43,7 @@ def get_suite():
         plan_logic_type="nav_2d_belief",
         rollout_logic_type="nav_2d_belief",
         plan_context_type="nav_2d_belief",
-        img_size=128,
+        img_obs_size=128,
     )
 
     config.training = TrainingConfig(
@@ -52,7 +52,7 @@ def get_suite():
         learning_rate=1e-5,
         vararg_config=[3, 5, 2],  # action, object, task_change
         buffer_size_recur=500,
-        buffer_size=40000,
+        buffer_size=20000,
         trajectory_buffer_size=100,
     )
 
