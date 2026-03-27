@@ -703,7 +703,7 @@ class Nav2DRoomsEnv(gym.Env):
         doors=None,
         procgen_map_minnum=None,
         procgen_map_maxnum=None,
-        max_steps=600,
+        max_steps=300,
         view_range=2.0,
         img_size=128,
         obs_size=128,
