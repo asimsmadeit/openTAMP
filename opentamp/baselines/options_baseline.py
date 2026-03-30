@@ -135,6 +135,7 @@ class OptionRewardWrapper(Wrapper):
         elif self.option_id == 1:
             current_room = base._room_index_of_point(base._state)
             connected = _get_connected_rooms(base, current_room)
+            # print(f"[opt1 reset] n_rooms={len(base.rooms)}, robot_room={current_room}, connected={connected}")
             if connected:
                 if self.target_room_idx is not None and self.target_room_idx < len(base.rooms):
                     other = self.target_room_idx
@@ -145,7 +146,9 @@ class OptionRewardWrapper(Wrapper):
                 cx, cy = _room_center(room)
                 self._option_goal = np.array([cx, cy], dtype=np.float64)
                 base._target = self._option_goal.copy()
+                # print(f"[opt1 reset] target_room={other}, goal={self._option_goal}")
             else:
+                # print(f"[opt1 reset] BUG: no connected rooms, falling back to current room {current_room}")
                 self._option_goal = base._target.copy()
                 self.target_room_idx = base._room_index_of_point(base._state)
 
@@ -220,8 +223,8 @@ class OptionRewardWrapper(Wrapper):
         # Wall penalty: not in base env
         action_mag = float(np.linalg.norm(np.asarray(action)[:2]))
         blocked = action_mag > 0.05 and np.allclose(base._state, prev_state)
-        wall_pen = -self.wall_penalty/self.max_steps if blocked else 0.0
-
+        wall_pen = -self.wall_penalty/base.max_steps if blocked else 0.0
+        reward += wall_pen
         # Extra 
 
         # Time pressure (same formula as base env, but base env's is already included
@@ -248,11 +251,15 @@ class OptionRewardWrapper(Wrapper):
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
         if self.option_id == 0:
             return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
+        # elif self.option_id == 1:
+        #     if self.target_room_idx is not None:
+        #         return base._room_index_of_point(base._state) == self.target_room_idx
+        #     targ_room = base._room_containing_point(self._option_goal)
+        #     return targ_room is not None and base._room_containing_point(base._state) == targ_room
         elif self.option_id == 1:
-            if self.target_room_idx is not None:
-                return base._room_index_of_point(base._state) == self.target_room_idx
-            targ_room = base._room_containing_point(self._option_goal)
-            return targ_room is not None and base._room_containing_point(base._state) == targ_room
+            in_target_room = base._room_index_of_point(base._state) == self.target_room_idx
+            at_center = float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
+            return in_target_room and at_center
         elif self.option_id == 2:
             return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
         return False
@@ -387,7 +394,6 @@ def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
     env.close()
     return save_path
 
-
 def _augment_obs_for_option(obs, option_id, goal_xy, low_bound, high_bound):
     """
     Append goal vec to obs matching OptionGoalAugmentationWrapper behavior.
@@ -485,7 +491,7 @@ class OptionExecutionEnv(Wrapper):
         # --- Execute option policy for up to max_option_steps ---
         model = self.option_models[option_id]
         obs = _augment_obs_for_option(
-            self._last_obs, option_id, goal_xy, base.low_bound, base.high_bound
+            self._last_obs[:-GOAL_VEC_DIM], option_id, goal_xy, base.low_bound, base.high_bound
         )
         lstm_states = None
         episode_starts = np.ones(1, dtype=bool)
@@ -505,7 +511,7 @@ class OptionExecutionEnv(Wrapper):
             curr_dist = float(np.linalg.norm(base._state - self._task_target))
 
             obs = _augment_obs_for_option(
-                obs_raw, option_id, goal_xy, base.low_bound, base.high_bound
+                obs_raw[:-GOAL_VEC_DIM], option_id, goal_xy, base.low_bound, base.high_bound
             )
             episode_starts = np.array([term or trunc], dtype=bool)
 
@@ -579,6 +585,8 @@ def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperpara
 
 def main():
     parser = argparse.ArgumentParser()
+
+
     parser.add_argument("--option_id", type=int, choices=[0, 1, 2], default=None,
                     help="Which option to train in Phase 1 (0, 1, or 2). If None, trains all sequentially.")
     parser.add_argument("--trial_name", default="options_baseline", type=str)
@@ -613,6 +621,27 @@ def main():
         "ent_coef": args.ent_coef,
         "verbose": args.verbose,
     }
+
+    # if args.phase in (0, 1):
+    #     opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
+    #     for opt_id in opt_ids:
+    #         train_option(
+    #             opt_id, trial_dir, args.num_envs, args.num_timesteps, hyperparams,
+    #             use_heuristic=not args.no_heuristic, wall_penalty=args.wall_penalty,
+    #         )
+
+    # if args.phase in (0, 1):
+    #     opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
+    #     for opt_id in opt_ids:
+    #         if args.debug:
+    #             train_option_debug(opt_id, trial_dir, hyperparams,
+    #                 use_heuristic=not args.no_heuristic,
+    #                 wall_penalty=args.wall_penalty)
+    #         else:
+    #             train_option(
+    #                 opt_id, trial_dir, args.num_envs, args.num_timesteps, hyperparams,
+    #                 use_heuristic=not args.no_heuristic, wall_penalty=args.wall_penalty,
+    #             )
 
     if args.phase in (0, 1):
         opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
