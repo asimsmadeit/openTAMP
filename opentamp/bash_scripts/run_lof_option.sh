@@ -29,5 +29,5 @@ python baselines/options_baseline.py \
     --phase 1 \
     --option_id $SLURM_ARRAY_TASK_ID \
     --num_envs 32 \
-    --num_timesteps 500000 \
+    --num_timesteps 5000000 \
     --wall_penalty 0.5
