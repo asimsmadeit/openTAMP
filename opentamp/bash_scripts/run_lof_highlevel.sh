@@ -10,8 +10,9 @@
 #SBATCH --error=logs/lof_highlevel_%j.err
 
 set -e
-ROOT="${SLURM_SUBMIT_DIR:-$(pwd)}"
-cd "$ROOT"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+cd "$REPO_ROOT"
 
 export SDL_VIDEODRIVER=dummy
 export DISPLAY=""
@@ -19,10 +20,10 @@ export MPLBACKEND=Agg
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 mkdir -p logs
-export PYTHONPATH="$ROOT:$PYTHONPATH"
-export PATH="$ROOT/.venv/bin:$PATH"
+export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
+export PATH="${REPO_ROOT}/.venv/bin:${PATH:-}"
 
-python baselines/options_baseline.py \
+python -m opentamp.baselines.options_baseline \
     --trial_name "lof_baseline" \
     --save_dir "saved_baselines" \
     --phase 2 \
