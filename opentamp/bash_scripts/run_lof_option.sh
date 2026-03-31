@@ -10,11 +10,11 @@
 #SBATCH -o logs/lof_option_%A_%a.out
 #SBATCH -e logs/lof_option_%A_%a.err
 
-set -e
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# openTAMP repo root (parent of opentamp/)
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-cd "$REPO_ROOT"
+# Submit from openTAMP repo root (same as opentamp/bash_scripts/sbatch_rppo_baseline.sh).
+
+set -euo pipefail
+ROOT="${SLURM_SUBMIT_DIR:-$(pwd)}"
+cd "$ROOT"
 
 export SDL_VIDEODRIVER=dummy
 export DISPLAY=""
@@ -22,10 +22,15 @@ export MPLBACKEND=Agg
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 mkdir -p logs
-export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
-export PATH="${REPO_ROOT}/.venv/bin:${PATH:-}"
+export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
+export PATH="${ROOT}/.venv/bin:${PATH:-}"
 
-python -m opentamp.baselines.options_baseline \
+PY="${ROOT}/.venv/bin/python"
+if [[ ! -x "$PY" ]]; then
+  PY="python"
+fi
+
+"$PY" -m opentamp.baselines.options_baseline \
     --trial_name "lof_baseline" \
     --save_dir "saved_baselines" \
     --phase 1 \
