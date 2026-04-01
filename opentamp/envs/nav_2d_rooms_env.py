@@ -710,7 +710,7 @@ class Nav2DRoomsEnv(gym.Env):
         action_scale=1.0,
         movement_step_size=0.1,
         robot_radius=0.15,
-        success_threshold=0.3,
+        success_threshold=0.5,
         unseen_targ=True,
         ego_targ_visible_range=2.0,
         is_manipulation=False,
