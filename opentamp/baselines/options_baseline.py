@@ -39,6 +39,7 @@ import numpy as np
 import torch
 from gymnasium import Wrapper, spaces
 from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 from sb3_contrib import RecurrentPPO
 
@@ -50,6 +51,8 @@ from opentamp.baselines.custom_models import (
 
 GOAL_VEC_DIM = 13  # All options use PairImageVecCNN; blank vec for option 2
 MAX_ROOMS = 12
+# Single default so Phase-1 factories and train_option stay aligned
+DEFAULT_WALL_PENALTY = 0.5
 
 
 def _room_center(room):
@@ -87,7 +90,7 @@ class OptionRewardWrapper(Wrapper):
     """
 
     def __init__(self, env, option_id: int, target_room_idx=None, goal_xy=None,
-                 use_heuristic=True, wall_penalty=0.5, **kwargs):
+                 use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY, **kwargs):
         super().__init__(env, **kwargs)
         self.option_id = option_id
         self.target_room_idx = target_room_idx  # for option 1
@@ -320,7 +323,7 @@ class OptionGoalAugmentationWrapper(Wrapper):
 
 
 def make_option_env(option_id: int, target_room_idx=None, goal_xy=None,
-                    obs_size=64, use_heuristic=True, wall_penalty=0.2, **kwargs):
+                    obs_size=64, use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY, **kwargs):
     """
     Factory for option training envs. All three options use OptionGoalAugmentationWrapper
     so obs spaces are identical (PairImageVecCNNFeatureExtractor for all).
@@ -353,7 +356,7 @@ def warmup_linear_schedule(initial_value, warmup_fraction=0.1):
 
 
 def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
-                 use_heuristic=True, wall_penalty=0.5):
+                 use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY):
     """
     Phase 1: Train a single option policy with option-specific reward.
     All options share PairImageVecCNNFeatureExtractor since obs spaces are uniform.
@@ -363,6 +366,7 @@ def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
         for _ in range(num_envs)
     ])
     env = VecNormalize(env, norm_obs=False, norm_reward=True)
+    tb_phase1 = os.path.join(trial_dir, "tensorboard_logs", f"phase1_option_{option_id}")
 
     # All options share the same policy architecture since obs spaces are now identical
     policy_kwargs = {
@@ -384,10 +388,12 @@ def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
         n_epochs=hyperparams.get("n_epochs", 4),
         n_steps=hyperparams.get("n_steps", 128),
         device="cuda" if torch.cuda.is_available() else "cpu",
+        tensorboard_log=tb_phase1,
     )
 
-    print(f"Phase 1: Training option {option_id} for {num_timesteps} steps")
-    model.learn(total_timesteps=num_timesteps)
+    print(f"Phase 1: Training option {option_id} for {num_timesteps} steps (tensorboard: {tb_phase1})")
+    model.set_logger(configure(tb_phase1, ["stdout", "tensorboard"]))
+    model.learn(total_timesteps=num_timesteps, log_interval=hyperparams.get("log_interval", 1))
     save_path = os.path.join(trial_dir, f"option_{option_id}.pt")
     model.save(save_path)
     env.save(os.path.join(trial_dir, f"option_{option_id}_env.pkl"))
@@ -397,13 +403,13 @@ def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
 def _augment_obs_for_option(obs, option_id, goal_xy, low_bound, high_bound):
     """
     Append goal vec to obs matching OptionGoalAugmentationWrapper behavior.
-    - Options 0 & 1: normalized (goal_x, goal_y) in first two dims.
+    - Options 0 & 1: normalized (goal_x, goal_y) in first two dims (goal_xy must be set).
     - Option 2: all zeros (blank goal vec).
     """
     vec = np.zeros(GOAL_VEC_DIM, dtype=np.float32)
     if option_id != 2 and goal_xy is not None:
         scale = np.maximum(high_bound - low_bound, 1e-6)
-        norm = (np.asarray(goal_xy) - low_bound) / scale
+        norm = (np.asarray(goal_xy, dtype=np.float64) - low_bound) / scale
         vec[:2] = norm.astype(np.float32)
     return np.concatenate([np.asarray(obs, dtype=np.float32), vec])
 
@@ -487,11 +493,21 @@ class OptionExecutionEnv(Wrapper):
             base._target = self._task_target.copy()
             if opt_env is not None:
                 opt_env._option_goal = self._task_target.copy()
+        elif opt_env is not None and getattr(opt_env, "_option_goal", None) is not None:
+            # Options 0/1: base env reward/heuristics use _target — keep aligned with option goal
+            base._target = np.asarray(opt_env._option_goal, dtype=np.float64).copy()
+
+        # Goal for vec augmentation: must match training (opt1 needs room center, not None)
+        aug_goal = None
+        if option_id == 0:
+            aug_goal = goal_xy
+        elif option_id == 1 and opt_env is not None and getattr(opt_env, "_option_goal", None) is not None:
+            aug_goal = np.asarray(opt_env._option_goal, dtype=np.float64)
 
         # --- Execute option policy for up to max_option_steps ---
         model = self.option_models[option_id]
         obs = _augment_obs_for_option(
-            self._last_obs[:-GOAL_VEC_DIM], option_id, goal_xy, base.low_bound, base.high_bound
+            self._last_obs[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
         )
         lstm_states = None
         episode_starts = np.ones(1, dtype=bool)
@@ -511,7 +527,7 @@ class OptionExecutionEnv(Wrapper):
             curr_dist = float(np.linalg.norm(base._state - self._task_target))
 
             obs = _augment_obs_for_option(
-                obs_raw[:-GOAL_VEC_DIM], option_id, goal_xy, base.low_bound, base.high_bound
+                obs_raw[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
             )
             episode_starts = np.array([term or trunc], dtype=bool)
 
@@ -555,6 +571,7 @@ def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperpara
 
     env = SubprocVecEnv([_init for _ in range(num_envs)])
     env = VecNormalize(env, norm_obs=False, norm_reward=True)
+    tb_phase2 = os.path.join(trial_dir, "tensorboard_logs", "phase2_high_level")
 
     policy_kwargs = {
         "net_arch": dict(pi=[128], vf=[128], lstm_hidden_size=256),
@@ -575,11 +592,14 @@ def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperpara
         n_epochs=hyperparams.get("n_epochs", 4),
         n_steps=hyperparams.get("n_steps", 128),
         device="cuda" if torch.cuda.is_available() else "cpu",
+        tensorboard_log=tb_phase2,
     )
 
-    print(f"Phase 2: Training high-level policy for {num_timesteps} steps")
-    model.learn(total_timesteps=num_timesteps)
+    print(f"Phase 2: Training high-level policy for {num_timesteps} steps (tensorboard: {tb_phase2})")
+    model.set_logger(configure(tb_phase2, ["stdout", "tensorboard"]))
+    model.learn(total_timesteps=num_timesteps, log_interval=hyperparams.get("log_interval", 1))
     model.save(os.path.join(trial_dir, "high_level.pt"))
+    env.save(os.path.join(trial_dir, "high_level_env.pkl"))
     env.close()
 
 

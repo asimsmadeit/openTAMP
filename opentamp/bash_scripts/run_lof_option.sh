@@ -10,7 +10,9 @@
 #SBATCH -o logs/lof_option_%A_%a.out
 #SBATCH -e logs/lof_option_%A_%a.err
 
-set -e
+# Submit from openTAMP repo root (same as opentamp/bash_scripts/sbatch_rppo_baseline.sh).
+
+set -euo pipefail
 ROOT="${SLURM_SUBMIT_DIR:-$(pwd)}"
 cd "$ROOT"
 
@@ -20,14 +22,19 @@ export MPLBACKEND=Agg
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 
 mkdir -p logs
-export PYTHONPATH="$ROOT:$PYTHONPATH"
-export PATH="$ROOT/.venv/bin:$PATH"
+export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
+export PATH="${ROOT}/.venv/bin:${PATH:-}"
 
-python baselines/options_baseline.py \
+PY="${ROOT}/.venv/bin/python"
+if [[ ! -x "$PY" ]]; then
+  PY="python"
+fi
+
+"$PY" -m opentamp.baselines.options_baseline \
     --trial_name "lof_baseline" \
     --save_dir "saved_baselines" \
     --phase 1 \
-    --option_id $SLURM_ARRAY_TASK_ID \
+    --option_id "$SLURM_ARRAY_TASK_ID" \
     --num_envs 32 \
     --num_timesteps 5000000 \
     --wall_penalty 0.5
