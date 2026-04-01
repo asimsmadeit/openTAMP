@@ -468,6 +468,9 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         return fail_info
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
-        """Reuse nav_2d retimed controls. For testing: append 3 no-op steps after each action."""
+        """Reuse nav_2d retimed controls. After nav_to_certain_targ, append 3 no-op steps."""
         controls = super().get_controls_from_action(plan, act_idx, custom_rollout_logic)
+        if plan.actions[act_idx].name == "nav_to_certain_targ":
+            noop = np.array([0.0, 0.0], dtype=np.float32)
+            controls = list(controls) + [noop.copy() for _ in range(3)]
         return controls
