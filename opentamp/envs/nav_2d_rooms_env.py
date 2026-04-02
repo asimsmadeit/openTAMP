@@ -602,7 +602,7 @@ class Nav2DRoomsEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
 
     @staticmethod
-    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None, target_seen=False, true_target=None):
+    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None, target_seen=False, true_target=None, prior_is_visited=None):
         """Pick best target from belief: minimize (room_swaps, dist_norm), then maximize local density
         count_norm (fraction of belief within BELIEF_RADIUS of the candidate). Uses heuristic path
         distance through rooms/doors. Room constraint: if robot's room has >5%
@@ -611,6 +611,9 @@ class Nav2DRoomsEnv(gym.Env):
 
         When changing rooms (room swap): if visited_room_indices is provided and not all rooms have
         been visited, only consider particles in unvisited rooms.
+
+        prior_is_visited: optional length-n list/array, True if that belief particle was already
+        observed; those indices are skipped and density uses only non-visited particles.
 
         Eligibility: belief particles must be within POSSIBLE_LOC_THRESHOLD of an anchor.
         - When target_seen and true_target provided: use true_target as anchor (candidates around true target).
@@ -668,7 +671,13 @@ class Nav2DRoomsEnv(gym.Env):
             has_elig = elig_arr is not None and len(elig_arr) > 0
 
         candidates = []
+        prior_vis = None
+        if prior_is_visited is not None and len(prior_is_visited) == n:
+            prior_vis = np.asarray(prior_is_visited, dtype=bool)
+
         for i in range(n):
+            if prior_vis is not None and prior_vis[i]:
+                continue
             if has_elig:
                 min_d = np.min(np.linalg.norm(elig_arr - belief[i], axis=1))
                 if min_d > POSSIBLE_LOC_THRESHOLD:
@@ -679,18 +688,33 @@ class Nav2DRoomsEnv(gym.Env):
             targ_room_idx = room_of(belief[i])
             if restrict_to_unvisited and unvisited_rooms is not None and targ_room_idx not in unvisited_rooms:
                 # Exception: if true target is in this visited room, allow candidates (we know target is there)
-                if true_target_room_idx != targ_room_idx:
+                # Add constraint: only allow hit here if the target has been seen 
+                if true_target_room_idx != targ_room_idx or not target_seen:
                     continue
             room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
             dist_to_robot = heuristic_dist_to_robot(belief[i])
             dist_norm = dist_to_robot / map_diag
-            dists = np.linalg.norm(belief - belief[i], axis=1)
-            count_norm = np.sum(dists <= BELIEF_RADIUS/4) / n
+            if prior_vis is not None:
+                nv_mask = ~prior_vis
+                n_nv = int(np.sum(nv_mask))
+                if n_nv > 0:
+                    belief_nv = belief[nv_mask]
+                    dists = np.linalg.norm(belief_nv - belief[i], axis=1)
+                    count_norm = np.sum(dists <= BELIEF_RADIUS / 4) / n_nv
+                else:
+                    count_norm = 0.0
+            else:
+                dists = np.linalg.norm(belief - belief[i], axis=1)
+                count_norm = np.sum(dists <= BELIEF_RADIUS / 4) / n
             candidates.append((room_swaps, dist_norm - count_norm, i))
         if not candidates:
             if has_elig:
                 best_elig_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in elig_arr]))
                 return np.array(elig_arr[best_elig_idx], dtype=np.float64)
+            if prior_vis is not None:
+                for i in range(n):
+                    if not prior_vis[i]:
+                        return belief[i].copy()
             return belief[0].copy()
         # Prefer fewer door hops, shorter heuristic path, then higher local belief density
         candidates.sort(key=lambda x: (x[0], x[1]))
@@ -1075,6 +1099,14 @@ class Nav2DRoomsEnv(gym.Env):
 
         while len(path) < max_waypoints:
             unseen_idx = np.where(~seen_mask)[0]
+            if (
+                self._prior_is_visited is not None
+                and len(self._prior_is_visited) == n_particles
+            ):
+                unseen_idx = np.array(
+                    [j for j in unseen_idx if not self._prior_is_visited[j]],
+                    dtype=np.int64,
+                )
             if len(unseen_idx) == 0:
                 break
             belief = self._prior_particles[unseen_idx]

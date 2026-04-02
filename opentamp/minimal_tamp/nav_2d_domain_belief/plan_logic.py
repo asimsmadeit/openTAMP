@@ -90,12 +90,16 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     if target_seen:
         possible_locations = None
     true_target = state[2:4].copy() if len(state) >= 4 else None
+    prior_is_visited = None
+    if is_visited is not None and belief is not None and len(is_visited) == len(belief):
+        prior_is_visited = is_visited
     return Nav2DRoomsEnv.ml_targ_from_belief(
         belief, robot_pos, rooms, doors, door_connections, map_diag, last_move,
         visited_room_indices=visited_room_indices,
         possible_locations=possible_locations,
         target_seen=target_seen,
         true_target=true_target,
+        prior_is_visited=prior_is_visited,
     )
 
 
