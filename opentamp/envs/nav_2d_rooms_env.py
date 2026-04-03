@@ -1774,7 +1774,6 @@ class Nav2DRoomsEnv(gym.Env):
                     is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
                     self._prior_particles = prior_flat.reshape(n_prior, 2).copy()
                     self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
-                    self._prior_draw_sample = self._build_prior_draw_sample_from_particles()
                     self._target_seen_this_episode = all(self._prior_is_visited)
                     self._full_static_cache.clear()
                     self._ego_static_cache.clear()
@@ -1795,6 +1794,12 @@ class Nav2DRoomsEnv(gym.Env):
                         np.array([obs_flat[i * 2], obs_flat[i * 2 + 1]], dtype=np.float64)
                         for i in range(n_obs)
                     ]
+            # Match reset(): draw prior blotches from possible_locations when present, else 50 farthest particles
+            if self.unseen_targ and self._prior_particles is not None and len(self._prior_particles) > 0:
+                if self._possible_locations:
+                    self._prior_draw_sample = self._build_prior_draw_sample(self._possible_locations)
+                else:
+                    self._prior_draw_sample = self._build_prior_draw_sample_from_particles()
 
         if not self.is_manipulation:
             self._cached_heuristic_dist = self._heuristic_dist_to_target(

@@ -55,16 +55,20 @@ def _same_room_mask_robot_particles(robot_pos, particles, rooms):
 
 
 def _visited_room_indices_from_prior(prior_particles, is_visited, rooms):
-    """Return set of room indices where the agent has visited (at least one particle in that room has is_visited)."""
+    """Return room indices treated as visited: unvisited share in that room is < 1%."""
     if prior_particles is None or is_visited is None or len(prior_particles) != len(is_visited) or not rooms:
         return None
+    prior_particles = np.asarray(prior_particles, dtype=np.float64)
+    is_vis = np.asarray(is_visited, dtype=bool)
+    n = len(prior_particles)
     visited = set()
-    for i, p in enumerate(prior_particles):
-        if is_visited[i]:
-            for ri, room in enumerate(rooms):
-                if _rect_contains_point(room, p):
-                    visited.add(ri)
-                    break
+    for ri, room in enumerate(rooms):
+        idx = [i for i in range(n) if _rect_contains_point(room, prior_particles[i])]
+        if not idx:
+            continue
+        n_unvis = sum(1 for i in idx if not is_vis[i])
+        if (n_unvis / len(idx)) < 0.01:
+            visited.add(ri)
     return visited
 
 
