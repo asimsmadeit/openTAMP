@@ -1,7 +1,7 @@
 """
 Auxiliary prediction loss for RecurrentPPO.
-Adds an auxiliary head that predicts domain facts (pct_explored_current_room, pct_explored_total, etc.)
-from the policy representation, with loss added to the PPO training objective.
+Adds auxiliary heads that predict categorical domain facts (should_switch_room, has_seen_target)
+from the policy representation, with cross-entropy loss added to the PPO training objective.
 """
 
 from copy import deepcopy
@@ -22,25 +22,18 @@ from sb3_contrib.common.recurrent.type_aliases import RNNStates
 from sb3_contrib.ppo_recurrent import RecurrentPPO
 
 
-# Default aux_target_dims for FloorplanEnvWrapper / Nav2DAuxEnvWrapper (sparse reward):
-#   pct_explored_current_room (0-1), pct_explored_total (0-1)
-DEFAULT_AUX_TARGET_DIMS = {"pct_explored_current_room": 1, "pct_explored_total": 1}
-
-# Dense aux_target_dims for Nav2DAuxEnvWrapperWaypoint (waypoint reward):
-#   rel_pos_to_waypoint_x/y, rel_pos_to_door_x/y (normalized to [-1, 1])
-DENSE_AUX_TARGET_DIMS = {
-    "rel_pos_to_waypoint_x": 1,
-    "rel_pos_to_waypoint_y": 1,
-    "rel_pos_to_door_x": 1,
-    "rel_pos_to_door_y": 1,
-}
+# Categorical aux targets for Nav2DAuxEnvWrapper:
+#   should_switch_room: 2-class (0=stay, 1=switch room when <5% of current room left)
+#   has_seen_target: 2-class (0=never seen, 1=has ever seen the target)
+DEFAULT_AUX_TARGET_DIMS = {"should_switch_room": 2, "has_seen_target": 2}
 
 
 def _extract_aux_targets(infos, aux_target_dims):
     """
     Extract aux_targets from env step infos into a numpy array.
     infos: list of dicts (one per env)
-    aux_target_dims: {'pct_explored_current_room': 1, 'pct_explored_total': 1}
+    aux_target_dims: {'should_switch_room': 2, 'has_seen_target': 2}
+    For dim>1, values are encoded as one-hot.
     Returns: (n_envs, num_aux) array
     """
     n_envs = len(infos)
@@ -172,8 +165,8 @@ class AuxiliaryRecurrentRolloutBuffer(RecurrentRolloutBuffer):
 
 class AuxiliaryRecurrentPPO(RecurrentPPO):
     """
-    RecurrentPPO with auxiliary prediction loss.
-    Env must provide info['aux_targets'] dict (e.g. pct_explored_current_room, pct_explored_total).
+    RecurrentPPO with auxiliary prediction loss (cross-entropy on categorical targets).
+    Env must provide info['aux_targets'] dict (e.g. should_switch_room, has_seen_target).
     """
 
     def __init__(
@@ -402,24 +395,17 @@ class AuxiliaryRecurrentPPO(RecurrentPPO):
                     aux_targets = getattr(rollout_data, "aux_targets", None)
                     if aux_targets is not None:
                         # aux_targets is already a tensor from _get_samples()
-                        # Compute loss per auxiliary task type
+                        # All aux targets are categorical — use cross-entropy loss
                         aux_loss = th.tensor(0.0, device=self.device)
                         idx = 0
                         for key, dim in self.aux_target_dims.items():
                             pred_slice = aux_pred[:, idx:idx + dim]
                             target_slice = aux_targets[:, idx:idx + dim]
-                            if dim > 1:
-                                # Classification target (one-hot) -> cross-entropy
-                                # Convert one-hot targets to class indices
-                                target_classes = target_slice.argmax(dim=-1)
-                                aux_loss = aux_loss + th.nn.functional.cross_entropy(
-                                    pred_slice, target_classes
-                                )
-                            else:
-                                # Continuous target [0,1] -> MSE
-                                aux_loss = aux_loss + th.nn.functional.mse_loss(
-                                    pred_slice.squeeze(-1), target_slice.squeeze(-1)
-                                )
+                            # Convert one-hot targets to class indices for CE
+                            target_classes = target_slice.argmax(dim=-1)
+                            aux_loss = aux_loss + th.nn.functional.cross_entropy(
+                                pred_slice, target_classes
+                            )
                             idx += dim
                         loss = loss + self.aux_coef * aux_loss
                         aux_losses.append(aux_loss.item())

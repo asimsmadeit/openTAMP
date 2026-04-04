@@ -253,6 +253,7 @@ class OptionRewardWrapper(Wrapper):
         """β termination: true when option subgoal achieved."""
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
         if self.option_id == 0:
+             # Euclidean distance to goal is less than threshold 
             return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
         # elif self.option_id == 1:
         #     if self.target_room_idx is not None:

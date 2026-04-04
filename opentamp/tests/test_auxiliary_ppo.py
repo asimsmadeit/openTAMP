@@ -38,15 +38,15 @@ class DummyAuxEnv(gym.Env):
         super().reset(seed=seed)
         self._step_count = 0
         obs = self._rng.standard_normal(OBS_DIM).astype(np.float32) * 0.1
-        return obs, {"aux_targets": {"pct_explored_current_room": 0.0, "pct_explored_total": 0.0}}
+        return obs, {"aux_targets": {"should_switch_room": 0, "has_seen_target": 0}}
 
     def step(self, action):
         self._step_count += 1
         obs = self._rng.standard_normal(OBS_DIM).astype(np.float32) * 0.1
-        # Vary aux targets over time (continuous 0-1) so there's signal to learn
-        pct_current = min(1.0, self._step_count / 15.0)
-        pct_total = min(1.0, self._step_count / 20.0)
-        info = {"aux_targets": {"pct_explored_current_room": pct_current, "pct_explored_total": pct_total}}
+        # Categorical aux targets: switch room after step 10, seen target after step 5
+        should_switch = int(self._step_count > 10)
+        has_seen = int(self._step_count > 5)
+        info = {"aux_targets": {"should_switch_room": should_switch, "has_seen_target": has_seen}}
         reward = float(self._rng.standard_normal()) * 0.01
         terminated = self._step_count >= 20
         truncated = False
