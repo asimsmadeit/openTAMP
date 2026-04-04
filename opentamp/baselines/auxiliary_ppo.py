@@ -30,26 +30,18 @@ DEFAULT_AUX_TARGET_DIMS = {"should_switch_room": 2, "has_seen_target": 2}
 
 def _extract_aux_targets(infos, aux_target_dims):
     """
-    Extract aux_targets from env step infos into a numpy array.
+    Extract aux_targets from env step infos into a numpy array of class indices.
     infos: list of dicts (one per env)
     aux_target_dims: {'should_switch_room': 2, 'has_seen_target': 2}
-    For dim>1, values are encoded as one-hot.
-    Returns: (n_envs, num_aux) array
+    Stores one index per head (not one-hot), so shape is (n_envs, num_heads).
     """
     n_envs = len(infos)
-    num_aux = sum(aux_target_dims.values())
-    out = np.zeros((n_envs, num_aux), dtype=np.float32)
+    num_heads = len(aux_target_dims)
+    out = np.zeros((n_envs, num_heads), dtype=np.float32)
     for i, info in enumerate(infos):
         aux = info.get("aux_targets", {})
-        idx = 0
-        for key, dim in aux_target_dims.items():
-            val = aux.get(key, 0)
-            if dim == 1:
-                out[i, idx] = float(val)
-            else:
-                out[i, idx : idx + dim] = 0.0
-                out[i, idx + int(val)] = 1.0
-            idx += dim
+        for j, (key, _) in enumerate(aux_target_dims.items()):
+            out[i, j] = float(aux.get(key, 0))
     return out
 
 
@@ -58,7 +50,7 @@ class AuxiliaryRecurrentRolloutBuffer(RecurrentRolloutBuffer):
 
     def __init__(self, *args, aux_target_dims=None, **kwargs):
         self.aux_target_dims = aux_target_dims or {}
-        self.num_aux = sum(self.aux_target_dims.values())
+        self.num_aux = len(self.aux_target_dims)
         self.aux_targets = None
         super().__init__(*args, **kwargs)
 
@@ -394,19 +386,16 @@ class AuxiliaryRecurrentPPO(RecurrentPPO):
                     )
                     aux_targets = getattr(rollout_data, "aux_targets", None)
                     if aux_targets is not None:
-                        # aux_targets is already a tensor from _get_samples()
-                        # All aux targets are categorical — use cross-entropy loss
+                        # aux_targets stores class indices directly (one per head)
                         aux_loss = th.tensor(0.0, device=self.device)
-                        idx = 0
-                        for key, dim in self.aux_target_dims.items():
-                            pred_slice = aux_pred[:, idx:idx + dim]
-                            target_slice = aux_targets[:, idx:idx + dim]
-                            # Convert one-hot targets to class indices for CE
-                            target_classes = target_slice.argmax(dim=-1)
+                        pred_idx = 0
+                        for j, (key, dim) in enumerate(self.aux_target_dims.items()):
+                            pred_slice = aux_pred[:, pred_idx:pred_idx + dim]
+                            target_classes = aux_targets[:, j].long()
                             aux_loss = aux_loss + th.nn.functional.cross_entropy(
                                 pred_slice, target_classes
                             )
-                            idx += dim
+                            pred_idx += dim
                         loss = loss + self.aux_coef * aux_loss
                         aux_losses.append(aux_loss.item())
 
@@ -464,7 +453,7 @@ class AuxiliaryRecurrentDictRolloutBuffer(RecurrentDictRolloutBuffer):
 
     def __init__(self, *args, aux_target_dims=None, **kwargs):
         self.aux_target_dims = aux_target_dims or {}
-        self.num_aux = sum(self.aux_target_dims.values())
+        self.num_aux = len(self.aux_target_dims)
         self.aux_targets = None
         super().__init__(*args, **kwargs)
 
