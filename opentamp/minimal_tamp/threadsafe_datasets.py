@@ -153,6 +153,7 @@ class ThreadSafeDataset(Dataset):
         # Shared registry to prevent per-process reallocation.
         # Stores entries like {'path': str, 'shape': tuple, 'dtype': str}
         self._buffer_meta = manager.dict()
+        self._buffer_init_lock = manager.Lock()
 
         # Preserve model-derived sequence hints, but defer memmap allocation until first write.
         if model is not None:
@@ -338,75 +339,83 @@ class ThreadSafeDataset(Dataset):
         val_state_key = 'val_state'
         val_action_key = 'val_action'
 
-        if not is_validation:
-            # Training buffers: try to attach via registry; else allocate and register
-            if self._state_arr is None:
-                meta = self._buffer_meta.get(train_state_key, None)
-                if meta is not None:
-                    self._state_memmap_path = meta.get('path')
-                    self._state_shape = tuple(meta.get('shape'))
-                    self._state_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
-                    arr, path = self._alloc_memmap('state_train', (cap,) + state_item_shape, state_dtype)
-                    self._state_memmap = arr
-                    self._state_arr = arr
-                    self._state_memmap_path = path
-                    self._state_shape = arr.shape
-                    self._state_dtype = np.dtype(state_dtype).str
-                    self._buffer_meta[train_state_key] = {'path': self._state_memmap_path, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
-            if self._action_arr is None:
-                meta = self._buffer_meta.get(train_action_key, None)
-                if meta is not None:
-                    self._action_memmap_path = meta.get('path')
-                    self._action_shape = tuple(meta.get('shape'))
-                    self._action_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
-                    arr, path = self._alloc_memmap('action_train', (cap,) + action_item_shape, action_dtype)
-                    self._action_memmap = arr
-                    self._action_arr = arr
-                    self._action_memmap_path = path
-                    self._action_shape = arr.shape
-                    self._action_dtype = np.dtype(action_dtype).str
-                    self._buffer_meta[train_action_key] = {'path': self._action_memmap_path, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
-        else:
-            # Validation buffers (size max_size//4)
-            vcap_base = max(1, self.max_size // 4)
-            if self._v_state_arr is None:
-                meta = self._buffer_meta.get(val_state_key, None)
-                if meta is not None:
-                    self._v_state_memmap_path = meta.get('path')
-                    self._v_state_shape = tuple(meta.get('shape'))
-                    self._v_state_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
-                    arr, path = self._alloc_memmap('state_val', (cap,) + state_item_shape, state_dtype)
-                    self._v_state_memmap = arr
-                    self._v_state_arr = arr
-                    self._v_state_memmap_path = path
-                    self._v_state_shape = arr.shape
-                    self._v_state_dtype = np.dtype(state_dtype).str
-                    self._buffer_meta[val_state_key] = {'path': self._v_state_memmap_path, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
-            if self._v_action_arr is None:
-                meta = self._buffer_meta.get(val_action_key, None)
-                if meta is not None:
-                    self._v_action_memmap_path = meta.get('path')
-                    self._v_action_shape = tuple(meta.get('shape'))
-                    self._v_action_dtype = meta.get('dtype')
-                    self._attach_arrays_if_needed()
-                else:
-                    cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
-                    arr, path = self._alloc_memmap('action_val', (cap,) + action_item_shape, action_dtype)
-                    self._v_action_memmap = arr
-                    self._v_action_arr = arr
-                    self._v_action_memmap_path = path
-                    self._v_action_shape = arr.shape
-                    self._v_action_dtype = np.dtype(action_dtype).str
-                    self._buffer_meta[val_action_key] = {'path': self._v_action_memmap_path, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
+        self._attach_arrays_if_needed()
+        if not is_validation and self._state_arr is not None and self._action_arr is not None:
+            return
+        if is_validation and self._v_state_arr is not None and self._v_action_arr is not None:
+            return
+
+        with self._buffer_init_lock:
+            self._attach_arrays_if_needed()
+            if not is_validation:
+                # Training buffers: try to attach via registry; else allocate and register
+                if self._state_arr is None:
+                    meta = self._buffer_meta.get(train_state_key, None)
+                    if meta is not None:
+                        self._state_memmap_path = meta.get('path')
+                        self._state_shape = tuple(meta.get('shape'))
+                        self._state_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
+                        arr, path = self._alloc_memmap('state_train', (cap,) + state_item_shape, state_dtype)
+                        self._state_memmap = arr
+                        self._state_arr = arr
+                        self._state_memmap_path = path
+                        self._state_shape = arr.shape
+                        self._state_dtype = np.dtype(state_dtype).str
+                        self._buffer_meta[train_state_key] = {'path': self._state_memmap_path, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
+                if self._action_arr is None:
+                    meta = self._buffer_meta.get(train_action_key, None)
+                    if meta is not None:
+                        self._action_memmap_path = meta.get('path')
+                        self._action_shape = tuple(meta.get('shape'))
+                        self._action_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
+                        arr, path = self._alloc_memmap('action_train', (cap,) + action_item_shape, action_dtype)
+                        self._action_memmap = arr
+                        self._action_arr = arr
+                        self._action_memmap_path = path
+                        self._action_shape = arr.shape
+                        self._action_dtype = np.dtype(action_dtype).str
+                        self._buffer_meta[train_action_key] = {'path': self._action_memmap_path, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
+            else:
+                # Validation buffers (size max_size//4)
+                vcap_base = max(1, self.max_size // 4)
+                if self._v_state_arr is None:
+                    meta = self._buffer_meta.get(val_state_key, None)
+                    if meta is not None:
+                        self._v_state_memmap_path = meta.get('path')
+                        self._v_state_shape = tuple(meta.get('shape'))
+                        self._v_state_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
+                        arr, path = self._alloc_memmap('state_val', (cap,) + state_item_shape, state_dtype)
+                        self._v_state_memmap = arr
+                        self._v_state_arr = arr
+                        self._v_state_memmap_path = path
+                        self._v_state_shape = arr.shape
+                        self._v_state_dtype = np.dtype(state_dtype).str
+                        self._buffer_meta[val_state_key] = {'path': self._v_state_memmap_path, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
+                if self._v_action_arr is None:
+                    meta = self._buffer_meta.get(val_action_key, None)
+                    if meta is not None:
+                        self._v_action_memmap_path = meta.get('path')
+                        self._v_action_shape = tuple(meta.get('shape'))
+                        self._v_action_dtype = meta.get('dtype')
+                        self._attach_arrays_if_needed()
+                    else:
+                        cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
+                        arr, path = self._alloc_memmap('action_val', (cap,) + action_item_shape, action_dtype)
+                        self._v_action_memmap = arr
+                        self._v_action_arr = arr
+                        self._v_action_memmap_path = path
+                        self._v_action_shape = arr.shape
+                        self._v_action_dtype = np.dtype(action_dtype).str
+                        self._buffer_meta[val_action_key] = {'path': self._v_action_memmap_path, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
 
     def _init_buffers_from_model(self, model, eager=True):
         # Derive sequence metadata from model up front, but allocate backing buffers lazily.
