@@ -155,9 +155,9 @@ class ThreadSafeDataset(Dataset):
         self._buffer_meta = manager.dict()
         self._buffer_init_lock = manager.Lock()
 
-        # Preserve model-derived sequence hints, but defer memmap allocation until first write.
+        # If a model is provided, allocate buffers immediately using model-declared shapes.
         if model is not None:
-            self._init_buffers_from_model(model, eager=False)
+            self._init_buffers_from_model(model)
 
     # ---- Memmap helpers ----
     def _bytes_per_item(self, shape, dtype):
@@ -411,7 +411,7 @@ class ThreadSafeDataset(Dataset):
                         self._buffer_meta[val_action_key] = {'path': self._v_action_memmap_path, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
 
     def _init_buffers_from_model(self, model, eager=True):
-        # Derive sequence metadata from model up front, but allocate backing buffers lazily.
+        # Derive feature dims from model (image + vector).
         img_dim = 0
         vec_dim = 0
         if hasattr(model, 'img_shape') and model.img_shape is not None:
@@ -430,9 +430,6 @@ class ThreadSafeDataset(Dataset):
         if any(isinstance(module, (torch.nn.LSTM, torch.nn.Transformer)) for module in model.modules()):
             self.is_sequence.value = True
             self._max_seq_len = MAX_POLICY_TIMESTEP
-
-        if not eager:
-            return
 
         # State dtype policy: hl/hl_param -> uint8, others -> float32
         is_hl = (self.policy_name == 'hl')
