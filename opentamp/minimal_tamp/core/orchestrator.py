@@ -92,6 +92,21 @@ class TAMPOrchestrator:
         else:
             print(f"Warning: Could not find source dir {source_dir} to snapshot.")
 
+    @staticmethod
+    def _clear_directory_contents(dir_path):
+        """Remove all existing files/subdirectories from a directory."""
+        if not os.path.isdir(dir_path):
+            return
+        for entry in os.listdir(dir_path):
+            entry_path = os.path.join(dir_path, entry)
+            try:
+                if os.path.isdir(entry_path) and not os.path.islink(entry_path):
+                    shutil.rmtree(entry_path)
+                else:
+                    os.remove(entry_path)
+            except FileNotFoundError:
+                pass
+
     def _init_shared_datasets(self, acts):
         """Initialize shared datasets for multiprocessing."""
         if not self.manager:
@@ -111,6 +126,9 @@ class TAMPOrchestrator:
             memmap_dir = os.path.join(self.trial_path, "dataset_memmaps")
         memmap_dir = os.path.abspath(os.path.expanduser(memmap_dir))
         os.makedirs(memmap_dir, exist_ok=True)
+        if os.listdir(memmap_dir):
+            print(f"Clearing existing dataset memmaps from: {memmap_dir}")
+            self._clear_directory_contents(memmap_dir)
 
         def _make_dataset(policy_name, model, max_size, batch_size):
             return ThreadSafeDataset(
