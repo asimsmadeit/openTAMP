@@ -195,15 +195,8 @@ class ThreadSafeDataset(Dataset):
         except FileNotFoundError:
             pass
         arr = np.memmap(path, dtype=np.dtype(dtype), mode='w+', shape=tuple(shape))
-        # Initialize to zeros/padding defaults
-        if np.issubdtype(arr.dtype, np.floating):
-            # float buffers: use NaN for sequence padding by default
-            arr.fill(np.nan)
-        elif arr.dtype == np.uint8:
-            arr.fill(0)
-        else:
-            arr.fill(-1)
-        arr.flush()
+        # Do not eagerly touch every page here; row-level writes already initialize
+        # the valid portion of the ring buffer before those rows become visible.
         return arr, path
 
     def _attach_arrays_if_needed(self):
