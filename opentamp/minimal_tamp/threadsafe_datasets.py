@@ -4,10 +4,9 @@ import random
 import os
 import time
 import gc
+import uuid
 from torch.utils.data import Dataset, DataLoader
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
-import multiprocessing as mp
-from multiprocessing import shared_memory as _mp_shm
 
 from opentamp.minimal_tamp.multithreading import PicklableManagerRef
 from opentamp.minimal_tamp.constants import (
@@ -19,17 +18,17 @@ from opentamp.minimal_tamp.constants import (
 )
 
 class ThreadSafeDataset(Dataset):
-    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100, model=None, vararg_config=None):
+    def __init__(self, manager, max_size=20000, device=None, batch_size=64, validation_split=0.2, model_save_path=None, policy_name=None, img_prefix=None, log_frequency=100, model=None, vararg_config=None, memmap_dir=None):
         # Multiprocessing-safe lists
         self.data_lock = manager.Lock()
-        # ts stays as a manager list for masks/indices; states/actions are moved to shared memory buffers
+        # ts stays as a manager list for masks/indices; states/actions are moved to file-backed memmaps
         self.ts = manager.list([None] * max_size)
         self.max_size = max_size
         self.is_sequence = manager.Value('b', False)
         self.device = device or torch.device("cpu")
         self.batch_size = batch_size
         self.validation_split = validation_split
-        # validation ts stays list; validation states/actions to shared memory buffers
+        # validation ts stays list; validation states/actions live in file-backed memmaps
         self.validation_ts = manager.list([None] * (max_size//4))
         self.log_frequency = log_frequency
         self.img_prefix = img_prefix
@@ -39,6 +38,17 @@ class ThreadSafeDataset(Dataset):
         self.n_samples = 0
         self.model_save_path = model_save_path  # Directory to save normalization stats
         self.policy_name = policy_name  # Unique name for this dataset
+        storage_root = memmap_dir
+        if storage_root is None:
+            if self.model_save_path is not None:
+                storage_root = os.path.join(os.path.dirname(os.path.abspath(self.model_save_path)), "dataset_memmaps")
+            else:
+                storage_root = os.path.join(os.getcwd(), "dataset_memmaps")
+        self.memmap_dir = os.path.abspath(os.path.expanduser(storage_root))
+        os.makedirs(self.memmap_dir, exist_ok=True)
+        policy_token = self.policy_name or "dataset"
+        policy_token = "".join(ch if (ch.isalnum() or ch in ("-", "_")) else "_" for ch in policy_token)
+        self._dataset_memmap_prefix = os.path.join(self.memmap_dir, f"{policy_token}_{uuid.uuid4().hex}")
         # Class counts for classification tasks (e.g., 'hl')
         self.class_counts = manager.dict()  # key: int class id, value: count
         self.total_class_count = manager.Value('i', 0)
@@ -111,49 +121,44 @@ class ThreadSafeDataset(Dataset):
         self.samples_written_train = manager.Value('i', 0)
         self.samples_written_val = manager.Value('i', 0)
 
-        # Shared memory buffers metadata (training)
-        self._state_shm_name = None
+        # Memmap buffers metadata (training)
+        self._state_memmap_path = None
         self._state_shape = None  # tuple
         self._state_dtype = None  # np.dtype.str
-        self._state_shm = None
+        self._state_memmap = None
         self._state_arr = None
 
-        self._action_shm_name = None
+        self._action_memmap_path = None
         self._action_shape = None
         self._action_dtype = None
-        self._action_shm = None
+        self._action_memmap = None
         self._action_arr = None
 
-        # Shared memory buffers metadata (validation)
-        self._v_state_shm_name = None
+        # Memmap buffers metadata (validation)
+        self._v_state_memmap_path = None
         self._v_state_shape = None
         self._v_state_dtype = None
-        self._v_state_shm = None
+        self._v_state_memmap = None
         self._v_state_arr = None
 
-        self._v_action_shm_name = None
+        self._v_action_memmap_path = None
         self._v_action_shape = None
         self._v_action_dtype = None
-        self._v_action_shm = None
+        self._v_action_memmap = None
         self._v_action_arr = None
 
-        # Constants for shared memory sizing
+        # Constants for buffer sizing
         self._max_seq_len = MAX_POLICY_TIMESTEP
 
-        # Shared registry to prevent per-process reallocation
-        # Stores entries like {'name': str, 'shape': tuple, 'dtype': str}
-        self._shm_meta = manager.dict()
+        # Shared registry to prevent per-process reallocation.
+        # Stores entries like {'path': str, 'shape': tuple, 'dtype': str}
+        self._buffer_meta = manager.dict()
 
         # If a model is provided, allocate buffers immediately using model-declared shapes
         if model is not None:
             self._init_buffers_from_model(model)
 
-        print(self._state_shm_name, self._state_shape, self._state_dtype)
-        print(self._action_shm_name, self._action_shape, self._action_dtype)
-        print(self._v_state_shm_name, self._v_state_shape, self._v_state_dtype)
-        print(self._v_action_shm_name, self._v_action_shape, self._v_action_dtype)
-
-    # ---- Shared memory helpers ----
+    # ---- Memmap helpers ----
     def _bytes_per_item(self, shape, dtype):
         item_elems = 1
         for d in shape:
@@ -164,10 +169,31 @@ class ThreadSafeDataset(Dataset):
         # Allocate exactly for desired_cap items; caller chooses per-item shape
         return int(desired_cap)
 
-    def _alloc_shm(self, name_hint, shape, dtype):
-        nbytes = int(np.prod(shape)) * np.dtype(dtype).itemsize
-        shm = _mp_shm.SharedMemory(create=True, size=nbytes)
-        arr = np.ndarray(shape, dtype=dtype, buffer=shm.buf)
+    def _memmap_path(self, name_hint):
+        return f"{self._dataset_memmap_prefix}_{name_hint}.mmap"
+
+    def _close_memmap(self, arr):
+        if arr is None:
+            return
+        try:
+            arr.flush()
+        except Exception:
+            pass
+        mmap_obj = getattr(arr, "_mmap", None)
+        if mmap_obj is not None:
+            try:
+                mmap_obj.close()
+            except Exception:
+                pass
+
+    def _alloc_memmap(self, name_hint, shape, dtype):
+        path = self._memmap_path(name_hint)
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except FileNotFoundError:
+            pass
+        arr = np.memmap(path, dtype=np.dtype(dtype), mode='w+', shape=tuple(shape))
         # Initialize to zeros/padding defaults
         if np.issubdtype(arr.dtype, np.floating):
             # float buffers: use NaN for sequence padding by default
@@ -176,84 +202,79 @@ class ThreadSafeDataset(Dataset):
             arr.fill(0)
         else:
             arr.fill(-1)
-        return shm, arr
+        arr.flush()
+        return arr, path
 
     def _attach_arrays_if_needed(self):
         # Train buffers
-        if self._state_arr is None and self._state_shm_name is not None and self._state_shape is not None and self._state_dtype is not None:
-            shm = _mp_shm.SharedMemory(name=self._state_shm_name)
-            self._state_shm = shm
-            self._state_arr = np.ndarray(tuple(self._state_shape), dtype=np.dtype(self._state_dtype), buffer=shm.buf)
-        if self._action_arr is None and self._action_shm_name is not None and self._action_shape is not None and self._action_dtype is not None:
-            shm = _mp_shm.SharedMemory(name=self._action_shm_name)
-            self._action_shm = shm
-            self._action_arr = np.ndarray(tuple(self._action_shape), dtype=np.dtype(self._action_dtype), buffer=shm.buf)
+        if self._state_arr is None and self._state_memmap_path is not None and self._state_shape is not None and self._state_dtype is not None and os.path.exists(self._state_memmap_path):
+            self._state_arr = np.memmap(self._state_memmap_path, dtype=np.dtype(self._state_dtype), mode='r+', shape=tuple(self._state_shape))
+            self._state_memmap = self._state_arr
+        if self._action_arr is None and self._action_memmap_path is not None and self._action_shape is not None and self._action_dtype is not None and os.path.exists(self._action_memmap_path):
+            self._action_arr = np.memmap(self._action_memmap_path, dtype=np.dtype(self._action_dtype), mode='r+', shape=tuple(self._action_shape))
+            self._action_memmap = self._action_arr
         # Validation buffers
-        if self._v_state_arr is None and self._v_state_shm_name is not None and self._v_state_shape is not None and self._v_state_dtype is not None:
-            shm = _mp_shm.SharedMemory(name=self._v_state_shm_name)
-            self._v_state_shm = shm
-            self._v_state_arr = np.ndarray(tuple(self._v_state_shape), dtype=np.dtype(self._v_state_dtype), buffer=shm.buf)
-        if self._v_action_arr is None and self._v_action_shm_name is not None and self._v_action_shape is not None and self._v_action_dtype is not None:
-            shm = _mp_shm.SharedMemory(name=self._v_action_shm_name)
-            self._v_action_shm = shm
-            self._v_action_arr = np.ndarray(tuple(self._v_action_shape), dtype=np.dtype(self._v_action_dtype), buffer=shm.buf)
+        if self._v_state_arr is None and self._v_state_memmap_path is not None and self._v_state_shape is not None and self._v_state_dtype is not None and os.path.exists(self._v_state_memmap_path):
+            self._v_state_arr = np.memmap(self._v_state_memmap_path, dtype=np.dtype(self._v_state_dtype), mode='r+', shape=tuple(self._v_state_shape))
+            self._v_state_memmap = self._v_state_arr
+        if self._v_action_arr is None and self._v_action_memmap_path is not None and self._v_action_shape is not None and self._v_action_dtype is not None and os.path.exists(self._v_action_memmap_path):
+            self._v_action_arr = np.memmap(self._v_action_memmap_path, dtype=np.dtype(self._v_action_dtype), mode='r+', shape=tuple(self._v_action_shape))
+            self._v_action_memmap = self._v_action_arr
 
     def free_shared_memory(self):
-        # Close and unlink any SharedMemory segments allocated for this dataset (train/val, state/action)
-        def _close_and_unlink(name):
-            if not name:
+        # Compatibility method name: free any memmap files allocated for this dataset.
+        def _close_and_remove(path):
+            if not path:
                 return
             try:
-                shm = _mp_shm.SharedMemory(name=name)
-                try:
-                    shm.close()
-                except Exception:
-                    pass
-                try:
-                    shm.unlink()
-                except FileNotFoundError:
-                    pass
-                except Exception:
-                    pass
+                if os.path.exists(path):
+                    os.remove(path)
             except FileNotFoundError:
                 pass
             except Exception:
                 pass
 
-        # Prefer metadata registry to get the authoritative names
+        for arr in [self._state_arr, self._action_arr, self._v_state_arr, self._v_action_arr]:
+            self._close_memmap(arr)
+
+        # Prefer metadata registry to get the authoritative paths
         for key in ['train_state', 'train_action', 'val_state', 'val_action']:
             try:
-                meta = self._shm_meta.get(key, None)
+                meta = self._buffer_meta.get(key, None)
                 if meta is not None:
-                    _close_and_unlink(meta.get('name', None))
+                    _close_and_remove(meta.get('path', None))
                     try:
                         # Remove from registry so other processes won't try to attach
-                        del self._shm_meta[key]
+                        del self._buffer_meta[key]
                     except Exception:
                         pass
             except Exception:
                 pass
 
-        # Also attempt via locally cached names in case registry unavailable
-        _close_and_unlink(self._state_shm_name)
-        _close_and_unlink(self._action_shm_name)
-        _close_and_unlink(self._v_state_shm_name)
-        _close_and_unlink(self._v_action_shm_name)
+        # Also attempt via locally cached paths in case registry unavailable
+        _close_and_remove(self._state_memmap_path)
+        _close_and_remove(self._action_memmap_path)
+        _close_and_remove(self._v_state_memmap_path)
+        _close_and_remove(self._v_action_memmap_path)
 
         # Drop local references
         self._state_arr = None
         self._action_arr = None
         self._v_state_arr = None
         self._v_action_arr = None
-        self._state_shm = None
-        self._action_shm = None
-        self._v_state_shm = None
-        self._v_action_shm = None
+        self._state_memmap = None
+        self._action_memmap = None
+        self._v_state_memmap = None
+        self._v_action_memmap = None
+        self._state_memmap_path = None
+        self._action_memmap_path = None
+        self._v_state_memmap_path = None
+        self._v_action_memmap_path = None
 
     def __getstate__(self):
         state = self.__dict__.copy()
         # Remove non-picklable objects
-        for k in ['_state_shm', '_action_shm', '_v_state_shm', '_v_action_shm', '_state_arr', '_action_arr', '_v_state_arr', '_v_action_arr']:
+        for k in ['_state_memmap', '_action_memmap', '_v_state_memmap', '_v_action_memmap', '_state_arr', '_action_arr', '_v_state_arr', '_v_action_arr']:
             state[k] = None
         return state
 
@@ -320,72 +341,72 @@ class ThreadSafeDataset(Dataset):
         if not is_validation:
             # Training buffers: try to attach via registry; else allocate and register
             if self._state_arr is None:
-                meta = self._shm_meta.get(train_state_key, None)
+                meta = self._buffer_meta.get(train_state_key, None)
                 if meta is not None:
-                    self._state_shm_name = meta.get('name')
+                    self._state_memmap_path = meta.get('path')
                     self._state_shape = tuple(meta.get('shape'))
                     self._state_dtype = meta.get('dtype')
                     self._attach_arrays_if_needed()
                 else:
                     cap = self._cap_from_bytes(self.max_size, state_item_shape, state_dtype)
-                    shm, arr = self._alloc_shm('state_train', (cap,) + state_item_shape, state_dtype)
-                    self._state_shm = shm
+                    arr, path = self._alloc_memmap('state_train', (cap,) + state_item_shape, state_dtype)
+                    self._state_memmap = arr
                     self._state_arr = arr
-                    self._state_shm_name = shm.name
+                    self._state_memmap_path = path
                     self._state_shape = arr.shape
                     self._state_dtype = np.dtype(state_dtype).str
-                    self._shm_meta[train_state_key] = {'name': self._state_shm_name, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
+                    self._buffer_meta[train_state_key] = {'path': self._state_memmap_path, 'shape': list(self._state_shape), 'dtype': self._state_dtype}
             if self._action_arr is None:
-                meta = self._shm_meta.get(train_action_key, None)
+                meta = self._buffer_meta.get(train_action_key, None)
                 if meta is not None:
-                    self._action_shm_name = meta.get('name')
+                    self._action_memmap_path = meta.get('path')
                     self._action_shape = tuple(meta.get('shape'))
                     self._action_dtype = meta.get('dtype')
                     self._attach_arrays_if_needed()
                 else:
                     cap = self._cap_from_bytes(self.max_size, action_item_shape, action_dtype)
-                    shm, arr = self._alloc_shm('action_train', (cap,) + action_item_shape, action_dtype)
-                    self._action_shm = shm
+                    arr, path = self._alloc_memmap('action_train', (cap,) + action_item_shape, action_dtype)
+                    self._action_memmap = arr
                     self._action_arr = arr
-                    self._action_shm_name = shm.name
+                    self._action_memmap_path = path
                     self._action_shape = arr.shape
                     self._action_dtype = np.dtype(action_dtype).str
-                    self._shm_meta[train_action_key] = {'name': self._action_shm_name, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
+                    self._buffer_meta[train_action_key] = {'path': self._action_memmap_path, 'shape': list(self._action_shape), 'dtype': self._action_dtype}
         else:
             # Validation buffers (size max_size//4)
             vcap_base = max(1, self.max_size // 4)
             if self._v_state_arr is None:
-                meta = self._shm_meta.get(val_state_key, None)
+                meta = self._buffer_meta.get(val_state_key, None)
                 if meta is not None:
-                    self._v_state_shm_name = meta.get('name')
+                    self._v_state_memmap_path = meta.get('path')
                     self._v_state_shape = tuple(meta.get('shape'))
                     self._v_state_dtype = meta.get('dtype')
                     self._attach_arrays_if_needed()
                 else:
                     cap = self._cap_from_bytes(vcap_base, state_item_shape, state_dtype)
-                    shm, arr = self._alloc_shm('state_val', (cap,) + state_item_shape, state_dtype)
-                    self._v_state_shm = shm
+                    arr, path = self._alloc_memmap('state_val', (cap,) + state_item_shape, state_dtype)
+                    self._v_state_memmap = arr
                     self._v_state_arr = arr
-                    self._v_state_shm_name = shm.name
+                    self._v_state_memmap_path = path
                     self._v_state_shape = arr.shape
                     self._v_state_dtype = np.dtype(state_dtype).str
-                    self._shm_meta[val_state_key] = {'name': self._v_state_shm_name, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
+                    self._buffer_meta[val_state_key] = {'path': self._v_state_memmap_path, 'shape': list(self._v_state_shape), 'dtype': self._v_state_dtype}
             if self._v_action_arr is None:
-                meta = self._shm_meta.get(val_action_key, None)
+                meta = self._buffer_meta.get(val_action_key, None)
                 if meta is not None:
-                    self._v_action_shm_name = meta.get('name')
+                    self._v_action_memmap_path = meta.get('path')
                     self._v_action_shape = tuple(meta.get('shape'))
                     self._v_action_dtype = meta.get('dtype')
                     self._attach_arrays_if_needed()
                 else:
                     cap = self._cap_from_bytes(vcap_base, action_item_shape, action_dtype)
-                    shm, arr = self._alloc_shm('action_val', (cap,) + action_item_shape, action_dtype)
-                    self._v_action_shm = shm
+                    arr, path = self._alloc_memmap('action_val', (cap,) + action_item_shape, action_dtype)
+                    self._v_action_memmap = arr
                     self._v_action_arr = arr
-                    self._v_action_shm_name = shm.name
+                    self._v_action_memmap_path = path
                     self._v_action_shape = arr.shape
                     self._v_action_dtype = np.dtype(action_dtype).str
-                    self._shm_meta[val_action_key] = {'name': self._v_action_shm_name, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
+                    self._buffer_meta[val_action_key] = {'path': self._v_action_memmap_path, 'shape': list(self._v_action_shape), 'dtype': self._v_action_dtype}
 
     def _init_buffers_from_model(self, model):
         # Derive feature dims from model (image + vector)
@@ -759,7 +780,7 @@ class ThreadSafeDataset(Dataset):
                     else:
                         raise Exception("Invalid action tensor shape: " + str(arr.shape))
 
-        # Ensure shared memory buffers exist
+        # Ensure backing memmap buffers exist
         example_state = state_tensors[-1] if len(state_tensors) > 0 else None
         example_action = action_tensors[-1] if len(action_tensors) > 0 else None
         if example_state is not None and example_action is not None:

@@ -104,8 +104,28 @@ class TAMPOrchestrator:
         buffer_size_recur = getattr(self.config.training, 'buffer_size_recur', 2000)
         buffer_size = getattr(self.config.training, 'buffer_size', 40000)
         trajectory_buffer_size = getattr(self.config.training, 'trajectory_buffer_size', 500)
+        memmap_dir = getattr(self.config.training, 'memmap_dir', None)
         if vararg_config is not None:
             self.config.model_dict['hl'].vararg_config = vararg_config
+        if memmap_dir is None:
+            memmap_dir = os.path.join(self.trial_path, "dataset_memmaps")
+        memmap_dir = os.path.abspath(os.path.expanduser(memmap_dir))
+        os.makedirs(memmap_dir, exist_ok=True)
+
+        def _make_dataset(policy_name, model, max_size, batch_size):
+            return ThreadSafeDataset(
+                self.manager,
+                max_size=max_size,
+                device="cpu",
+                batch_size=batch_size,
+                validation_split=validation_split,
+                model_save_path=os.path.join(self.trial_path, "weights"),
+                policy_name=policy_name,
+                img_prefix=self.config.img_prefix,
+                model=model,
+                vararg_config=vararg_config,
+                memmap_dir=memmap_dir,
+            )
 
         # Populate shared_datasets
         # Assuming self.config.model_dict is populated by the suite
@@ -113,9 +133,9 @@ class TAMPOrchestrator:
         
         if 'hl' in models:
             if is_recurrent_model(models['hl']):
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
+                self.shared_datasets['hl'] = _make_dataset('hl', models['hl'], buffer_size_recur, batch_size_recur)
             else:
-                self.shared_datasets['hl'] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl', img_prefix=self.config.img_prefix, model=models['hl'], vararg_config=vararg_config)
+                self.shared_datasets['hl'] = _make_dataset('hl', models['hl'], buffer_size, batch_size)
         
         # HL Param
         if self.config.separate_hl_param:
@@ -123,20 +143,20 @@ class TAMPOrchestrator:
                 key = 'hl_param_' + act
                 if key in models:
                     if is_recurrent_model(models[key]):
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
+                        self.shared_datasets[key] = _make_dataset(key, models[key], buffer_size_recur, batch_size_recur)
                     else:
-                        self.shared_datasets[key] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=key, img_prefix=self.config.img_prefix, model=models[key], vararg_config=vararg_config)
+                        self.shared_datasets[key] = _make_dataset(key, models[key], buffer_size, batch_size)
         else:
             if 'hl_param' in models:
                 if is_recurrent_model(models['hl_param']):
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=buffer_size_recur, device="cpu", batch_size=batch_size_recur, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
+                    self.shared_datasets['hl_param'] = _make_dataset('hl_param', models['hl_param'], buffer_size_recur, batch_size_recur)
                 else:
-                    self.shared_datasets['hl_param'] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name='hl_param', img_prefix=self.config.img_prefix, model=models['hl_param'], vararg_config=vararg_config)
+                    self.shared_datasets['hl_param'] = _make_dataset('hl_param', models['hl_param'], buffer_size, batch_size)
 
         # Low level actions
         for act in acts:
             if act in models:
-                self.shared_datasets[act] = ThreadSafeDataset(self.manager, max_size=buffer_size, device="cpu", batch_size=batch_size, validation_split=validation_split, model_save_path=os.path.join(self.trial_path, "weights"), policy_name=act, img_prefix=self.config.img_prefix, model=models[act], vararg_config=vararg_config)
+                self.shared_datasets[act] = _make_dataset(act, models[act], buffer_size, batch_size)
 
         self.trajectory_dataset = ThreadSafeTrajectoryDataset(self.manager, max_trajectories=trajectory_buffer_size)
 
@@ -337,7 +357,7 @@ class TAMPOrchestrator:
                     print(f"RolloutServer[{i}] exited with code {procs[current_idx].exitcode}")
                 current_idx += 1
                 
-        # Free shared memory buffers allocated for datasets now that all processes are done
+        # Free dataset-backed memmap buffers now that all processes are done
         try:
             for ds in self.shared_datasets.values():
                 try:

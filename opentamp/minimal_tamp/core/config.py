@@ -26,6 +26,7 @@ class TrainingConfig:
     buffer_size_recur: int = 2000   # max_size for recurrent policies (hl, hl_param)
     buffer_size: int = 40000        # max_size for non-recurrent policies
     trajectory_buffer_size: int = 500  # max_trajectories for ThreadSafeTrajectoryDataset
+    memmap_dir: Optional[str] = None  # Directory used for dataset-backed memmap files
     
     # List of metric names to track during training
     metrics: List[str] = field(default_factory=lambda: ["loss", "grad_norm"])
