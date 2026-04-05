@@ -774,9 +774,9 @@ class FeedforwardMlpLSTMPolicy(RecurrentActorCriticPolicy):
 
 class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
     """
-    Policy with auxiliary prediction heads for domain facts (pct_explored_current_room, pct_explored_total, etc.).
+    Policy with auxiliary prediction heads for categorical domain facts (should_switch_room, has_seen_target).
     One head per aux target in aux_target_dims; each head is placed after features + LSTM, before actor/critic.
-    aux_target_dims: dict e.g. {'pct_explored_current_room': 1, 'pct_explored_total': 1} meaning each is continuous [0,1].
+    aux_target_dims: dict e.g. {'should_switch_room': 2, 'has_seen_target': 2} — dim is number of classes.
     """
     def __init__(self, *args, aux_target_dims=None, **kwargs):
         self.aux_target_dims = aux_target_dims or {}

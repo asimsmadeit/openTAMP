@@ -27,7 +27,7 @@ COEF=${AUX_COEFS[$SLURM_ARRAY_TASK_ID]}
 ENV_CLASS="opentamp.envs.nav_2d_aux_env.Nav2DAuxEnvWrapper"
 
 "$ROOT/.venv/bin/python" -m opentamp.baselines.rppo_baseline \
-    --trial_name "nav2d_8room_procunseen_aux_pct_explored_10M_coef${COEF}" \
+    --trial_name "nav2d_8room_procunseen_aux_categorical_10M_coef${COEF}" \
     --env $ENV_CLASS \
     --num_envs 32 \
     --num_timesteps 10000000 \
