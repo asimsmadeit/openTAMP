@@ -840,36 +840,31 @@ class ThreadSafeDataset(Dataset):
                         if s_seq.ndim == 1:
                             s_seq = s_seq.reshape(1, -1)
                         T = int(min(self._max_seq_len, s_seq.shape[0]))
-                        should_write = random.random() < 0.5 or self._filled_train.value < cap
-                        if should_write:
-                            self._state_arr[pos, :, :].fill(np.nan)
-                            self._state_arr[pos, :T, :] = s_seq[:T]
+                        self._state_arr[pos, :, :].fill(np.nan)
+                        self._state_arr[pos, :T, :] = s_seq[:T]
                         if self.policy_name == 'hl':
-                            if should_write:
-                                self._action_arr[pos, :, :].fill(-1)
-                                if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                                    ts_list = t_tensors
-                                else:
-                                    ts_list = list(range(T))
-                                a_seq = np.asarray(action_tensors, dtype=np.int64)
-                                for k, ts in enumerate(ts_list[:len(a_seq)]):
-                                    if 0 <= int(ts) < self._max_seq_len:
-                                        self._action_arr[pos, int(ts), :] = a_seq[k]
+                            self._action_arr[pos, :, :].fill(-1)
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            a_seq = np.asarray(action_tensors, dtype=np.int64)
+                            for k, ts in enumerate(ts_list[:len(a_seq)]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._action_arr[pos, int(ts), :] = a_seq[k]
                         else:
-                            if should_write:
-                                a_seq = np.asarray(action_tensors, dtype=np.float32)
-                                if a_seq.ndim == 1:
-                                    a_seq = a_seq.reshape(-1, 1)
-                                self._action_arr[pos, :, :].fill(np.nan)
-                                if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
-                                    ts_list = t_tensors
-                                else:
-                                    ts_list = list(range(T))
-                                for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
-                                    if 0 <= int(ts) < self._max_seq_len:
-                                        self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
-                        if should_write:
-                            self.ts[pos] = t_tensors
+                            a_seq = np.asarray(action_tensors, dtype=np.float32)
+                            if a_seq.ndim == 1:
+                                a_seq = a_seq.reshape(-1, 1)
+                            self._action_arr[pos, :, :].fill(np.nan)
+                            if t_tensors and isinstance(t_tensors, list) and len(t_tensors) > 0:
+                                ts_list = t_tensors
+                            else:
+                                ts_list = list(range(T))
+                            for k, ts in enumerate(ts_list[:a_seq.shape[0]]):
+                                if 0 <= int(ts) < self._max_seq_len:
+                                    self._action_arr[pos, int(ts), :a_seq.shape[1]] = a_seq[k]
+                        self.ts[pos] = t_tensors
                         self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                         self._filled_train.value = min(self._filled_train.value + 1, cap)
                         # Count one training sample row written
@@ -897,14 +892,12 @@ class ThreadSafeDataset(Dataset):
                         with self.data_lock:
                             cap = self._state_arr.shape[0]
                             pos = self._w_train.value % cap
-                            should_write = random.random() < 0.5 or self._filled_train.value < cap
-                            if should_write:
-                                self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
-                                if self.policy_name == 'hl':
-                                    self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
-                                else:
-                                    self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
-                                self.ts[pos] = tt
+                            self._state_arr[pos, ...] = np.asarray(s, dtype=np.float32)
+                            if self.policy_name == 'hl':
+                                self._action_arr[pos, ...] = np.asarray([a], dtype=np.int64)
+                            else:
+                                self._action_arr[pos, ...] = np.asarray(a, dtype=np.float32)
+                            self.ts[pos] = tt
                             self._w_train.value = (self._w_train.value + 1) % (cap * 2)
                             self._filled_train.value = min(self._filled_train.value + 1, cap)
                             # Count per-row training write
