@@ -9,6 +9,7 @@ ENV_REGISTRY = {
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecGymEnv",
     "nav_2d": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen",
     "nav_2d_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseenWallAvoid",
+    "nav_2d_3to6_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid",
 }
 
 PLAN_LOGIC_REGISTRY = {

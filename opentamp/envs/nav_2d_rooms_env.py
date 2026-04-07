@@ -815,6 +815,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._last_episode_success = False
         self._last_episode_final_dist = 0.0
         self._last_episode_steps_to_optimal_diff = 0.0
+        self._last_episode_proportion_is_seen = 0.0
         self._curr_dist_to_target = 0.0
         self._min_dist_to_target = float("inf")  # minimum distance achieved this episode
         self._cached_heuristic_dist = None  # prev step's heuristic (nav only); avoids recompute
@@ -1333,6 +1334,14 @@ class Nav2DRoomsEnv(gym.Env):
         obs = self._get_observation()
         return obs.astype(np.float32), {}
 
+    def _proportion_prior_particles_visited(self):
+        """Fraction of prior belief particles the agent has visited (seen) this episode."""
+        if self._prior_is_visited is None or len(self._prior_is_visited) == 0:
+            return 0.0
+        return float(sum(1 for v in self._prior_is_visited if v)) / len(
+            self._prior_is_visited
+        )
+
     def get_step_metrics(self):
         """Step metrics for rppo_baseline tensorboard logging."""
         return {"dist_to_target": self._curr_dist_to_target}
@@ -1343,6 +1352,7 @@ class Nav2DRoomsEnv(gym.Env):
             "success": 1.0 if self._last_episode_success else 0.0,
             "final_dist_to_target": self._last_episode_final_dist,
             "steps_to_optimal_diff": self._last_episode_steps_to_optimal_diff,
+            "proportion_is_seen": float(self._last_episode_proportion_is_seen),
         }
 
     def step(self, action):
@@ -1519,6 +1529,7 @@ class Nav2DRoomsEnv(gym.Env):
         if terminated:
             self._last_episode_success = self._ever_succeeded
             self._last_episode_final_dist = float(curr_dist)
+            self._last_episode_proportion_is_seen = self._proportion_prior_particles_visited()
             # Steps to success (or max_steps if not succeeded) minus optimal steps (waypoint path if built, else heuristic)
             steps_to_success = (
                 self._step_at_success if self._ever_succeeded else self.max_steps
@@ -1635,6 +1646,7 @@ class Nav2DRoomsEnv(gym.Env):
             "success": success,
             "final_dist_to_target": final_dist,
             "steps_to_optimal_diff": steps_to_optimal_diff,
+            "proportion_is_seen": self._proportion_prior_particles_visited(),
         }
 
     def reset_wall_change_since_task_change(self):
@@ -2293,6 +2305,24 @@ class Nav2DRoomsEnv8RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             img_size=128,
             **kwargs,
         )
+
+
+class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, 3-6 procedurally generated rooms, wall avoidance."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=3,
+            procgen_map_maxnum=6,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            img_size=128,
+            max_steps=150,
+            **kwargs,
+        )
+
 
 class Nav2DRoomsEnv8RoomProcUnseen(Nav2DRoomsEnv):
     """Pure navigation, unseen target, 0.3 step size, 6-12 procedurally generated rooms."""

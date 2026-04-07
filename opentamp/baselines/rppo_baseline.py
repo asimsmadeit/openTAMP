@@ -416,15 +416,6 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes, pixel_feat: bool 
             
             obs, rewards, terminateds, info = env.step(action)
 
-            if has_episode_metrics and not terminateds[0]:
-                try:
-                    ep_custom_metrics = env.get_attr('get_episode_metrics')[0]()
-                    for k, v in ep_custom_metrics.items():
-                        custom_metrics.setdefault(k, []).append(v)
-                except Exception as _:
-                    breakpoint()
-                    has_episode_metrics = False
-
             done = terminateds[0]
             total_reward += rewards[0]
             step_rewards.append(rewards[0])
@@ -436,7 +427,15 @@ def eval_rollout(model, env_class, trial_dir, n_eval_episodes, pixel_feat: bool 
             frames.append(env.envs[0].render())
             
             step += 1
-        
+
+        if has_episode_metrics:
+            try:
+                ep_custom_metrics = env.get_attr('get_episode_metrics')[0]()
+                for k, v in ep_custom_metrics.items():
+                    custom_metrics.setdefault(k, []).append(v)
+            except Exception:
+                has_episode_metrics = False
+
         rollout_stats['episode_successes'].append(is_success)
         rollout_stats['episode_mean_rewards'].append(total_reward/step)
         rollout_stats['episode_total_rewards'].append(total_reward)

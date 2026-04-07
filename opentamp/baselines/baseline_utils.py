@@ -330,14 +330,6 @@ def eval_rollout(model: RecurrentPPO,
 
             obs, rewards, terminateds, info = env.step(action)
 
-            if has_episode_metrics and not terminateds[0]:
-                try:
-                    ep_custom = env.get_attr('get_episode_metrics')[0]()
-                    for k, v in ep_custom.items():
-                        custom_metrics.setdefault(k, []).append(v)
-                except Exception:
-                    has_episode_metrics = False
-
             done          = terminateds[0]
             total_reward += rewards[0]
             if done and info[0].get('is_success', False):
@@ -346,6 +338,14 @@ def eval_rollout(model: RecurrentPPO,
             episode_starts = terminateds
             frames.append(env.envs[0].render())
             step += 1
+
+        if has_episode_metrics:
+            try:
+                ep_custom = env.get_attr('get_episode_metrics')[0]()
+                for k, v in ep_custom.items():
+                    custom_metrics.setdefault(k, []).append(v)
+            except Exception:
+                has_episode_metrics = False
 
         rollout_stats['episode_successes'].append(is_success)
         rollout_stats['episode_mean_rewards'].append(total_reward / max(step, 1))

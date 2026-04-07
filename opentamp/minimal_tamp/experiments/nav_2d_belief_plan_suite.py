@@ -14,13 +14,14 @@ def get_suite():
     )
 
     base.env = EnvironmentConfig(
-        env_type="nav_2d",
+        env_type="nav_2d_3to6_wall_avoid",
         domain_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_meta.json",
         acts_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_acts.json",
         problem_file="minimal_tamp/nav_2d_domain_belief/nav_2d_belief_prob.json",
         plan_logic_type="nav_2d_belief",
         rollout_logic_type="test_spec",
         plan_context_type="nav_2d_belief",
+        img_obs_size=128,
     )
 
     base.planning = PlanningConfig(
