@@ -769,7 +769,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                 break  # Success found; no need to continue rollout
 
         # Break if task failure already declared (wrong action, precond failed, etc.)
-        if break_early and earliest_fail_idx is not None:
+        if break_early and earliest_event_idx is not None:
             break
 
         # Break if episode ended (done/truncated)
