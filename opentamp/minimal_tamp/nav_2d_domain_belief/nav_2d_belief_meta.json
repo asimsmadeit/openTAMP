@@ -66,6 +66,11 @@
       "Robot",
       "VantagePoint"
     ],
+    "RobotNearVantage": [
+      "Robot",
+      "VantagePoint",
+      "VantagePoint"
+    ],
     "AtRoomCenter": [
       "Robot",
       "Room"

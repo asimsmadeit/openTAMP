@@ -235,27 +235,83 @@ class RobotAtVantagePermissive(ExprPredicate):
 
 
 class RobotNearVantage(ExprPredicate):
+    """Robot near a vantage along the door axis (see 3-arg form) or tiny box (2-arg legacy)."""
+
+    AXIS_TOL = 1e-6
+    ALONG_HALF = 0.9  # meters along the door axis from the reference vantage
+
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
-        (self.robot, self.vantage) = params
+        if len(params) == 2:
+            (self.robot, self.vantage) = params
+            self.v_ref = self.vantage
+            self.v_other = None
+            attr_inds = OrderedDict(
+                [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+                 (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+            )
+            a = 0.01
+            A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
+            b = np.array([[a], [a], [a], [a]])
+            dummy_expr = AffExpr(A, b)
+            val = np.ones((4, 1)) * a
+            e = LEqExpr(dummy_expr, val)
+            super(RobotNearVantage, self).__init__(
+                name,
+                e,
+                attr_inds,
+                params,
+                expected_param_types,
+                debug=debug,
+                priority=-1
+            )
+            return
+
+        (self.robot, self.v_ref, self.v_other) = params
+        self.vantage = self.v_ref
         attr_inds = OrderedDict(
             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
-            (self.vantage, [("value", np.array([0, 1], dtype=np.int_))])]
+             (self.v_ref, [("value", np.array([0, 1], dtype=np.int_))])]
         )
-        
-        # Create inequality constraints for a box around the vantage point
-        # |robot_x - vantage_x| <= a and |robot_y - vantage_y| <= a
-        # This translates to 4 constraints:
-        # robot_x - vantage_x <= a
-        # vantage_x - robot_x <= a  
-        # robot_y - vantage_y <= a
-        # vantage_y - robot_y <= a
-        a = 0.01  # box half-width
-        A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
-        b = np.array([[a], [a], [a], [a]])
+
+        def _vp2(p):
+            v = np.asarray(getattr(p, "value"), dtype=float).reshape(-1)[:2]
+            return v
+
+        va = _vp2(self.v_ref)
+        vb = _vp2(self.v_other)
+        # Door vantages from nav_2d are axis-aligned: same x (vertical axis in x) or same y (horizontal).
+        if abs(va[0] - vb[0]) < self.AXIS_TOL:
+            # Vertical line through vantages: fixed x, bound |y - vantage_y| along axis.
+            A = np.array(
+                [
+                    [1, 0, -1, 0],
+                    [-1, 0, 1, 0],
+                    [0, 1, 0, -1],
+                    [0, -1, 0, 1],
+                ]
+            )
+            b = np.zeros((4, 1))
+            val = np.array([[0.0], [0.0], [self.ALONG_HALF], [self.ALONG_HALF]])
+        elif abs(va[1] - vb[1]) < self.AXIS_TOL:
+            # Horizontal line: fixed y, bound |x - vantage_x| along axis.
+            A = np.array(
+                [
+                    [0, 1, 0, -1],
+                    [0, -1, 0, 1],
+                    [1, 0, -1, 0],
+                    [-1, 0, 1, 0],
+                ]
+            )
+            b = np.zeros((4, 1))
+            val = np.array([[0.0], [0.0], [self.ALONG_HALF], [self.ALONG_HALF]])
+        else:
+            # Fallback: L_inf box of half-width ALONG_HALF around reference vantage.
+            A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
+            b = np.zeros((4, 1))
+            val = np.ones((4, 1)) * self.ALONG_HALF
+
         dummy_expr = AffExpr(A, b)
-        val = np.ones((4, 1)) * a
         e = LEqExpr(dummy_expr, val)
-        
         super(RobotNearVantage, self).__init__(
             name,
             e,
