@@ -2155,6 +2155,17 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
                 break
         return next_t
 
+    def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
+        """One HL segment [t, next_t): run low LSTM and write outputs. Override in FixedReset for chunked resets."""
+        ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
+        ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
+        ll_norm = self.low_hidden_norm(ll_out)
+        high_top = self.high_hidden_norm(high_h[b][-1])
+        high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
+        drop_in = torch.cat([ll_norm, high_rep, fused_features[b, t:next_t, :]], dim=-1)
+        head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
+        outputs[b, t:next_t, :] = self.output_head(head_in)
+
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
@@ -2214,14 +2225,7 @@ class ImagePairVecFusionLSTMNetMSE(nn.Module):
 
                 next_t = self._low_segment_end(vec, task_ids, b, t, lengths[b])
 
-                ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
-                ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
-                ll_norm = self.low_hidden_norm(ll_out)
-                high_top = self.high_hidden_norm(high_h[b][-1])
-                high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
-                drop_in = torch.cat([ll_norm, high_rep, fused_features[b, t:next_t, :]], dim=-1)
-                head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
-                outputs[b, t:next_t, :] = self.output_head(head_in)
+                self._run_low_segment_forward(b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c)
 
                 t = next_t
 
@@ -2543,6 +2547,17 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 break
         return next_t
 
+    def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
+        """One HL segment [t, next_t): run low LSTM and write outputs. Override in FixedReset for chunked resets."""
+        ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
+        ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
+        ll_norm = self.low_hidden_norm(ll_out)
+        high_top = self.high_hidden_norm(high_h[b][-1])
+        high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
+        drop_in = torch.cat([ll_norm, high_rep, fused_features[b, t:next_t, :]], dim=-1)
+        head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
+        outputs[b, t:next_t, :] = self.output_head(head_in)
+
     def forward(self, x, is_sequential=True, hidden_cell_tuple=None, return_tuple=False, sequence_predict=False, return_last_attention=False):
         packed = False
         if hasattr(x, 'data') and hasattr(x, 'batch_sizes'):
@@ -2602,14 +2617,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
                 
                 next_t = self._low_segment_end(vec, task_ids, b, t, lengths[b])
 
-                ll_in = torch.cat([fused_features[b, t:next_t, :], vec[b, t:next_t, :]], dim=-1)
-                ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
-                ll_norm = self.low_hidden_norm(ll_out)
-                high_top = self.high_hidden_norm(high_h[b][-1])
-                high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
-                drop_in = torch.cat([ll_norm, high_rep, fused_features[b, t:next_t, :]], dim=-1)
-                head_in = torch.cat([drop_in, vec[b, t:next_t, :]], dim=-1)
-                outputs[b, t:next_t, :] = self.output_head(head_in)
+                self._run_low_segment_forward(b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c)
 
                 t = next_t
 
@@ -2772,6 +2780,140 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
         #     lengths = torch.ones_like(losses, dtype=torch.float32, device=logits.device)
         # normalized = losses
         # return normalized.mean()
+
+
+class ImagePairVecFusionLSTMNetFixedResetMSE(ImagePairVecFusionLSTMNetMSE):
+    """Hierarchical ImagePairVecFusionLSTMNetMSE with periodic low→high transfer and low state reset.
+
+    Within each HL segment (between task-change boundaries), the low LSTM is run in chunks of
+    ``low_reset_interval`` frames. After each chunk (except the first chunk of the segment), the
+    low hidden state is passed through ``_pass_hidden_up`` (high LSTM step) and the low state is
+    reset to zero—same as at HL boundaries, but on a fixed time grid (e.g. every 10 frames).
+
+    Set ``low_reset_interval <= 0`` to disable fixed chunking (identical to the parent class).
+    """
+
+    def __init__(
+        self,
+        img_shape,
+        vec_dim,
+        output_dim,
+        cnn_latent_dim=256,
+        lstm_hidden_dim=512,
+        num_layers=1,
+        max_seq_len=20,
+        lstm_tl_dropout_p: float = 0.0,
+        vec_dropout_p: float = 0.0,
+        action_count=None,
+        param_count=None,
+        task_change_dim: int = 1,
+        use_spatial_softmax: bool = False,
+        low_reset_interval: int = 10,
+    ):
+        super().__init__(
+            img_shape,
+            vec_dim,
+            output_dim,
+            cnn_latent_dim=cnn_latent_dim,
+            lstm_hidden_dim=lstm_hidden_dim,
+            num_layers=num_layers,
+            max_seq_len=max_seq_len,
+            lstm_tl_dropout_p=lstm_tl_dropout_p,
+            vec_dropout_p=vec_dropout_p,
+            action_count=action_count,
+            param_count=param_count,
+            task_change_dim=task_change_dim,
+            use_spatial_softmax=use_spatial_softmax,
+        )
+        self.low_reset_interval = int(low_reset_interval)
+
+    def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
+        interval = int(self.low_reset_interval)
+        if interval <= 0:
+            super()._run_low_segment_forward(
+                b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c
+            )
+            return
+        tau = t
+        while tau < next_t:
+            chunk_end = min(tau + interval, next_t)
+            if tau > t:
+                hl_inp = torch.cat([fused_features[b, tau - 1, :], vec[b, tau - 1, :]], dim=-1)
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
+                    low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
+                )
+            ll_in = torch.cat([fused_features[b, tau:chunk_end, :], vec[b, tau:chunk_end, :]], dim=-1)
+            ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
+            ll_norm = self.low_hidden_norm(ll_out)
+            high_top = self.high_hidden_norm(high_h[b][-1])
+            high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
+            drop_in = torch.cat([ll_norm, high_rep, fused_features[b, tau:chunk_end, :]], dim=-1)
+            head_in = torch.cat([drop_in, vec[b, tau:chunk_end, :]], dim=-1)
+            outputs[b, tau:chunk_end, :] = self.output_head(head_in)
+            tau = chunk_end
+
+
+class ImagePairVecFusionLSTMNetFixedResetCrossEntropy(ImagePairVecFusionLSTMNetCrossEntropy):
+    """Same as ImagePairVecFusionLSTMNetFixedResetMSE but for the CrossEntropy hierarchical stack."""
+
+    def __init__(
+        self,
+        img_shape,
+        vec_dim,
+        output_dim,
+        cnn_latent_dim=256,
+        lstm_hidden_dim=512,
+        num_layers=1,
+        max_seq_len=20,
+        lstm_tl_dropout_p=0.0,
+        vec_dropout_p=0.0,
+        action_count=None,
+        param_count=None,
+        task_change_dim: int = 1,
+        use_spatial_softmax: bool = False,
+        low_reset_interval: int = 10,
+    ):
+        super().__init__(
+            img_shape,
+            vec_dim,
+            output_dim,
+            cnn_latent_dim=cnn_latent_dim,
+            lstm_hidden_dim=lstm_hidden_dim,
+            num_layers=num_layers,
+            max_seq_len=max_seq_len,
+            lstm_tl_dropout_p=lstm_tl_dropout_p,
+            vec_dropout_p=vec_dropout_p,
+            action_count=action_count,
+            param_count=param_count,
+            task_change_dim=task_change_dim,
+            use_spatial_softmax=use_spatial_softmax,
+        )
+        self.low_reset_interval = int(low_reset_interval)
+
+    def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
+        interval = int(self.low_reset_interval)
+        if interval <= 0:
+            super()._run_low_segment_forward(
+                b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c
+            )
+            return
+        tau = t
+        while tau < next_t:
+            chunk_end = min(tau + interval, next_t)
+            if tau > t:
+                hl_inp = torch.cat([fused_features[b, tau - 1], vec[b, tau - 1]], dim=-1)
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
+                    low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
+                )
+            ll_in = torch.cat([fused_features[b, tau:chunk_end, :], vec[b, tau:chunk_end, :]], dim=-1)
+            ll_out, (low_h[b], low_c[b]) = self.low_lstm(ll_in, (low_h[b], low_c[b]))
+            ll_norm = self.low_hidden_norm(ll_out)
+            high_top = self.high_hidden_norm(high_h[b][-1])
+            high_rep = high_top.unsqueeze(0).repeat(ll_out.shape[0], 1)
+            drop_in = torch.cat([ll_norm, high_rep, fused_features[b, tau:chunk_end, :]], dim=-1)
+            head_in = torch.cat([drop_in, vec[b, tau:chunk_end, :]], dim=-1)
+            outputs[b, tau:chunk_end, :] = self.output_head(head_in)
+            tau = chunk_end
 
 
 class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
