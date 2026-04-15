@@ -1076,6 +1076,75 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
         return actions, states
 
 
+class HierarchicalOptionDistribution:
+    """
+    Hierarchical action distribution for options framework.
+    Categorical(3) for option selection + Normal(2) for continuous params.
+    Actions are stored as [option_id, param_x, param_y].
+    Continuous log-prob is only counted for option 1 (the only option with params).
+    """
+
+    def __init__(self, categorical, normal):
+        self.categorical = categorical  # Categorical(logits=(batch, 3))
+        self.normal = normal            # Normal(mu=(batch, 2), std=(batch, 2))
+
+    def sample(self):
+        option = self.categorical.sample()       # (batch,)
+        params = self.normal.rsample()            # (batch, 2)
+        return th.cat([option.unsqueeze(-1).float(), params], dim=-1)
+
+    def mode(self):
+        option = self.categorical.probs.argmax(dim=-1)  # (batch,)
+        params = self.normal.mean                        # (batch, 2)
+        return th.cat([option.unsqueeze(-1).float(), params], dim=-1)
+
+    def get_actions(self, deterministic=False):
+        if deterministic:
+            return self.mode()
+        return self.sample()
+
+    def log_prob(self, actions):
+        option = actions[:, 0].long()
+        params = actions[:, 1:3]
+        log_cat = self.categorical.log_prob(option)
+        log_cont = self.normal.log_prob(params).sum(dim=-1)
+        # Only option 1 uses continuous params
+        mask = (option == 1).float()
+        return log_cat + mask * log_cont
+
+    def entropy(self):
+        # Always include categorical entropy; include continuous for training stability
+        return self.categorical.entropy() + self.normal.entropy().sum(dim=-1)
+
+
+class HierarchicalOptionPolicy(FeedforwardMlpLSTMPolicy):
+    """
+    LSTM policy with hierarchical action head for the options framework.
+    Shares the LSTM+MLP backbone from FeedforwardMlpLSTMPolicy, but replaces
+    the Gaussian action distribution with Categorical(3) + Normal(2).
+
+    Action space must be Box(3): [option_id, param_x, param_y].
+    Only override needed: _get_action_dist_from_latent — the parent's forward,
+    evaluate_actions, and get_distribution all call it.
+    """
+
+    def _build_mlp_extractor(self) -> None:
+        super()._build_mlp_extractor()
+        latent_dim = self.mlp_extractor.latent_dim_pi
+        self.option_head = nn.Linear(latent_dim, 3)
+        self.param_mean_head = nn.Linear(latent_dim, 2)
+        self.param_log_std = nn.Parameter(th.zeros(2))
+
+    def _get_action_dist_from_latent(self, latent_pi):
+        logits = self.option_head(latent_pi)
+        mu = self.param_mean_head(latent_pi)
+        std = self.param_log_std.clamp(-5, 2).exp().expand_as(mu)
+        return HierarchicalOptionDistribution(
+            th.distributions.Categorical(logits=logits),
+            th.distributions.Normal(mu, std),
+        )
+
+
 """
 custom_models_additions.py
 ==========================
