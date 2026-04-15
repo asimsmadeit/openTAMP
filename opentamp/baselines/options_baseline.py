@@ -253,20 +253,26 @@ class OptionRewardWrapper(Wrapper):
         # Rescale action to room-sized displacement
         action = self._rescale_action(action)
 
-        obs, reward, terminated, truncated, info = self.env.step(action)
+        obs, _base_reward, terminated, truncated, info = self.env.step(action)
 
         # Wall penalty
         action_mag = float(np.linalg.norm(np.asarray(action)[:2]))
         blocked = action_mag > 0.05 and np.allclose(base._state, prev_state)
         wall_pen = -self.wall_penalty / base.max_steps if blocked else 0.0
-        reward += wall_pen
+
+        # Goal-conditioned reward: heuristic distance improvement to option goal
+        # (replaces base env's exploration-focused reward which conflicts with navigation)
+        curr_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
+        reward = (self._prev_heuristic - curr_heuristic) + wall_pen
+        reward -= 2.0 / base.max_steps  # time pressure
 
         # Early termination when option subgoal reached
         option_done = self.is_option_done()
         if option_done:
+            reward += 10.0
             terminated = True
 
-        self._prev_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
+        self._prev_heuristic = curr_heuristic
         info["option_reward"] = reward
         info["option_done"] = option_done
         info["wall_hit"] = blocked
