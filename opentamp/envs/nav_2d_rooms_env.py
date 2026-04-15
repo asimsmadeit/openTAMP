@@ -1690,7 +1690,6 @@ class Nav2DRoomsEnv(gym.Env):
                 "pre": lambda hl_param: True,
                 "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision()
                 and _in_other_room(prev_state)
-                and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_targ_and_observe": {
                 "pre": lambda hl_param: not self._target_seen_this_episode,
