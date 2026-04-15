@@ -173,9 +173,19 @@ class OptionRewardWrapper(Wrapper):
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
 
         if option_id == 0:
-            # Explore current room: sample random point in agent's room
+            # Explore current room: HL gives (x,y), clamp to current room bounds
             current_room = base._room_index_of_point(base._state)
-            self._option_goal = _sample_position_in_room(base, current_room)
+            if goal_xy is not None:
+                (x_lo, y_lo), (x_hi, y_hi) = base.rooms[current_room]
+                margin = base.robot_radius + 0.1
+                self._option_goal = np.clip(
+                    np.asarray(goal_xy, dtype=np.float64),
+                    [x_lo + margin, y_lo + margin],
+                    [x_hi - margin, y_hi - margin],
+                )
+            else:
+                # Phase 1 training fallback: random point in room
+                self._option_goal = _sample_position_in_room(base, current_room)
             base._target = self._option_goal.copy()
         elif option_id == 1 and goal_xy is not None:
             # Navigate through door: HL gives (x,y), we find nearest door and shift past
@@ -242,30 +252,31 @@ class OptionRewardWrapper(Wrapper):
         # Rescale action to room-sized displacement
         action = self._rescale_action(action)
 
-        obs, _base_reward, terminated, truncated, info = self.env.step(action)
+        obs, base_reward, terminated, truncated, info = self.env.step(action)
 
         # Wall penalty
         action_mag = float(np.linalg.norm(np.asarray(action)[:2]))
         blocked = action_mag > 0.05 and np.allclose(base._state, prev_state)
         wall_pen = -self.wall_penalty / base.max_steps if blocked else 0.0
 
-        # Goal-conditioned reward: heuristic distance improvement to option goal
-        # (replaces base env's exploration-focused reward which conflicts with navigation)
+        # Goal-conditioned reward for LL: heuristic distance improvement to option goal
         curr_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
-        reward = (self._prev_heuristic - curr_heuristic) + wall_pen
-        reward -= 2.0 / base.max_steps  # time pressure
+        ll_reward = (self._prev_heuristic - curr_heuristic) + wall_pen
+        ll_reward -= 2.0 / base.max_steps  # time pressure
 
         # Early termination when option subgoal reached
         option_done = self.is_option_done()
         if option_done:
-            reward += 10.0
+            ll_reward += 10.0
             terminated = True
 
         self._prev_heuristic = curr_heuristic
-        info["option_reward"] = reward
+        # Pass base_reward through to HL via info (HL accumulates these)
+        info["base_reward"] = float(base_reward)
+        info["option_reward"] = ll_reward
         info["option_done"] = option_done
         info["wall_hit"] = blocked
-        return obs, reward, terminated, truncated, info
+        return obs, ll_reward, terminated, truncated, info
 
     def is_option_done(self):
         """β termination."""
@@ -477,7 +488,7 @@ class OptionExecutionEnv(Wrapper):
         # --- Decode high-level action ---
         option_id = int(np.clip(np.round(action[0]), 0, 2))
 
-        if option_id == 1:
+        if option_id in (0, 1):
             # Params are relative offset from agent position, scaled by map size
             # [-1,1] → displacement of ±(map_extent), then added to agent pos
             param_xy = np.clip(action[1:3], -1.0, 1.0)
@@ -517,19 +528,18 @@ class OptionExecutionEnv(Wrapper):
         )
         term, trunc = False, False
         info = {}
-        prev_dist_to_task = float(np.linalg.norm(base._state - self._task_target))
-        curr_dist = prev_dist_to_task
         option_steps = 0
+        accumulated_base_reward = 0.0
 
         steps_remaining = HL_EPISODE_BUDGET - self._total_ll_steps
         max_steps = min(self.max_option_steps, steps_remaining)
 
         for _ in range(max_steps):
             act, _ = model.predict(obs, deterministic=False)
-            obs_raw, _reward, term, trunc, info = self.env.step(act)
+            obs_raw, _ll_reward, term, trunc, info = self.env.step(act)
             option_steps += 1
             self._last_obs = obs_raw
-            curr_dist = float(np.linalg.norm(base._state - self._task_target))
+            accumulated_base_reward += info.get("base_reward", 0.0)
 
             obs = _augment_obs_for_option(
                 obs_raw[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
@@ -549,9 +559,10 @@ class OptionExecutionEnv(Wrapper):
         if self._total_ll_steps >= HL_EPISODE_BUDGET and not term:
             trunc = True
 
+        curr_dist = float(np.linalg.norm(base._state - self._task_target))
         success = curr_dist < base.success_threshold
-        hl_reward = 1.0 if success else 0.0
-        hl_reward += (prev_dist_to_task - curr_dist) * 0.1
+        # HL reward = accumulated base env reward (exploration + distance + success)
+        hl_reward = accumulated_base_reward
         hl_reward -= self.step_penalty * option_steps
         info["is_success"] = success
         return self._last_obs, hl_reward, term, trunc, info
