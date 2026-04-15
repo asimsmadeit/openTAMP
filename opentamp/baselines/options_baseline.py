@@ -52,7 +52,6 @@ from opentamp.baselines.custom_models import (
 GOAL_VEC_DIM = 13  # All options use PairImageVecCNN; blank vec for option 2
 DEFAULT_WALL_PENALTY = 0.5
 HL_EPISODE_BUDGET = 300  # total LL steps across all option calls
-DOOR_EPSILON_MULT = 2.0  # how far past the door center to place the goal (× success_threshold)
 
 
 def _room_center(room):
@@ -95,37 +94,27 @@ def _find_nearest_door(base, xy):
     return best_center, best_idx
 
 
-def _past_door_goal(base, door_idx):
+def _door_goal(base, door_idx):
     """
-    Given a door index, return (past_door_point, target_room_idx).
-    The point is shifted ε past the door into the room that is NOT the robot's current room.
+    Given a door index, return (door_center, goal_room_idx).
+    Goal is the door center; β termination is a room check (agent crossed into goal room).
     """
     robot_room = base._room_index_of_point(base._state)
     ra, rb = base.door_connections[door_idx]
-    target_room = rb if ra == robot_room else ra
-
+    goal_room = rb if ra == robot_room else ra
     door_c = _door_center(base.doors[door_idx])
-    # Direction from door toward target room center
-    room_c = np.array(_room_center(base.rooms[target_room]), dtype=np.float64)
-    direction = room_c - door_c
-    norm = np.linalg.norm(direction)
-    if norm > 1e-6:
-        direction /= norm
-
-    epsilon = max(base.success_threshold * DOOR_EPSILON_MULT, 0.3)
-    past_door = door_c + direction * epsilon
-    return past_door, target_room
+    return door_c, goal_room
 
 
-def _find_past_door_goal(base, param_xy):
+def _find_door_goal(base, param_xy):
     """
     Given HL param xy (world coords), find nearest door and return
-    (past_door_point, target_room_idx). Falls back to param_xy if no doors.
+    (door_center, goal_room_idx). Falls back to param_xy if no doors.
     """
     door_center, door_idx = _find_nearest_door(base, param_xy)
     if door_center is None:
         return np.asarray(param_xy, dtype=np.float64), None
-    return _past_door_goal(base, door_idx)
+    return _door_goal(base, door_idx)
 
 
 def _get_door_between_rooms(base, room_a, room_b):
@@ -158,28 +147,28 @@ class OptionRewardWrapper(Wrapper):
     - Option 0 (explore_current_room): goal = random point in current room.
         Reward = base env reward + wall penalty. β = dist < threshold.
     - Option 1 (navigate_through_door): goal = point ε past a door.
-        Reward = base env reward + wall penalty. β = agent in target room.
+        Reward = base env reward + wall penalty. β = agent in goal room.
     - Option 2 (nav_to_certain_targ): goal = base._target (visible in egocentric image).
         Reward = base env reward + wall penalty. β = dist < threshold.
 
     Action rescaling: LL actions in [-1,1]² are scaled to room-sized displacement.
     """
 
-    def __init__(self, env, option_id: int, target_room_idx=None, goal_xy=None,
+    def __init__(self, env, option_id: int, goal_room_idx=None, goal_xy=None,
                  use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY, **kwargs):
         super().__init__(env, **kwargs)
         self.option_id = option_id
-        self.target_room_idx = target_room_idx
+        self.goal_room_idx = goal_room_idx
         self._goal_xy = goal_xy
         self._option_goal = None
         self.use_heuristic = use_heuristic
         self.wall_penalty = wall_penalty
         self._prev_heuristic = None
 
-    def set_option(self, option_id: int, target_room_idx=None, goal_xy=None):
+    def set_option(self, option_id: int, goal_room_idx=None, goal_xy=None):
         """Called by OptionExecutionEnv to configure option before execution."""
         self.option_id = option_id
-        self.target_room_idx = target_room_idx
+        self.goal_room_idx = goal_room_idx
         self._goal_xy = goal_xy
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
 
@@ -190,9 +179,9 @@ class OptionRewardWrapper(Wrapper):
             base._target = self._option_goal.copy()
         elif option_id == 1 and goal_xy is not None:
             # Navigate through door: HL gives (x,y), we find nearest door and shift past
-            past_door, target_room = _find_past_door_goal(base, goal_xy)
+            past_door, goal_room = _find_door_goal(base, goal_xy)
             self._option_goal = past_door
-            self.target_room_idx = target_room
+            self.goal_room_idx = goal_room
             base._target = self._option_goal.copy()
         elif option_id == 2:
             self._option_goal = np.array(base._target, dtype=np.float64)
@@ -206,7 +195,7 @@ class OptionRewardWrapper(Wrapper):
             current_room = base._room_index_of_point(base._state)
             self._option_goal = _sample_position_in_room(base, current_room)
             base._target = self._option_goal.copy()
-            self.target_room_idx = None
+            self.goal_room_idx = None
 
         elif self.option_id == 1:
             # Phase 1 training: pick random connected room, find door, set past-door goal
@@ -216,15 +205,15 @@ class OptionRewardWrapper(Wrapper):
                 other = connected[np.random.randint(len(connected))]
                 door_idx = _get_door_between_rooms(base, current_room, other)
                 if door_idx is not None:
-                    self._option_goal, self.target_room_idx = _past_door_goal(base, door_idx)
+                    self._option_goal, self.goal_room_idx = _door_goal(base, door_idx)
                 else:
                     # No door found — fallback to room center
                     self._option_goal = np.array(_room_center(base.rooms[other]), dtype=np.float64)
-                    self.target_room_idx = other
+                    self.goal_room_idx = other
                 base._target = self._option_goal.copy()
             else:
                 self._option_goal = base._target.copy()
-                self.target_room_idx = base._room_index_of_point(base._state)
+                self.goal_room_idx = base._room_index_of_point(base._state)
 
         elif self.option_id == 2:
             self._option_goal = np.array(base._target, dtype=np.float64)
@@ -279,9 +268,13 @@ class OptionRewardWrapper(Wrapper):
         return obs, reward, terminated, truncated, info
 
     def is_option_done(self):
-        """β termination: true when agent reaches the option goal point."""
+        """β termination."""
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
-        # All options: distance to parameterized goal < threshold
+        if self.option_id == 1:
+            # Option 1: crossed into goal room (goal is door center, β is room check)
+            return (self.goal_room_idx is not None
+                    and base._room_index_of_point(base._state) == self.goal_room_idx)
+        # Options 0, 2: distance to goal point
         return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
 
 
@@ -339,7 +332,7 @@ class OptionGoalAugmentationWrapper(Wrapper):
         return aug, reward, terminated, truncated, info
 
 
-def make_option_env(option_id: int, target_room_idx=None, goal_xy=None,
+def make_option_env(option_id: int, goal_room_idx=None, goal_xy=None,
                     obs_size=64, use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY, **kwargs):
     """
     Factory for option training envs. All three options use OptionGoalAugmentationWrapper
@@ -350,7 +343,7 @@ def make_option_env(option_id: int, target_room_idx=None, goal_xy=None,
     def _init():
         base = Nav2DRoomsEnv8RoomProcUnseen(obs_size=obs_size, **kwargs)
         env = OptionRewardWrapper(
-            base, option_id=option_id, target_room_idx=target_room_idx,
+            base, option_id=option_id, goal_room_idx=goal_room_idx,
             goal_xy=goal_xy, use_heuristic=use_heuristic, wall_penalty=wall_penalty,
         )
         env = OptionGoalAugmentationWrapper(env)
@@ -461,9 +454,10 @@ class OptionExecutionEnv(Wrapper):
         self._last_obs = None
         self._total_ll_steps = 0
 
-        # 3-dim action: [option_id(0-2), param_x(0-1), param_y(0-1)]
+        # 3-dim action: [option_id(0-2), param_x(-1..1), param_y(-1..1)]
+        # params are relative offset from agent position
         self.action_space = spaces.Box(
-            low=np.array([0.0, 0.0, 0.0], dtype=np.float32),
+            low=np.array([0.0, -1.0, -1.0], dtype=np.float32),
             high=np.array([2.0, 1.0, 1.0], dtype=np.float32),
             shape=(3,), dtype=np.float32,
         )
@@ -484,10 +478,12 @@ class OptionExecutionEnv(Wrapper):
         option_id = int(np.clip(np.round(action[0]), 0, 2))
 
         if option_id == 1:
-            # Scale param (x,y) from [0,1] to world coords for door finding
-            param_xy_norm = np.clip(action[1:3], 0.0, 1.0)
-            goal_xy = base.low_bound + param_xy_norm * (base.high_bound - base.low_bound)
-            goal_xy = goal_xy.astype(np.float64)
+            # Params are relative offset from agent position, scaled by map size
+            # [-1,1] → displacement of ±(map_extent), then added to agent pos
+            param_xy = np.clip(action[1:3], -1.0, 1.0)
+            map_extent = (base.high_bound - base.low_bound) / 2.0
+            goal_xy = base._state + param_xy * map_extent
+            goal_xy = np.clip(goal_xy, base.low_bound, base.high_bound).astype(np.float64)
         else:
             goal_xy = None
 
