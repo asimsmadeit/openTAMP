@@ -140,6 +140,20 @@ def _sample_position_in_room(base, room_idx):
     return np.array(_room_center(room), dtype=np.float64)
 
 
+def _find_most_recent_option_dir(save_dir, trial_name, option_id):
+    """
+    Find the most recently created directory for a given option id.
+    Directories are named: <trial_name>_option<N>_<timestamp>
+    Returns the path, or None if not found.
+    """
+    pattern = os.path.join(save_dir, f"{trial_name}_option{option_id}_*")
+    matches = glob.glob(pattern)
+    if not matches:
+        return None
+    # Timestamp suffix makes lexicographic sort == chronological sort
+    return sorted(matches)[-1]
+
+
 class OptionRewardWrapper(Wrapper):
     """
     Wraps Nav2DRoomsEnv8RoomProcUnseen with option-specific rewards and goal setting.
@@ -624,7 +638,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--option_id", type=int, choices=[0, 1, 2], default=None,
                         help="Which option to train in Phase 1 (0, 1, or 2). If None, trains all.")
-    parser.add_argument("--trial_name", default="options_baseline", type=str)
+    parser.add_argument("--trial_name", default="lof_baseline", type=str)
     parser.add_argument("--save_dir", default="saved_baselines", type=str)
     parser.add_argument("--phase", type=int, choices=[1, 2, 0], default=0,
                         help="1=options only, 2=high-level only (requires Phase 1), 0=both")
@@ -645,9 +659,8 @@ def main():
     parser.add_argument("--wall_penalty", default=0.5, type=float,
                         help="Penalty when move blocked by wall/boundary (0=off)")
     args = parser.parse_args()
-
-    trial_dir = os.path.join(args.save_dir, args.trial_name)
-    os.makedirs(trial_dir, exist_ok=True)
+ 
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     hyperparams = {
         "lr": args.lr,
         "batch_size": args.batch_size,
@@ -656,31 +669,54 @@ def main():
         "ent_coef": args.ent_coef,
         "verbose": args.verbose,
     }
-
+ 
     if args.phase in (0, 1):
         opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
         for opt_id in opt_ids:
+            # Each option run gets its own timestamped directory — no collisions
+            trial_dir = os.path.join(
+                args.save_dir, f"{args.trial_name}_option{opt_id}_{timestamp}"
+            )
+            os.makedirs(trial_dir, exist_ok=True)
+            print(f"Option {opt_id} trial dir: {trial_dir}")
             train_option(
                 opt_id, trial_dir, args.num_envs, args.num_timesteps, hyperparams,
                 use_heuristic=not args.no_heuristic, wall_penalty=args.wall_penalty,
             )
-
+ 
     if args.phase in (0, 2):
-        opt_paths = [
-            os.path.join(trial_dir, "option_0.pt"),
-            os.path.join(trial_dir, "option_1.pt"),
-            os.path.join(trial_dir, "option_2.pt"),
-        ]
-        if not all(os.path.exists(p) for p in opt_paths):
-            print("Phase 2 requires option_0.pt, option_1.pt, option_2.pt. Run Phase 1 first.")
+        # Auto-discover the most recent run dir for each option
+        opt_paths = []
+        missing = []
+        for opt_id in range(3):
+            opt_dir = _find_most_recent_option_dir(args.save_dir, args.trial_name, opt_id)
+            if opt_dir is None:
+                missing.append(opt_id)
+                continue
+            pt = os.path.join(opt_dir, f"option_{opt_id}.pt")
+            if not os.path.exists(pt):
+                missing.append(opt_id)
+            else:
+                opt_paths.append(pt)
+                print(f"Option {opt_id}: using {opt_dir}")
+ 
+        if missing:
+            print(f"Phase 2 requires option models for ids {missing}. Run Phase 1 first.")
             sys.exit(1)
+ 
+        # High-level gets its own timestamped directory
+        hl_trial_dir = os.path.join(
+            args.save_dir, f"{args.trial_name}_highlevel_{timestamp}"
+        )
+        os.makedirs(hl_trial_dir, exist_ok=True)
+        print(f"High-level trial dir: {hl_trial_dir}")
         train_high_level(
-            trial_dir, opt_paths, args.num_envs, args.num_timesteps, hyperparams,
+            hl_trial_dir, opt_paths, args.num_envs, args.num_timesteps, hyperparams,
             max_option_steps=args.max_option_steps, step_penalty=args.hl_step_penalty,
         )
-
+ 
     print("Done.")
-
-
+ 
+ 
 if __name__ == "__main__":
     main()
