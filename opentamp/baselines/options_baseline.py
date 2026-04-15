@@ -1,24 +1,23 @@
 """
 Logical Options Framework baseline for Nav2D.
 Single env (Nav2DRoomsEnv8RoomProcUnseen), different reward functions per option.
-Phase 1: Train each option policy with option-specific reward.
-Phase 2: Freeze options, train high-level RPPO that selects (option_id, param).
+Phase 1: Train each option policy (CNN+MLP, no LSTM) with option-specific reward.
+Phase 2: Freeze options, train high-level LSTM policy that selects (option_id, param).
 
-Options:
-  - Option 0 (navigate_to_point): goal-conditioned nav to any (x,y) coordinate.
-      Reward = heuristic dist improvement to goal_xy. Used by HL for exploring prior locations.
-  - Option 1 (navigate_to_other_room): nav to connected room center, param = room index.
-      Reward = heuristic dist improvement to room center, +1 when in room.
-  - Option 2 (nav_to_certain_targ): nav to true task target, no parameter.
-      Relies on LSTM history to recall where target was seen. Only useful after target seen.
-      Reward = heuristic dist improvement to base._target + SUCCESS_BONUS.
+Options (low-level, CNN+MLP):
+  - Option 0 (explore_current_room): nav to random collision-free point in current room.
+      No HL param — self-samples goal on activation. Goal vec in obs.
+  - Option 1 (navigate_through_door): nav to point just past a door.
+      HL provides (x,y) near a door; env finds nearest door & shifts goal ε past it.
+  - Option 2 (nav_to_certain_targ): nav to true task target visible in egocentric image.
+      No params, blank goal vec. Reactive (no LSTM needed — target in pixels).
 
-High-level policy outputs a flat 6-dim continuous vector:
-  [option_logit_0, option_logit_1, option_logit_2, param_x, param_y, param_room]
-  - option_id   = argmax(output[:3])
-  - For option 0: goal_xy    = output[3:5] scaled to world coords
-  - For option 1: room_idx   = clamp(round(output[5] * max_rooms), 0, n_rooms-1)
-  - For option 2: all params ignored
+High-level policy (LSTM, hierarchical head):
+  Single network with two heads sharing LSTM backbone:
+    - Categorical(3) for option selection
+    - Normal(2) for continuous params (x,y — only used for option 1)
+  Action stored as 3-dim: [option_id, param_x, param_y]
+  Episode budget: 300 total low-level steps across all option calls.
 
 All three options share the same obs space via OptionGoalAugmentationWrapper:
   - Options 0 & 1 receive a meaningful goal vec appended to the image obs.
@@ -38,6 +37,7 @@ import argparse
 import numpy as np
 import torch
 from gymnasium import Wrapper, spaces
+from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
@@ -46,13 +46,13 @@ from sb3_contrib import RecurrentPPO
 from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv8RoomProcUnseen
 from opentamp.baselines.custom_models import (
     PairImageVecCNNFeatureExtractor,
-    FeedforwardMlpLSTMPolicy,
+    HierarchicalOptionPolicy,
 )
 
 GOAL_VEC_DIM = 13  # All options use PairImageVecCNN; blank vec for option 2
-MAX_ROOMS = 12
-# Single default so Phase-1 factories and train_option stay aligned
 DEFAULT_WALL_PENALTY = 0.5
+HL_EPISODE_BUDGET = 300  # total LL steps across all option calls
+DOOR_EPSILON_MULT = 2.0  # how far past the door center to place the goal (× success_threshold)
 
 
 def _room_center(room):
@@ -72,52 +72,129 @@ def _get_connected_rooms(env, room_idx):
     return list(conn)
 
 
+def _door_center(door):
+    """Return (x, y) center of a door ((x0,y0),(x1,y1))."""
+    return np.array([(door[0][0] + door[1][0]) / 2,
+                     (door[0][1] + door[1][1]) / 2], dtype=np.float64)
+
+
+def _find_nearest_door(base, xy):
+    """Find the door closest to xy. Returns (door_center, door_idx) or (None, None)."""
+    if not base.doors:
+        return None, None
+    xy = np.asarray(xy, dtype=np.float64)
+    best_dist = float('inf')
+    best_center, best_idx = None, None
+    for di, door in enumerate(base.doors):
+        center = _door_center(door)
+        dist = np.linalg.norm(xy - center)
+        if dist < best_dist:
+            best_dist = dist
+            best_center = center
+            best_idx = di
+    return best_center, best_idx
+
+
+def _past_door_goal(base, door_idx):
+    """
+    Given a door index, return (past_door_point, target_room_idx).
+    The point is shifted ε past the door into the room that is NOT the robot's current room.
+    """
+    robot_room = base._room_index_of_point(base._state)
+    ra, rb = base.door_connections[door_idx]
+    target_room = rb if ra == robot_room else ra
+
+    door_c = _door_center(base.doors[door_idx])
+    # Direction from door toward target room center
+    room_c = np.array(_room_center(base.rooms[target_room]), dtype=np.float64)
+    direction = room_c - door_c
+    norm = np.linalg.norm(direction)
+    if norm > 1e-6:
+        direction /= norm
+
+    epsilon = max(base.success_threshold * DOOR_EPSILON_MULT, 0.3)
+    past_door = door_c + direction * epsilon
+    return past_door, target_room
+
+
+def _find_past_door_goal(base, param_xy):
+    """
+    Given HL param xy (world coords), find nearest door and return
+    (past_door_point, target_room_idx). Falls back to param_xy if no doors.
+    """
+    door_center, door_idx = _find_nearest_door(base, param_xy)
+    if door_center is None:
+        return np.asarray(param_xy, dtype=np.float64), None
+    return _past_door_goal(base, door_idx)
+
+
+def _get_door_between_rooms(base, room_a, room_b):
+    """Return door index connecting room_a and room_b, or None."""
+    for di, (ra, rb) in enumerate(base.door_connections):
+        if (ra == room_a and rb == room_b) or (ra == room_b and rb == room_a):
+            return di
+    return None
+
+
+def _sample_position_in_room(base, room_idx):
+    """Sample a random collision-free position inside a specific room."""
+    room = base.rooms[room_idx]
+    (x_lo, y_lo), (x_hi, y_hi) = room
+    margin = base.robot_radius + 0.1
+    for _ in range(100):
+        x = base.np_random.uniform(x_lo + margin, x_hi - margin)
+        y = base.np_random.uniform(y_lo + margin, y_hi - margin)
+        pos = np.array([x, y], dtype=np.float64)
+        if base._point_in_some_room(pos):
+            return pos
+    # Fallback: room center
+    return np.array(_room_center(room), dtype=np.float64)
+
+
 class OptionRewardWrapper(Wrapper):
     """
     Wraps Nav2DRoomsEnv8RoomProcUnseen with option-specific rewards and goal setting.
 
-    - Option 0 (navigate_to_point): goal = any (x,y) coordinate supplied as goal_xy.
-        Reward = heuristic dist improvement. β = dist < threshold.
-    - Option 1 (navigate_to_other_room): goal = center of a connected room.
-        Reward = heuristic dist improvement, +1 when in room. β = robot in target room.
-    - Option 2 (nav_to_certain_targ): goal = base._target (true task target, implicit in history).
-        Reward = heuristic dist improvement + SUCCESS_BONUS. β = dist < threshold.
-        Blank goal vec in obs — policy must rely on LSTM history to recall target location.
+    - Option 0 (explore_current_room): goal = random point in current room.
+        Reward = base env reward + wall penalty. β = dist < threshold.
+    - Option 1 (navigate_through_door): goal = point ε past a door.
+        Reward = base env reward + wall penalty. β = agent in target room.
+    - Option 2 (nav_to_certain_targ): goal = base._target (visible in egocentric image).
+        Reward = base env reward + wall penalty. β = dist < threshold.
 
-    Geometry & safety:
-    - use_heuristic: use _heuristic_dist_to_target (Dijkstra via doors) instead of Euclidean.
-    - wall_penalty: penalty when a move is blocked. Encourages safe navigation.
+    Action rescaling: LL actions in [-1,1]² are scaled to room-sized displacement.
     """
 
     def __init__(self, env, option_id: int, target_room_idx=None, goal_xy=None,
                  use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY, **kwargs):
         super().__init__(env, **kwargs)
         self.option_id = option_id
-        self.target_room_idx = target_room_idx  # for option 1
-        self._goal_xy = goal_xy                 # for option 0 (external param)
-        self._option_goal = None                # current goal position
+        self.target_room_idx = target_room_idx
+        self._goal_xy = goal_xy
+        self._option_goal = None
         self.use_heuristic = use_heuristic
         self.wall_penalty = wall_penalty
         self._prev_heuristic = None
 
     def set_option(self, option_id: int, target_room_idx=None, goal_xy=None):
+        """Called by OptionExecutionEnv to configure option before execution."""
         self.option_id = option_id
         self.target_room_idx = target_room_idx
         self._goal_xy = goal_xy
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
+
         if option_id == 0:
-            if goal_xy is not None:
-                self._option_goal = np.array(goal_xy, dtype=np.float64)
-            else:
-                # Fallback: sample a random valid position as goal during training
-                self._option_goal = base._sample_valid_position()
-        elif option_id == 1 and target_room_idx is not None:
-            if target_room_idx < len(base.rooms):
-                room = base.rooms[target_room_idx]
-                cx, cy = _room_center(room)
-                self._option_goal = np.array([cx, cy], dtype=np.float64)
+            # Explore current room: sample random point in agent's room
+            current_room = base._room_index_of_point(base._state)
+            self._option_goal = _sample_position_in_room(base, current_room)
+            base._target = self._option_goal.copy()
+        elif option_id == 1 and goal_xy is not None:
+            # Navigate through door: HL gives (x,y), we find nearest door and shift past
+            past_door, target_room = _find_past_door_goal(base, goal_xy)
+            self._option_goal = past_door
+            self.target_room_idx = target_room
+            base._target = self._option_goal.copy()
         elif option_id == 2:
-            # Goal is the true task target; do not expose it as a goal vec
             self._option_goal = np.array(base._target, dtype=np.float64)
 
     def reset(self, *, seed=None, options=None):
@@ -125,121 +202,69 @@ class OptionRewardWrapper(Wrapper):
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
 
         if self.option_id == 0:
-            # During Phase 1 training: sample a random valid position as the goal
-            # so the policy learns to navigate to arbitrary coordinates.
-            if self._goal_xy is not None:
-                self._option_goal = np.array(self._goal_xy, dtype=np.float64)
-            else:
-                self._option_goal = base._sample_valid_position()
-            # Set base._target so heuristic dist computation works correctly
+            # Phase 1 training: sample random point in current room
+            current_room = base._room_index_of_point(base._state)
+            self._option_goal = _sample_position_in_room(base, current_room)
             base._target = self._option_goal.copy()
             self.target_room_idx = None
 
         elif self.option_id == 1:
+            # Phase 1 training: pick random connected room, find door, set past-door goal
             current_room = base._room_index_of_point(base._state)
             connected = _get_connected_rooms(base, current_room)
-            # print(f"[opt1 reset] n_rooms={len(base.rooms)}, robot_room={current_room}, connected={connected}")
             if connected:
-                if self.target_room_idx is not None and self.target_room_idx < len(base.rooms):
-                    other = self.target_room_idx
+                other = connected[np.random.randint(len(connected))]
+                door_idx = _get_door_between_rooms(base, current_room, other)
+                if door_idx is not None:
+                    self._option_goal, self.target_room_idx = _past_door_goal(base, door_idx)
                 else:
-                    other = connected[np.random.randint(len(connected))]
+                    # No door found — fallback to room center
+                    self._option_goal = np.array(_room_center(base.rooms[other]), dtype=np.float64)
                     self.target_room_idx = other
-                room = base.rooms[other]
-                cx, cy = _room_center(room)
-                self._option_goal = np.array([cx, cy], dtype=np.float64)
                 base._target = self._option_goal.copy()
-                # print(f"[opt1 reset] target_room={other}, goal={self._option_goal}")
             else:
-                # print(f"[opt1 reset] BUG: no connected rooms, falling back to current room {current_room}")
                 self._option_goal = base._target.copy()
                 self.target_room_idx = base._room_index_of_point(base._state)
 
         elif self.option_id == 2:
-            # True task target; do not override base._target
             self._option_goal = np.array(base._target, dtype=np.float64)
 
         self._prev_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
         return obs, info
 
+    def _rescale_action(self, action):
+        """Rescale LL action from [-1,1]² to room-sized displacement."""
+        base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
+        room = base._room_containing_point(base._state)
+        if room is None:
+            return action  # outside any room, pass through
+        (x_lo, y_lo), (x_hi, y_hi) = room
+        action = np.asarray(action, dtype=np.float32).copy()
+        # Scale step size to fraction of room dimensions
+        step_scale = 0.15  # ~15% of room per max action
+        action[0] *= (x_hi - x_lo) * step_scale
+        action[1] *= (y_hi - y_lo) * step_scale
+        return action
+
     def step(self, action):
-        # base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
-        # prev_state = base._state.copy()
-
-        # obs, reward, terminated, truncated, info = self.env.step(action)
-
-        # # Wall/safety penalty: move was blocked (wall or boundary)
-        # action_mag = float(np.linalg.norm(np.asarray(action)[:2]))
-        # blocked = action_mag > 0.05 and np.allclose(base._state, prev_state)
-        # wall_pen = -self.wall_penalty if blocked else 0.0
-
-        # curr_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
-        # curr_eucl = float(np.linalg.norm(base._state - self._option_goal))
-
-        # option_done = self.is_option_done()
-
-        # if self.option_id == 0:
-        #     if self.use_heuristic:
-        #         reward = (self._prev_heuristic - curr_heuristic) + wall_pen
-        #     else:
-        #         reward = -curr_eucl + wall_pen
-        #     if option_done:
-        #         reward += 10.0
-        #         terminated = True
-
-        # elif self.option_id == 1:
-        #     if self.target_room_idx is not None:
-        #         in_target = base._room_index_of_point(base._state) == self.target_room_idx
-        #     else:
-        #         targ_room = base._room_containing_point(self._option_goal)
-        #         in_target = targ_room is not None and base._room_containing_point(base._state) == targ_room
-        #     if self.use_heuristic:
-        #         reward = (self._prev_heuristic - curr_heuristic) + wall_pen
-        #     else:
-        #         reward = -curr_eucl + wall_pen
-        #     if option_done:
-        #         reward += 10.0
-        #         terminated = True
-
-        # elif self.option_id == 2:
-        #     if self.use_heuristic:
-        #         reward = (self._prev_heuristic - curr_heuristic) + wall_pen
-        #     else:
-        #         reward = -curr_eucl + wall_pen
-        #     if option_done:
-        #         reward += 10.0
-        #         terminated = True
-
-        # reward -= 2.0 / base.max_steps  # time pressure, ~-0.003/step = -2.0 total if never done
-
-        # self._prev_heuristic = curr_heuristic
-        # info["option_reward"] = reward
-        # info["option_done"] = option_done
-        # info["wall_hit"] = blocked
-        # return obs, reward, terminated, truncated, info
-        
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
         prev_state = base._state.copy()
 
+        # Rescale action to room-sized displacement
+        action = self._rescale_action(action)
+
         obs, reward, terminated, truncated, info = self.env.step(action)
 
-        # Wall penalty: not in base env
+        # Wall penalty
         action_mag = float(np.linalg.norm(np.asarray(action)[:2]))
         blocked = action_mag > 0.05 and np.allclose(base._state, prev_state)
-        wall_pen = -self.wall_penalty/base.max_steps if blocked else 0.0
+        wall_pen = -self.wall_penalty / base.max_steps if blocked else 0.0
         reward += wall_pen
-        # Extra 
-
-        # Time pressure (same formula as base env, but base env's is already included
-        # via reward +=; remove this if you want to avoid double-counting)
-        # reward -= 2.0 / base.max_steps  # already in base env reward
 
         # Early termination when option subgoal reached
         option_done = self.is_option_done()
         if option_done:
             terminated = True
-            # SUCCESS_BONUS (+10) already fires in base env when dist < threshold
-            # so no need to add it here again
 
         self._prev_heuristic = base._heuristic_dist_to_target(base._state, self._option_goal)
         info["option_reward"] = reward
@@ -247,23 +272,14 @@ class OptionRewardWrapper(Wrapper):
         info["wall_hit"] = blocked
         return obs, reward, terminated, truncated, info
 
-        
-
     def is_option_done(self):
         """β termination: true when option subgoal achieved."""
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
         if self.option_id == 0:
-             # Euclidean distance to goal is less than threshold 
             return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
-        # elif self.option_id == 1:
-        #     if self.target_room_idx is not None:
-        #         return base._room_index_of_point(base._state) == self.target_room_idx
-        #     targ_room = base._room_containing_point(self._option_goal)
-        #     return targ_room is not None and base._room_containing_point(base._state) == targ_room
         elif self.option_id == 1:
-            in_target_room = base._room_index_of_point(base._state) == self.target_room_idx
-            at_center = float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
-            return in_target_room and at_center
+            # β = agent crossed into target room
+            return base._room_index_of_point(base._state) == self.target_room_idx
         elif self.option_id == 2:
             return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
         return False
@@ -359,7 +375,7 @@ def warmup_linear_schedule(initial_value, warmup_fraction=0.1):
 def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
                  use_heuristic=True, wall_penalty=DEFAULT_WALL_PENALTY):
     """
-    Phase 1: Train a single option policy with option-specific reward.
+    Phase 1: Train a single option policy (CNN+MLP, no LSTM) with option-specific reward.
     All options share PairImageVecCNNFeatureExtractor since obs spaces are uniform.
     """
     env = SubprocVecEnv([
@@ -369,16 +385,15 @@ def train_option(option_id, trial_dir, num_envs, num_timesteps, hyperparams,
     env = VecNormalize(env, norm_obs=False, norm_reward=True)
     tb_phase1 = os.path.join(trial_dir, "tensorboard_logs", f"phase1_option_{option_id}")
 
-    # All options share the same policy architecture since obs spaces are now identical
     policy_kwargs = {
-        "net_arch": dict(pi=[128], vf=[128], lstm_hidden_size=256),
+        "net_arch": [128, 128],
         "optimizer_class": torch.optim.AdamW,
         "features_extractor_class": PairImageVecCNNFeatureExtractor,
         "features_extractor_kwargs": {"features_dim": 128},
     }
 
-    model = RecurrentPPO(
-        policy=FeedforwardMlpLSTMPolicy,
+    model = PPO(
+        policy="MlpPolicy",
         env=env,
         gamma=0.99,
         verbose=hyperparams.get("verbose", 2),
@@ -417,25 +432,26 @@ def _augment_obs_for_option(obs, option_id, goal_xy, low_bound, high_bound):
 
 class OptionExecutionEnv(Wrapper):
     """
-    High-level env: action = flat 6-dim continuous vector
-      [option_logit_0, option_logit_1, option_logit_2, param_x, param_y, param_room]
+    High-level env: action = 3-dim [option_id, param_x, param_y].
+    Produced by HierarchicalOptionPolicy (Categorical + Normal).
 
     Execution:
-      - option_id   = argmax(action[:3])
-      - Option 0:  goal_xy   = action[3:5] scaled to world coords
-      - Option 1:  room_idx  = clamp(round(action[5] * n_rooms), 0, n_rooms-1)
-      - Option 2:  all params ignored; policy uses LSTM history
+      - option_id = round(action[0]) → 0, 1, or 2
+      - Option 0: params ignored (self-samples goal in current room)
+      - Option 1: (param_x, param_y) scaled to world coords → find nearest door → past-door goal
+      - Option 2: params ignored (navigates to visible target)
 
-    Runs the selected frozen option policy until β termination or max_option_steps.
+    Runs the selected frozen option policy (PPO, no LSTM) until β or max_option_steps.
+    Episode truncates when total LL steps across all calls reaches HL_EPISODE_BUDGET.
     """
 
     def __init__(self, env, option_paths, max_option_steps=100, obs_size=64,
                  step_penalty=0.01, **kwargs):
         super().__init__(env, **kwargs)
         self.option_models = {
-            0: RecurrentPPO.load(option_paths[0], device="cpu"),
-            1: RecurrentPPO.load(option_paths[1], device="cpu"),
-            2: RecurrentPPO.load(option_paths[2], device="cpu"),
+            0: PPO.load(option_paths[0], device="cpu"),
+            1: PPO.load(option_paths[1], device="cpu"),
+            2: PPO.load(option_paths[2], device="cpu"),
         }
         self.option_paths = option_paths
         self.max_option_steps = max_option_steps
@@ -443,12 +459,13 @@ class OptionExecutionEnv(Wrapper):
         self.step_penalty = step_penalty
         self._task_target = None
         self._last_obs = None
+        self._total_ll_steps = 0
 
-        # Flat 6-dim continuous action space for the HL policy
+        # 3-dim action: [option_id(0-2), param_x(0-1), param_y(0-1)]
         self.action_space = spaces.Box(
-            low=np.array([-1.0, -1.0, -1.0, 0.0, 0.0, 0.0], dtype=np.float32),
-            high=np.array([1.0,  1.0,  1.0,  1.0, 1.0, 1.0], dtype=np.float32),
-            shape=(6,), dtype=np.float32,
+            low=np.array([0.0, 0.0, 0.0], dtype=np.float32),
+            high=np.array([2.0, 1.0, 1.0], dtype=np.float32),
+            shape=(3,), dtype=np.float32,
         )
 
     def reset(self, *, seed=None, options=None):
@@ -456,6 +473,7 @@ class OptionExecutionEnv(Wrapper):
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
         self._task_target = np.array(base._target, dtype=np.float64)
         self._last_obs = obs
+        self._total_ll_steps = 0
         return obs, info
 
     def step(self, action):
@@ -463,21 +481,15 @@ class OptionExecutionEnv(Wrapper):
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
 
         # --- Decode high-level action ---
-        option_id = int(np.argmax(action[:3]))
-        n_rooms = len(base.rooms)
+        option_id = int(np.clip(np.round(action[0]), 0, 2))
 
-        if option_id == 0:
-            # Scale param_x, param_y from [0,1] to world coords
-            param_xy_norm = np.clip(action[3:5], 0.0, 1.0)
+        if option_id == 1:
+            # Scale param (x,y) from [0,1] to world coords for door finding
+            param_xy_norm = np.clip(action[1:3], 0.0, 1.0)
             goal_xy = base.low_bound + param_xy_norm * (base.high_bound - base.low_bound)
             goal_xy = goal_xy.astype(np.float64)
-            room_idx = None
-        elif option_id == 1:
+        else:
             goal_xy = None
-            room_idx = int(np.clip(round(float(action[5]) * n_rooms), 0, n_rooms - 1))
-        else:  # option 2
-            goal_xy = None
-            room_idx = None
 
         # --- Set up the option in the wrapped env ---
         opt_env = self.env
@@ -487,7 +499,7 @@ class OptionExecutionEnv(Wrapper):
             opt_env = getattr(opt_env, "env", None)
 
         if opt_env is not None:
-            opt_env.set_option(option_id, target_room_idx=room_idx, goal_xy=goal_xy)
+            opt_env.set_option(option_id, goal_xy=goal_xy)
 
         # Restore true task target before option 2 runs
         if option_id == 2:
@@ -495,33 +507,29 @@ class OptionExecutionEnv(Wrapper):
             if opt_env is not None:
                 opt_env._option_goal = self._task_target.copy()
         elif opt_env is not None and getattr(opt_env, "_option_goal", None) is not None:
-            # Options 0/1: base env reward/heuristics use _target — keep aligned with option goal
             base._target = np.asarray(opt_env._option_goal, dtype=np.float64).copy()
 
-        # Goal for vec augmentation: must match training (opt1 needs room center, not None)
+        # Goal for obs augmentation
         aug_goal = None
-        if option_id == 0:
-            aug_goal = goal_xy
-        elif option_id == 1 and opt_env is not None and getattr(opt_env, "_option_goal", None) is not None:
-            aug_goal = np.asarray(opt_env._option_goal, dtype=np.float64)
+        if option_id in (0, 1) and opt_env is not None:
+            aug_goal = np.asarray(getattr(opt_env, "_option_goal", None), dtype=np.float64)
 
-        # --- Execute option policy for up to max_option_steps ---
+        # --- Execute option policy (PPO, no LSTM) for up to max_option_steps ---
         model = self.option_models[option_id]
         obs = _augment_obs_for_option(
             self._last_obs[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
         )
-        lstm_states = None
-        episode_starts = np.ones(1, dtype=bool)
         term, trunc = False, False
         info = {}
         prev_dist_to_task = float(np.linalg.norm(base._state - self._task_target))
         curr_dist = prev_dist_to_task
         option_steps = 0
 
-        for _ in range(self.max_option_steps):
-            act, lstm_states = model.predict(
-                obs, state=lstm_states, episode_start=episode_starts, deterministic=False
-            )
+        steps_remaining = HL_EPISODE_BUDGET - self._total_ll_steps
+        max_steps = min(self.max_option_steps, steps_remaining)
+
+        for _ in range(max_steps):
+            act, _ = model.predict(obs, deterministic=False)
             obs_raw, _reward, term, trunc, info = self.env.step(act)
             option_steps += 1
             self._last_obs = obs_raw
@@ -530,39 +538,40 @@ class OptionExecutionEnv(Wrapper):
             obs = _augment_obs_for_option(
                 obs_raw[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
             )
-            episode_starts = np.array([term or trunc], dtype=bool)
 
             if term or trunc:
                 break
             if opt_env is not None and opt_env.is_option_done():
                 break
 
+        self._total_ll_steps += option_steps
+
         # Restore true task target after option finishes
         base._target = self._task_target.copy()
 
+        # Truncate episode when budget exhausted
+        if self._total_ll_steps >= HL_EPISODE_BUDGET and not term:
+            trunc = True
+
         success = curr_dist < base.success_threshold
-        # HL reward: sparse success + distance progress + small negative per step
         hl_reward = 1.0 if success else 0.0
         hl_reward += (prev_dist_to_task - curr_dist) * 0.1
         hl_reward -= self.step_penalty * option_steps
         info["is_success"] = success
-        return obs_raw, hl_reward, term, trunc, info
+        return self._last_obs, hl_reward, term, trunc, info
 
 
 def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperparams,
                      max_option_steps=100, step_penalty=0.01):
     """
-    Phase 2: Train high-level policy with frozen options.
-    HL policy receives raw image obs (same as options) and outputs 6-dim continuous action.
-    Uses PairImageVecCNNFeatureExtractor with a blank goal vec appended to obs
-    (HL policy does not condition on a specific goal — it learns to pick options).
+    Phase 2: Train high-level LSTM policy with frozen option policies.
+    HL uses HierarchicalOptionPolicy: Categorical(3) + Normal(2) action head.
+    Action = [option_id, param_x, param_y]. Episode budget = HL_EPISODE_BUDGET LL steps.
     """
 
     def _init():
         base = Nav2DRoomsEnv8RoomProcUnseen(obs_size=64)
-        # OptionRewardWrapper needed so OptionExecutionEnv can call set_option/is_option_done
         wrapped = OptionRewardWrapper(base, option_id=0)
-        # Augment obs so HL obs space matches option obs spaces (image + GOAL_VEC_DIM)
         wrapped = OptionGoalAugmentationWrapper(wrapped)
         wrapped = OptionExecutionEnv(
             wrapped, option_paths=option_paths,
@@ -582,7 +591,7 @@ def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperpara
     }
 
     model = RecurrentPPO(
-        policy=FeedforwardMlpLSTMPolicy,
+        policy=HierarchicalOptionPolicy,
         env=env,
         gamma=0.99,
         verbose=hyperparams.get("verbose", 2),
@@ -606,10 +615,8 @@ def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperpara
 
 def main():
     parser = argparse.ArgumentParser()
-
-
     parser.add_argument("--option_id", type=int, choices=[0, 1, 2], default=None,
-                    help="Which option to train in Phase 1 (0, 1, or 2). If None, trains all sequentially.")
+                        help="Which option to train in Phase 1 (0, 1, or 2). If None, trains all.")
     parser.add_argument("--trial_name", default="options_baseline", type=str)
     parser.add_argument("--save_dir", default="saved_baselines", type=str)
     parser.add_argument("--phase", type=int, choices=[1, 2, 0], default=0,
@@ -642,27 +649,6 @@ def main():
         "ent_coef": args.ent_coef,
         "verbose": args.verbose,
     }
-
-    # if args.phase in (0, 1):
-    #     opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
-    #     for opt_id in opt_ids:
-    #         train_option(
-    #             opt_id, trial_dir, args.num_envs, args.num_timesteps, hyperparams,
-    #             use_heuristic=not args.no_heuristic, wall_penalty=args.wall_penalty,
-    #         )
-
-    # if args.phase in (0, 1):
-    #     opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
-    #     for opt_id in opt_ids:
-    #         if args.debug:
-    #             train_option_debug(opt_id, trial_dir, hyperparams,
-    #                 use_heuristic=not args.no_heuristic,
-    #                 wall_penalty=args.wall_penalty)
-    #         else:
-    #             train_option(
-    #                 opt_id, trial_dir, args.num_envs, args.num_timesteps, hyperparams,
-    #                 use_heuristic=not args.no_heuristic, wall_penalty=args.wall_penalty,
-    #             )
 
     if args.phase in (0, 1):
         opt_ids = [args.option_id] if args.option_id is not None else [0, 1, 2]
