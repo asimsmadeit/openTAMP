@@ -279,16 +279,10 @@ class OptionRewardWrapper(Wrapper):
         return obs, reward, terminated, truncated, info
 
     def is_option_done(self):
-        """β termination: true when option subgoal achieved."""
+        """β termination: true when agent reaches the option goal point."""
         base = self.env.unwrapped if hasattr(self.env, "unwrapped") else self.env
-        if self.option_id == 0:
-            return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
-        elif self.option_id == 1:
-            # β = agent crossed into target room
-            return base._room_index_of_point(base._state) == self.target_room_idx
-        elif self.option_id == 2:
-            return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
-        return False
+        # All options: distance to parameterized goal < threshold
+        return float(np.linalg.norm(base._state - self._option_goal)) < base.success_threshold
 
 
 class OptionGoalAugmentationWrapper(Wrapper):
