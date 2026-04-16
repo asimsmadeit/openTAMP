@@ -34,6 +34,53 @@ class IsMP(ExprPredicate):
        e = LEqExpr(AffExpr(A, b), np.ones((4, 1)) * dmove)
        super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
+
+# Minimum squared distance between robot pose and obstacle center (nav_2d immovable obstacles).
+NAV_OBSTACLE_CLEARANCE = 1.0
+NAV_OBSTACLE_CLEARANCE_SQ = NAV_OBSTACLE_CLEARANCE ** 2
+
+
+class RobotClearOfObstacle(ExprPredicate):
+    """Robot base stays at least NAV_OBSTACLE_CLEARANCE from obstacle center (squared-distance constraint)."""
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        self.robot, self.obs = params
+        attr_inds = OrderedDict(
+            [
+                (self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+                (self.obs, [("value", np.array([0, 1], dtype=np.int_))]),
+            ]
+        )
+        col_expr = Expr(self.f, grad=self.grad_f)
+        val = -np.ones((1, 1)) * NAV_OBSTACLE_CLEARANCE_SQ
+        e = LEqExpr(col_expr, val)
+        super(RobotClearOfObstacle, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            active_range=(0, 0),
+            priority=-2,
+            tol=1e-2,
+        )
+
+    @staticmethod
+    def f_calc(x):
+        diff_vec = x[:2] - x[2:]
+        return -np.sum(diff_vec * diff_vec)
+
+    @staticmethod
+    def grad_f_calc(x):
+        diff = x[:2] - x[2:]
+        return np.array([2 * diff[0], 2 * diff[1], -2 * diff[0], -2 * diff[1]]).reshape(1, -1)
+
+    def f(self, x):
+        return RobotClearOfObstacle.f_calc(x)
+
+    def grad_f(self, x):
+        return RobotClearOfObstacle.grad_f_calc(x)
+
 class RobotAtMidpoint(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot, self.midpoint) = params
@@ -234,11 +281,62 @@ class RobotAtVantagePermissive(ExprPredicate):
         )
 
 
+class RobotAtVantageApprox(ExprPredicate):
+    """Robot within L_infinity ball of radius APPROX_RADIUS around vantage (nav_2d doorway arrival)."""
+
+    APPROX_RADIUS = 0.5
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.vantage) = params
+        attr_inds = OrderedDict(
+            [
+                (self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+                (self.vantage, [("value", np.array([0, 1], dtype=np.int_))]),
+            ]
+        )
+        a = self.APPROX_RADIUS
+        A = np.array([[1, 0, -1, 0], [-1, 0, 1, 0], [0, 1, 0, -1], [0, -1, 0, 1]])
+        b = np.zeros((4, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.ones((4, 1)) * a
+        e = LEqExpr(dummy_expr, val)
+        super(RobotAtVantageApprox, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+
+class DoorIsBlocked(Predicate):
+    """Symbolic: door is blocked (e.g. failed room-change). env/pln_ctx holds _doors_blocked: set of door names."""
+
+    def __init__(self, name, params, expected_param_types, env=None, active_range=(0, 0), priority=10):
+        (self.door,) = params
+        super(DoorIsBlocked, self).__init__(
+            name, params, expected_param_types, env=env, active_range=active_range, priority=priority
+        )
+
+    def test(self, time, negated=False, tol=None):
+        if not self.is_concrete():
+            return False
+        blocked = set()
+        if self.env is not None:
+            blocked = getattr(self.env, "_doors_blocked", set())
+        is_b = self.door.name in blocked
+        if negated:
+            return not is_b
+        return is_b
+
+
 class RobotNearVantage(ExprPredicate):
     """Robot near a vantage along the door axis (see 3-arg form) or tiny box (2-arg legacy)."""
 
     AXIS_TOL = 1e-6
-    ALONG_HALF = 0.9  # meters along the door axis from the reference vantage
+    ALONG_HALF = 0.5  # meters along the door axis from the reference vantage
 
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         if len(params) == 2:
