@@ -2783,12 +2783,14 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetFixedResetMSE(ImagePairVecFusionLSTMNetMSE):
-    """Hierarchical ImagePairVecFusionLSTMNetMSE with periodic low→high transfer and low state reset.
+    """Hierarchical net with a fixed-clock high-LSTM update inside each HL segment.
 
-    Within each HL segment (between task-change boundaries), the low LSTM is run in chunks of
-    ``low_reset_interval`` frames. After each chunk (except the first chunk of the segment), the
-    low hidden state is passed through ``_pass_hidden_up`` (high LSTM step) and the low state is
-    reset to zero—same as at HL boundaries, but on a fixed time grid (e.g. every 10 frames).
+    The low LSTM runs in chunks of ``low_reset_interval`` frames. After each chunk except the
+    first, ``high_lstm_obs`` (observation-sized input: fused + vec only) advances the shared high
+    hidden state. The **low** LSTM state is **not** reset across these steps.
+
+    HL **task-change** boundaries still use ``high_lstm`` via ``_pass_hidden_up`` (low hidden +
+    obs, then low flush).
 
     Set ``low_reset_interval <= 0`` to disable fixed chunking (identical to the parent class).
     """
@@ -2826,6 +2828,25 @@ class ImagePairVecFusionLSTMNetFixedResetMSE(ImagePairVecFusionLSTMNetMSE):
             use_spatial_softmax=use_spatial_softmax,
         )
         self.low_reset_interval = int(low_reset_interval)
+        # Same hidden size as high_lstm; input = fused+vec only (no low-hidden slot).
+        obs_hl_in_dim = self.high_lstm.input_size - self.low_lstm.hidden_size
+        self.high_lstm_obs = nn.LSTM(
+            obs_hl_in_dim,
+            self.high_lstm.hidden_size,
+            num_layers=self.high_lstm.num_layers,
+            batch_first=True,
+        )
+        self.init_weights(self.high_lstm_obs)
+
+    def _pass_observation_up_no_low_flush(self, low_h, low_c, high_h, high_c, hl_input):
+        """Advance high state with observation-only LSTM (shared h/c with boundary high_lstm)."""
+        hl_in = hl_input.unsqueeze(0).unsqueeze(1)
+        hh_in = high_h.unsqueeze(1)
+        hc_in = high_c.unsqueeze(1)
+        _, (hh_out, hc_out) = self.high_lstm_obs(hl_in, (hh_in, hc_in))
+        high_h = hh_out.squeeze(1)
+        high_c = hc_out.squeeze(1)
+        return low_h, low_c, high_h, high_c
 
     def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
         interval = int(self.low_reset_interval)
@@ -2839,7 +2860,7 @@ class ImagePairVecFusionLSTMNetFixedResetMSE(ImagePairVecFusionLSTMNetMSE):
             chunk_end = min(tau + interval, next_t)
             if tau > t:
                 hl_inp = torch.cat([fused_features[b, tau - 1, :], vec[b, tau - 1, :]], dim=-1)
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_observation_up_no_low_flush(
                     low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
                 )
             ll_in = torch.cat([fused_features[b, tau:chunk_end, :], vec[b, tau:chunk_end, :]], dim=-1)
@@ -2854,7 +2875,7 @@ class ImagePairVecFusionLSTMNetFixedResetMSE(ImagePairVecFusionLSTMNetMSE):
 
 
 class ImagePairVecFusionLSTMNetFixedResetCrossEntropy(ImagePairVecFusionLSTMNetCrossEntropy):
-    """Same as ImagePairVecFusionLSTMNetFixedResetMSE but for the CrossEntropy hierarchical stack."""
+    """Same fixed-clock ``high_lstm_obs`` path as FixedResetMSE; HL task boundaries use ``high_lstm``."""
 
     def __init__(
         self,
@@ -2889,6 +2910,24 @@ class ImagePairVecFusionLSTMNetFixedResetCrossEntropy(ImagePairVecFusionLSTMNetC
             use_spatial_softmax=use_spatial_softmax,
         )
         self.low_reset_interval = int(low_reset_interval)
+        obs_hl_in_dim = self.high_lstm.input_size - self.low_lstm.hidden_size
+        self.high_lstm_obs = nn.LSTM(
+            obs_hl_in_dim,
+            self.high_lstm.hidden_size,
+            num_layers=self.high_lstm.num_layers,
+            batch_first=True,
+        )
+        self.init_weights(self.high_lstm_obs)
+
+    def _pass_observation_up_no_low_flush(self, low_h, low_c, high_h, high_c, hl_input):
+        """Advance high state with observation-only LSTM (shared h/c with boundary high_lstm)."""
+        hl_in = hl_input.unsqueeze(0).unsqueeze(1)
+        hh_in = high_h.unsqueeze(1)
+        hc_in = high_c.unsqueeze(1)
+        _, (hh_out, hc_out) = self.high_lstm_obs(hl_in, (hh_in, hc_in))
+        high_h = hh_out.squeeze(1)
+        high_c = hc_out.squeeze(1)
+        return low_h, low_c, high_h, high_c
 
     def _run_low_segment_forward(self, b, t, next_t, fused_features, vec, outputs, low_h, low_c, high_h, high_c):
         interval = int(self.low_reset_interval)
@@ -2902,7 +2941,7 @@ class ImagePairVecFusionLSTMNetFixedResetCrossEntropy(ImagePairVecFusionLSTMNetC
             chunk_end = min(tau + interval, next_t)
             if tau > t:
                 hl_inp = torch.cat([fused_features[b, tau - 1], vec[b, tau - 1]], dim=-1)
-                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_hidden_up(
+                low_h[b], low_c[b], high_h[b], high_c[b] = self._pass_observation_up_no_low_flush(
                     low_h[b], low_c[b], high_h[b], high_c[b], hl_inp
                 )
             ll_in = torch.cat([fused_features[b, tau:chunk_end, :], vec[b, tau:chunk_end, :]], dim=-1)
