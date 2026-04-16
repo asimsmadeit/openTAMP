@@ -681,15 +681,39 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     ll_hidden = tuple(t.to(ll_obs_tensor.device) for t in ll_hidden)
                 except Exception:
                     ll_hidden = None
-            should_pass_hidden_up = None
-            should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device) if snapshot_on_action_change else None
+            # Hierarchical FixedReset: align single-step rollout with training — obs-only high advance at
+            # global timesteps t % low_reset_interval == 0 (t > 0). Matches _low_segment_end stride over
+            # the full trajectory. Do not pass should_pass_hidden_up to FixedReset.
+            ll_cls_name = type(ll_model).__name__
+            is_fixed_reset = "FixedReset" in ll_cls_name
+            low_reset_interval = int(getattr(ll_model, "low_reset_interval", 10) or 10)
 
-            try:
-                if is_recurrent_model(ll_model):
-                    action, ll_hidden = ll_model(ll_obs_tensor, hidden_cell_tuple=ll_hidden, return_tuple=True, should_pass_hidden_up=should_pass_hidden_up)
-                else:
-                    action = ll_model(ll_obs_tensor)
-            except TypeError:
+            should_pass_hidden_up = None
+            advance_high_obs_only = None
+            if snapshot_on_action_change and not is_fixed_reset:
+                should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+            elif is_fixed_reset and low_reset_interval > 0 and t > 0 and t % low_reset_interval == 0:
+                advance_high_obs_only = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+
+            # Only hierarchical (non-Flat) ImagePairVecFusion LSTM nets implement rollout kwargs.
+            ll_forward_kw = {}
+            if (
+                "ImagePairVecFusionLSTMNet" in ll_cls_name
+                and "Flat" not in ll_cls_name
+            ):
+                if should_pass_hidden_up is not None:
+                    ll_forward_kw["should_pass_hidden_up"] = should_pass_hidden_up
+                if advance_high_obs_only is not None:
+                    ll_forward_kw["advance_high_obs_only"] = advance_high_obs_only
+
+            if is_recurrent_model(ll_model):
+                action, ll_hidden = ll_model(
+                    ll_obs_tensor,
+                    hidden_cell_tuple=ll_hidden,
+                    return_tuple=True,
+                    **ll_forward_kw,
+                )
+            else:
                 action = ll_model(ll_obs_tensor)
             rollout_policy_hlrepredict._ll_hidden_states[ll_policy_name] = ll_hidden
             action = action.squeeze().detach().cpu().numpy()
