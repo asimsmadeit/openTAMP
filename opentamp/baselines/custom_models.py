@@ -1108,8 +1108,8 @@ class HierarchicalOptionDistribution:
         params = actions[:, 1:3]
         log_cat = self.categorical.log_prob(option)
         log_cont = self.normal.log_prob(params).sum(dim=-1)
-        # Only option 1 uses continuous params
-        mask = (option == 1).float()
+        # Options 0 and 1 use continuous params; option 2 does not
+        mask = (option != 2).float()
         return log_cat + mask * log_cont
 
     def entropy(self):
