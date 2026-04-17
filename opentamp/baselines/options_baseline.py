@@ -26,6 +26,8 @@ All three options share the same obs space via OptionGoalAugmentationWrapper:
 
 import os
 import sys
+import datetime
+import glob
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("MPLBACKEND", "Agg")
