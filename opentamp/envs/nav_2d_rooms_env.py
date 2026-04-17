@@ -21,6 +21,14 @@ from gymnasium import spaces
 # For waypoint_reward: belief-based search path (ported from nav_2d_domain_belief/plan_logic)
 BELIEF_RADIUS = 2.0
 POSSIBLE_LOC_THRESHOLD = 0.5  # max distance from belief particle to a possible_location to count as valid
+# Min clearance from obstacle circle edge to any door opening segment (nav / manipulation obstacles).
+DOOR_OBSTACLE_CLEARANCE = 1.0
+# Min center-to-center distance from initial robot pose and target to any obstacle at reset.
+SPAWN_TARGET_OBSTACLE_MIN_DIST = 1.0
+# Min center-to-center distance between two spawned obstacle centers at reset.
+OBSTACLE_SPAWN_MIN_SEPARATION = 1.0
+
+
 
 # Lazy pygame init on first render (pygame-ce recommended for optimizations)
 _pygame_inited = False
@@ -751,8 +759,9 @@ class Nav2DRoomsEnv(gym.Env):
         self.wall_avoid = wall_avoid
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
-        assert is_manipulation or num_obstacles == 0, "num_obstacles > 0 requires is_manipulation=True"
-        self.num_obstacles = num_obstacles if is_manipulation else 0
+        self.num_obstacles = int(num_obstacles)
+        # Radius for circular obstacles (manipulation: grabbable; navigation: immovable).
+        self.obstacle_radius = 0.10
         self.rooms = rooms if rooms is not None else [tuple(r) for r in DEFAULT_ROOMS]
         self.doors = doors if doors is not None else [tuple(d) for d in DEFAULT_DOORS]
         self.max_steps = max_steps
@@ -790,7 +799,6 @@ class Nav2DRoomsEnv(gym.Env):
             self.arm_len_upper = 0.4
             self.arm_len_lower = 0.35
             self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
-            self.obstacle_radius = 0.10  # red obstacles, slightly smaller than object
         else:
             # Action in [-1,1]; displacement = action * action_scale * movement_step_size
             self.action_space = spaces.Box(
@@ -819,6 +827,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._curr_dist_to_target = 0.0
         self._min_dist_to_target = float("inf")  # minimum distance achieved this episode
         self._cached_heuristic_dist = None  # prev step's heuristic (nav only); avoids recompute
+        self._doors_blocked = set()  # door names; symbolic DoorIsBlocked + replanning
 
         # Cached surfaces for efficiency
         self._screen_ego = None
@@ -837,6 +846,33 @@ class Nav2DRoomsEnv(gym.Env):
         self._active_waypoint_idx = 0
         self._episode_start_state = None  # robot pos at episode start (for path length metric)
         self._step_at_success = None  # step count when first succeeded (for steps-to-optimal metric)
+
+    def _target_obstacle_clearance_min(self):
+        """Minimum center-to-center distance from robot / target to any obstacle at reset (nav)."""
+        return float(
+            max(SPAWN_TARGET_OBSTACLE_MIN_DIST, self.robot_radius + self.obstacle_radius + 0.05)
+        )
+
+    def _far_from_obstacles(self, pt, min_dist=None):
+        """True if pt is at least min_dist from all circular obstacles."""
+        if not self._obstacle_positions:
+            return True
+        md = float(min_dist) if min_dist is not None else self._target_obstacle_clearance_min()
+        pt = np.asarray(pt, dtype=np.float64).flatten()[:2]
+        return all(float(np.linalg.norm(pt - o)) >= md for o in self._obstacle_positions)
+
+    def _min_dist_to_doors(self, pt):
+        """Minimum Euclidean distance from pt to any door opening segment (axis-aligned)."""
+        if not self.doors:
+            return float("inf")
+        pt = np.asarray(pt, dtype=np.float64).reshape(2)
+        return min(
+            _point_to_segment_dist(pt, np.asarray(d[0]), np.asarray(d[1])) for d in self.doors
+        )
+
+    def _obstacle_center_min_dist_to_doors(self):
+        """Obstacle centers must be at least this far from door segments (edge clearance ~DOOR_OBSTACLE_CLEARANCE)."""
+        return float(self.obstacle_radius + DOOR_OBSTACLE_CLEARANCE)
 
     def _sample_valid_position(self):
         """Sample a position inside some room."""
@@ -865,12 +901,43 @@ class Nav2DRoomsEnv(gym.Env):
                 return possible
         return [tuple(self._sample_valid_position()) for _ in range(n_possible)]
 
-    def _sample_valid_position_avoiding(self, avoid_positions, min_dist=0.5):
-        """Sample position inside a room, avoiding positions in avoid_positions."""
-        for _ in range(100):
+    def _sample_valid_position_avoiding(
+        self,
+        avoid_positions,
+        min_dist=0.5,
+        min_door_dist=None,
+        obstacle_pair_min_dist=None,
+        n_spawn_avoid=None,
+    ):
+        """Sample position inside a room, avoiding positions in avoid_positions.
+
+        If min_door_dist is set, also require that distance from pt to every door opening
+        segment is at least min_door_dist (keeps immovable obstacles away from doorways).
+
+        If obstacle_pair_min_dist and n_spawn_avoid are set, the first n_spawn_avoid entries
+        use min_dist (robot / object / target clearance); any further entries (already-placed
+        obstacles) use obstacle_pair_min_dist between obstacle centers.
+        """
+        max_iter = 500 if min_door_dist is not None else 100
+        use_obs_sep = obstacle_pair_min_dist is not None and n_spawn_avoid is not None
+        for _ in range(max_iter):
             p = self._sample_valid_position()
-            if all(np.linalg.norm(p - a) >= min_dist for a in avoid_positions):
-                return p
+            ok = True
+            if use_obs_sep:
+                n_sa = int(n_spawn_avoid)
+                osep = float(obstacle_pair_min_dist)
+                for i, a in enumerate(avoid_positions):
+                    req = float(min_dist) if i < n_sa else osep
+                    if float(np.linalg.norm(p - np.asarray(a))) < req:
+                        ok = False
+                        break
+            else:
+                ok = all(float(np.linalg.norm(p - a)) >= float(min_dist) for a in avoid_positions)
+            if not ok:
+                continue
+            if min_door_dist is not None and self._min_dist_to_doors(p) < float(min_door_dist):
+                continue
+            return p
         return self._sample_valid_position()
 
     def _point_in_some_room(self, p):
@@ -1180,6 +1247,7 @@ class Nav2DRoomsEnv(gym.Env):
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         self._np_random = np.random.default_rng(seed)
+        self._doors_blocked = set()
 
         if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
             min_rooms = self.procgen_map_minnum if self.procgen_map_minnum is not None else 6
@@ -1266,10 +1334,16 @@ class Nav2DRoomsEnv(gym.Env):
             self._holding_obstacle_idx = None
             if self.num_obstacles > 0:
                 avoid = [self._state, self._object_pos, self._target]
+                n_spawn_avoid = 3
+                door_min = self._obstacle_center_min_dist_to_doors()
                 self._obstacle_positions = []
                 for _ in range(self.num_obstacles):
                     p = self._sample_valid_position_avoiding(
-                        avoid, min_dist=self.robot_radius + self.obstacle_radius + 0.15
+                        avoid,
+                        min_dist=self._target_obstacle_clearance_min(),
+                        min_door_dist=door_min,
+                        obstacle_pair_min_dist=OBSTACLE_SPAWN_MIN_SEPARATION,
+                        n_spawn_avoid=n_spawn_avoid,
                     )
                     self._obstacle_positions.append(p.copy())
                     avoid.append(p)
@@ -1277,16 +1351,42 @@ class Nav2DRoomsEnv(gym.Env):
                 self._obstacle_positions = []
         else:
             self._object_pos = None
-            self._obstacle_positions = []
-            self._target = self._sample_valid_position()
-            for _ in range(50):
-                if np.linalg.norm(self._target - self._state) > 1.0:
-                    break
-                self._target = self._sample_valid_position()
+            # Place immovable obstacles before target / possible locations (target stays clear of obstacles).
+            if self.num_obstacles > 0:
+                avoid = [self._state]
+                n_spawn_avoid = 1
+                door_min = self._obstacle_center_min_dist_to_doors()
+                self._obstacle_positions = []
+                for _ in range(self.num_obstacles):
+                    p = self._sample_valid_position_avoiding(
+                        avoid,
+                        min_dist=self._target_obstacle_clearance_min(),
+                        min_door_dist=door_min,
+                        obstacle_pair_min_dist=OBSTACLE_SPAWN_MIN_SEPARATION,
+                        n_spawn_avoid=n_spawn_avoid,
+                    )
+                    self._obstacle_positions.append(p.copy())
+                    avoid.append(p)
+            else:
+                self._obstacle_positions = []
             if self.unseen_targ:
                 n_possible = int(self._np_random.integers(2, 7))
                 possible = (self._sample_possible_locations_distributed(n_possible, max_per_room=3)
                             if use_procgen else [tuple(self._sample_valid_position()) for _ in range(n_possible)])
+                possible = [tuple(p) for p in possible if self._far_from_obstacles(p)]
+                tries = 0
+                while len(possible) < max(2, n_possible) and tries < 200:
+                    tries += 1
+                    q = self._sample_valid_position()
+                    if self._far_from_obstacles(q):
+                        possible.append(tuple(q))
+                if len(possible) < 2:
+                    for _ in range(300):
+                        q = self._sample_valid_position()
+                        if self._far_from_obstacles(q):
+                            possible.append(tuple(q))
+                        if len(possible) >= 2:
+                            break
                 target_idx = int(self._np_random.integers(0, len(possible)))
                 self._target = np.array(possible[target_idx], dtype=np.float64)
                 self._possible_locations = possible
@@ -1304,6 +1404,14 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_is_visited = [(d < view_range_sq and sr) for d, sr in zip(dist_sq, same_room)]
                 self._target_seen_this_episode = False
             else:
+                self._target = self._sample_valid_position()
+                for _ in range(200):
+                    if (
+                        np.linalg.norm(self._target - self._state) > 1.0
+                        and self._far_from_obstacles(self._target)
+                    ):
+                        break
+                    self._target = self._sample_valid_position()
                 self._possible_locations = None
                 self._prior_particles = None
                 self._prior_draw_sample = None
@@ -1408,10 +1516,10 @@ class Nav2DRoomsEnv(gym.Env):
             if obj_dist < self.robot_radius + self.object_radius:
                 new_pos = self._state.copy()
 
-        # Obstacle collision: robot cannot move through obstacles (unless holding one)
-        if self.is_manipulation and self._obstacle_positions:
+        # Obstacle collision: robot cannot move through obstacles (unless holding one in manipulation)
+        if self._obstacle_positions:
             for i, obs_pos in enumerate(self._obstacle_positions):
-                if self._holding_obstacle_idx == i:
+                if self.is_manipulation and self._holding_obstacle_idx == i:
                     continue
                 obs_dist = _point_to_segment_dist(obs_pos, self._state, new_pos)
                 if obs_dist < self.robot_radius + self.obstacle_radius:
@@ -1568,7 +1676,8 @@ class Nav2DRoomsEnv(gym.Env):
     def get_state(self):
         """Return full state for planning/rollout. Includes pose, map (rooms, doors), prior particles and is_visited.
         Layout: [robot(2), object?(2), target(2), n_rooms, n_doors, rooms_flat..., doors_flat...,
-                 n_prior?, prior_flat?, prior_is_visited?]
+                 n_prior?, prior_flat?, prior_is_visited?, n_possible?, possible_flat?,
+                 n_obs?, obs_flat? (nav immovable obstacles when num_obstacles > 0)]
         Manipulation: robot, object, target. Nav: robot, target. Map appended for reset_to_state."""
         if self.is_manipulation:
             pose = np.concatenate([self._state, self._object_pos, self._target])
@@ -1597,6 +1706,10 @@ class Nav2DRoomsEnv(gym.Env):
             n_possible = len(self._possible_locations)
             possible_flat = np.array(self._possible_locations, dtype=np.float64).flatten()
             out.append(np.concatenate([[float(n_possible)], possible_flat]))
+        if not self.is_manipulation and self.num_obstacles > 0 and self._obstacle_positions:
+            n_obs = len(self._obstacle_positions)
+            obs_flat = np.concatenate([p.reshape(2) for p in self._obstacle_positions])
+            out.append(np.concatenate([[float(n_obs)], obs_flat]))
         return np.concatenate(out).astype(np.float64)
 
     def is_success(self):
@@ -1653,9 +1766,112 @@ class Nav2DRoomsEnv(gym.Env):
         """Clear segment-local wall flag for get_cond_dict pre/post (also invoked at end of get_cond_dict)."""
         self._wall_change_since_cond_dict = False
 
+    def _door_wall_for_room_nav(self, door, room):
+        """
+        Which wall of `room` the door lies on. Matches nav_2d_belief rollout_logic:
+        1=top (y=ry_hi), 2=right (x=rx_hi), 3=bottom (y=ry_lo), 4=left (x=rx_lo).
+        """
+        (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+        (d0, d1) = door
+        cx = (d0[0] + d1[0]) / 2.0
+        cy = (d0[1] + d1[1]) / 2.0
+        tol = 1e-2
+        if abs(cy - ry_hi) < tol:
+            return 1
+        if abs(cx - rx_hi) < tol:
+            return 2
+        if abs(cy - ry_lo) < tol:
+            return 3
+        if abs(cx - rx_lo) < tol:
+            return 4
+        return 0
+
+    def _task_object_to_optional_wall_idx(self, task_object):
+        """
+        HL task-object selection -> door wall index 1..4 if specified (nav_2d_belief encoding),
+        or None if not a cardinal (e.g. 2-class action-only encoding, or index 0).
+        """
+        if task_object is None:
+            return None
+        try:
+            if isinstance(task_object, (list, tuple)) and len(task_object) > 0:
+                v = int(task_object[0])
+            else:
+                arr = np.asarray(task_object, dtype=np.float64).flatten()
+                if arr.size > 1:
+                    v = int(np.argmax(arr))
+                elif arr.size == 1:
+                    v = int(float(arr[0]))
+                else:
+                    return None
+        except Exception:
+            return None
+        if 1 <= v <= 4:
+            return v
+        return None
+
+    def _has_any_exit_to_other_room(self):
+        """True if current room has a door connecting to a different room."""
+        if not getattr(self, "rooms", None) or not getattr(self, "doors", None) or not getattr(self, "door_connections", None):
+            return True
+        pos = np.asarray(self._state[:2], dtype=np.float64)
+        ri = None
+        for i, room in enumerate(self.rooms):
+            if _rect_contains_point(room, pos):
+                ri = i
+                break
+        if ri is None:
+            return False
+        for di, _door in enumerate(self.doors):
+            if di >= len(self.door_connections):
+                continue
+            r0, r1 = self.door_connections[di]
+            if r0 != ri and r1 != ri:
+                continue
+            if r0 != r1:
+                return True
+        return False
+
+    def _has_exit_to_other_room_on_wall(self, wall_idx):
+        """True if a door on wall `wall_idx` (1–4) of the current room connects to another room."""
+        if wall_idx < 1 or wall_idx > 4:
+            return self._has_any_exit_to_other_room()
+        if not getattr(self, "rooms", None) or not getattr(self, "doors", None) or not getattr(self, "door_connections", None):
+            return True
+        pos = np.asarray(self._state[:2], dtype=np.float64)
+        ri = None
+        for i, room in enumerate(self.rooms):
+            if _rect_contains_point(room, pos):
+                ri = i
+                break
+        if ri is None:
+            return False
+        room = self.rooms[ri]
+        for di, door in enumerate(self.doors):
+            if di >= len(self.door_connections):
+                continue
+            r0, r1 = self.door_connections[di]
+            if r0 != ri and r1 != ri:
+                continue
+            if r0 == r1:
+                continue
+            if self._door_wall_for_room_nav(door, room) == wall_idx:
+                return True
+        return False
+
+    def _pre_navigate_to_other_room(self, hl_param, task_object=None):
+        """Require an adjacent room reachable via a door; optionally on the proposed wall (1–4)."""
+        w = self._task_object_to_optional_wall_idx(task_object)
+        if w is None:
+            return self._has_any_exit_to_other_room()
+        return self._has_exit_to_other_room_on_wall(w)
+
     def get_cond_dict(self):
         """Return pre/post conditions for action switching (hl_repredict API).
-        Supports nav_2d and nav_2d_belief action names."""
+        Supports nav_2d and nav_2d_belief action names.
+
+        pre(hl_param, task_object=None) and post(..., task_object=None) receive the HL task-object
+        selection (index list or one-hot) for the action being checked."""
         thresh = self.success_threshold
 
         def _at_target():
@@ -1687,17 +1903,17 @@ class Nav2DRoomsEnv(gym.Env):
 
         cond = {
             "navigate_to_other_room": {
-                "pre": lambda hl_param: True,
-                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision()
+                "pre": lambda hl_param, task_object=None: self._pre_navigate_to_other_room(hl_param, task_object),
+                "post": lambda prev_hl_param, prev_state, hl_param, task_object=None: _no_wall_collision()
                 and _in_other_room(prev_state)
             },
             "nav_to_targ_and_observe": {
-                "pre": lambda hl_param: not self._target_seen_this_episode,
-                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
+                "pre": lambda hl_param, task_object=None: not self._target_seen_this_episode,
+                "post": lambda prev_hl_param, prev_state, hl_param, task_object=None: _no_wall_collision() and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_certain_targ": {
-                "pre": lambda hl_param: self._target_seen_this_episode and self._in_same_room(self._state, self._target),
-                "post": lambda prev_hl_param, prev_state, hl_param: _no_wall_collision() and _at_target(),
+                "pre": lambda hl_param, task_object=None: self._target_seen_this_episode and self._in_same_room(self._state, self._target),
+                "post": lambda prev_hl_param, prev_state, hl_param, task_object=None: _no_wall_collision() and _at_target(),
             },
         }
         self.reset_wall_change_since_task_change()
@@ -1797,7 +2013,9 @@ class Nav2DRoomsEnv(gym.Env):
                 possible_len = 1 + n_possible * 2
                 if n_possible > 0 and len(state) >= prior_end + possible_len:
                     possible_flat = state[prior_end + 1 : prior_end + possible_len]
-                    self._possible_locations = [tuple(possible_flat[i * 2 : (i + 1) * 2]) for i in range(n_possible)]
+                    self._possible_locations = [
+                        tuple(possible_flat[i * 2 : (i + 1) * 2]) for i in range(n_possible)
+                    ]
             # Obstacles (manipulation only, after map; when prior not present)
             elif self.is_manipulation and len(state) >= map_end + 1:
                 n_obs = int(state[map_end])
@@ -1807,6 +2025,10 @@ class Nav2DRoomsEnv(gym.Env):
                         np.array([obs_flat[i * 2], obs_flat[i * 2 + 1]], dtype=np.float64)
                         for i in range(n_obs)
                     ]
+            if not self.is_manipulation:
+                self._obstacle_positions = Nav2DRoomsEnv.nav_obstacle_positions_from_state_vector(
+                    state, self.unseen_targ
+                )
             # Match reset(): draw prior blotches from possible_locations when present, else 50 farthest particles
             if self.unseen_targ and self._prior_particles is not None and len(self._prior_particles) > 0:
                 if self._possible_locations:
@@ -1822,6 +2044,42 @@ class Nav2DRoomsEnv(gym.Env):
 
         obs = self._get_observation()
         return obs.astype(np.float32), {}
+
+    @staticmethod
+    def nav_obstacle_positions_from_state_vector(state, unseen_targ):
+        """Parse immovable nav obstacle positions from suffix of get_state (after map / optional belief)."""
+        state = np.asarray(state, dtype=np.float64)
+        pose_len = 4
+        if len(state) < pose_len + 2:
+            return []
+        n_rooms = int(state[pose_len])
+        n_doors = int(state[pose_len + 1])
+        map_end = pose_len + 2 + n_rooms * 4 + n_doors * 4
+        if len(state) < map_end:
+            return []
+        layout_end = map_end
+        if unseen_targ:
+            if len(state) >= map_end + 1:
+                n_prior = int(state[map_end])
+                prior_len = 1 + n_prior * 2 + n_prior
+                if len(state) >= map_end + prior_len:
+                    layout_end = map_end + prior_len
+            if len(state) >= layout_end + 1:
+                n_possible = int(state[layout_end])
+                possible_len = 1 + n_possible * 2
+                if len(state) >= layout_end + possible_len:
+                    layout_end = layout_end + possible_len
+        if len(state) <= layout_end:
+            return []
+        n_obs = int(state[layout_end])
+        need = layout_end + 1 + 2 * n_obs
+        if n_obs <= 0 or len(state) < need:
+            return []
+        obs_flat = state[layout_end + 1 : need]
+        return [
+            np.array([obs_flat[i * 2], obs_flat[i * 2 + 1]], dtype=np.float64)
+            for i in range(n_obs)
+        ]
 
     def get_possible_locations(self):
         """When unseen_targ, return list of (x,y) possible target locations."""
@@ -2117,6 +2375,14 @@ class Nav2DRoomsEnv(gym.Env):
                         pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
                         pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
             self._draw_arm_on_surface(screen, ego_pixel, line_w=2)
+        elif self._obstacle_positions:
+            # Navigation-only immovable obstacles: egocentric view only (not drawn on full map)
+            for obs_pos in self._obstacle_positions:
+                if _rect_contains_point((view_lo, view_hi), obs_pos):
+                    po = ego_pixel(obs_pos)
+                    r_obs = max(4, sx // 16)
+                    pygame.draw.circle(screen, (200, 40, 40), po, r_obs)
+                    pygame.draw.circle(screen, (255, 80, 80), po, max(2, r_obs * 2 // 3))
 
         return _surface_to_array(screen)
 
@@ -2319,6 +2585,24 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             is_manipulation=False,
             movement_step_size=0.3,
             wall_avoid=True,
+            img_size=128,
+            max_steps=150,
+            **kwargs,
+        )
+
+
+class Nav2DRoomsEnv3To6Room4ObsWallAvoid(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 3–6 rooms, wall avoidance, four immovable obstacles."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=3,
+            procgen_map_maxnum=6,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            num_obstacles=2,
             img_size=128,
             max_steps=150,
             **kwargs,

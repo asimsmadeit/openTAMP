@@ -466,7 +466,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             if prev_action_name is not None and prev_action_name in cond_dict and callable(cond_dict[prev_action_name].get('post', None)) and past_task_param is not None and len(action_change_history) > 0:
                 try:
                     proposed_hl_param = action_change_history[-1].get('hl_param_pred', action_change_history[-1]['hl_param'])
-                    prev_post_ok = bool(cond_dict[prev_action_name]['post'](proposed_hl_param, action_change_history[-1]['state'], past_task_param))
+                    prev_post_ok = bool(cond_dict[prev_action_name]['post'](proposed_hl_param, action_change_history[-1]['state'], past_task_param, prev_hl_selected_objects))
                 except Exception:
                     prev_post_ok = None
         if action_changed:
@@ -477,13 +477,13 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
         if isinstance(cond_dict, dict):
             if action_name in cond_dict and callable(cond_dict[action_name].get('pre', None)):
                 try:
-                    new_pre_ok = bool(cond_dict[action_name]['pre'](hl_param))
+                    new_pre_ok = bool(cond_dict[action_name]['pre'](hl_param, hl_selected_objects))
                 except Exception:
                     new_pre_ok = None
             if action_name in cond_dict and callable(cond_dict[action_name].get('post', None)):
                 try:
                     proposed_hl_param = action_change_history[-1].get('hl_param_pred', action_change_history[-1]['hl_param'])
-                    curr_post_ok = bool(cond_dict[action_name]['post'](proposed_hl_param, action_change_history[-1]['state'], past_task_param))
+                    curr_post_ok = bool(cond_dict[action_name]['post'](proposed_hl_param, action_change_history[-1]['state'], past_task_param, hl_selected_objects))
                 except Exception:
                     curr_post_ok = None
 
@@ -791,6 +791,711 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
             earliest_success_idx = t
             if break_early:
                 break  # Success found; no need to continue rollout
+
+        # Break if task failure already declared (wrong action, precond failed, etc.)
+        if break_early and earliest_event_idx is not None:
+            break
+
+        # Break if episode ended (done/truncated)
+        if break_early and (done or truncated):
+            break
+
+        # Update observation
+        observation = next_observation
+
+    # if earliest_success_time is None:
+    #     # defaults to end of episode if not success
+    #     earliest_success_time = time.time() - episode_start_time
+
+    stats_dict = env.compute_stats_dict()
+    # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
+
+    if earliest_event_idx is None and not env.is_success():
+        # Got caught on last, valid action -- add guidance on final action since change
+        if len(action_change_history) > 0:
+            last_snap = action_change_history[-1]
+            earliest_event_idx = int(last_snap.get('t', t))
+            if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
+                earliest_fail_idx = earliest_event_idx
+            earliest_event_state = last_snap.get('state', env.get_state())
+            earliest_hl_input = last_snap.get('hl')
+            earliest_hl_param_input = last_snap.get('hl_param')
+            earliest_ll_input = last_snap.get('ll')
+            earliest_ll_policy_name = last_snap.get('ll_policy_name') or last_snap.get('action_name')
+            earliest_hl_param_pred = last_snap.get('hl_param_pred')
+            earliest_hl_action_name = last_snap.get('action_name')
+            earliest_hl_selected_objects = last_snap.get('hl_selected_objects')
+            earliest_event_observation = {
+                'hl': earliest_hl_input,
+                'hl_param': earliest_hl_param_input,
+                'll': earliest_ll_input,
+                'll_policy_name': earliest_ll_policy_name,
+                'hl_param_pred': earliest_hl_param_pred,
+                'hl_action_name': earliest_hl_action_name,
+                'hl_selected_objects': earliest_hl_selected_objects
+            }
+            earliest_pending_ll = False
+        else:
+            earliest_event_idx = t
+            if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
+                earliest_fail_idx = earliest_event_idx
+            earliest_event_state = env.get_state()
+            earliest_hl_input = curr_hl_input_raw
+            earliest_hl_param_input = curr_hl_param_input_raw
+            earliest_ll_policy_name = action_name
+            earliest_pending_ll = True
+            earliest_hl_param_pred = hl_param
+            earliest_hl_action_name = action_name
+            earliest_hl_selected_objects = hl_selected_objects
+        earliest_event_reason = 'action_final_not_term'
+
+    try:
+        stats_dict['inputs_for_earliest_fail_event'] = {
+            'hl': earliest_hl_input if earliest_hl_input is not None else last_hl_input,
+            'hl_param': earliest_hl_param_input if earliest_hl_param_input is not None else last_hl_param_input,
+            'll': earliest_ll_input if earliest_ll_input is not None else last_ll_obs,
+            'll_policy_name': earliest_ll_policy_name if earliest_ll_policy_name is not None else last_ll_policy_name,
+            'hl_actions_history': hl_actions_per_ts[:earliest_event_idx+1],
+            'hl_param_history': hl_param_per_ts[1:earliest_event_idx+2],
+            'll_actions_history': actions[:earliest_event_idx+1],
+            'hl_selected_objects_history': hl_selected_objects_per_ts[:earliest_event_idx+1],
+        }
+    except Exception:
+        pass
+
+    # Attach earliest-event tracking info for downstream consumers
+    try:
+        stats_dict['earliest_event_idx'] = earliest_event_idx
+        stats_dict['earliest_fail_idx'] = earliest_fail_idx
+        stats_dict['earliest_event_state'] = earliest_event_state
+        stats_dict['earliest_event_observation'] = earliest_event_observation
+        stats_dict['earliest_event_reason'] = earliest_event_reason
+        stats_dict['earliest_failed_action_name'] = earliest_hl_action_name
+        stats_dict['earliest_failure_reason'] = earliest_event_reason
+    except Exception:
+        pass
+
+    if animate_path:
+        save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
+
+    is_success = env.is_success()
+    no_task_failure = earliest_fail_idx is None
+    stats_dict['no_task_failure'] = no_task_failure
+    stats_dict['is_success'] = is_success
+    stats_dict['num_steps'] = int(frame_count)
+    try:
+        stats_dict['earliest_success_time'] = float(earliest_success_time)
+    except Exception:
+        pass
+    try:
+        stats_dict['earliest_success_idx'] = int(earliest_success_idx) if earliest_success_idx is not None else None
+    except Exception:
+        pass
+    try:
+        # Attach full HL histories for downstream consumers (align HL params to LL steps)
+        stats_dict['hl_inputs_history'] = list(curr_hl_input_raw)
+        stats_dict['hl_actions_history'] = list(hl_actions_per_ts)
+        stats_dict['hl_param_history'] = list(hl_param_per_ts[1:])
+        stats_dict['hl_selected_objects_history'] = list(hl_selected_objects_per_ts)
+    except Exception:
+        pass
+    
+    if return_frames:
+        return observations, actions, states, is_success, no_task_failure, stats_dict, (frames if save_frames else None)
+    else:
+        return observations, actions, states, is_success, no_task_failure, stats_dict
+
+
+def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
+    """
+    Same as rollout_policy_hlrepredict, but instead of task-specific failure detection, samples a uniform
+    step budget in [1, MAX_POLICY_TIMESTEP]; rolls until success (early exit) or until that many steps, then
+    records earliest-event data for trajectory feedback.
+
+    Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
+    
+    This function:
+    1. Loads trained models
+    2. Executes the hierarchical policy
+    3. Renders and saves frames
+    4. Computes success statistics
+    
+    Args:
+        config: Configuration dictionary
+        model_save_path: Path to saved model weights
+        acts: List of available action types
+        idx: Rollout index (default: 0)
+        animate_path: Path to save animation (default: None)
+        recur_hl: Whether to use recurrent high-level policy (default: False)
+        return_frames: Whether to return rendered frames (default: False)
+        model_locks: Dictionary of locks for each model
+        separate_hl_param: Whether to use separate hl_param policies per action
+        device_id: Optional CUDA device index to use
+        break_early: If True, break on success/failure/done; if False, run full rollout (default: True)
+        
+    Returns:
+        tuple: (observations, actions, states, is_success, stats_dict, frames)
+            - observations: List of observations
+            - actions: List of actions
+            - states: List of environment states
+            - is_success: Whether the rollout was successful
+            - stats_dict: Dictionary of statistics
+            - frames: List of rendered frames (if return_frames is True)
+    """
+    custom_rollout_logic = load_rollout_logic_class(config.env.rollout_logic_type)()
+    observation, _ = env.reset()
+
+    # Clear LL hidden states from previous rollout to avoid memory accumulation
+    if hasattr(rollout_policy_hlrepredict_uniform_cut, "_ll_hidden_states"):
+        rollout_policy_hlrepredict_uniform_cut._ll_hidden_states.clear()
+    gc.collect()
+
+    use_cuda = config.use_cuda
+    loaded_models = {} # Initialize loaded_models dictionary
+    
+    # We need to load models first to determine if they are recurrent for memory settings
+    # But memory setting usually happens once. We'll do a quick load or assume based on config if possible.
+    # For now, let's load them first as in original code logic flow, but original code set memory fraction BEFORE loading.
+    # It accessed loaded_models['hl'] which wasn't loaded yet? No, in original code loaded_models was populated later.
+    # Wait, in original code:
+    # 125: if is_recurrent_model(loaded_models['hl']):
+    # But loaded_models is populated at line 180+. This implies a bug in original code or I misread.
+    # Ah, the original code had `loaded_models` populated inside the loop? No.
+    # Let's look at the original code provided.
+    # Line 125: `if is_recurrent_model(loaded_models['hl']):`
+    # Line 180: `loaded_models = {}`
+    # Yes, the original code seems to reference `loaded_models` before assignment if use_cuda is True. 
+    # However, `loaded_models` is not available yet. This might be a bug in the source `main.py` provided.
+    # But I must preserve behavior. If it crashes, it crashes. But wait, `run_tamp` calls this.
+    # If `loaded_models` is not defined, it will raise NameError.
+    # I will assume `loaded_models` usage at line 125 was intended to be after loading or checks config.
+    # Actually, in `run_tamp`, `config.model_dict` has the models. Maybe it meant that?
+    # I will modify it to use `config.model_dict['hl']` which is available.
+    
+    if use_cuda and torch.cuda.is_available():
+        if device_id is not None:
+            device = torch.device(f"cuda:{device_id}")
+            try:
+                if is_recurrent_model(config.model_dict['hl']):
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=device_id)
+                else:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=device_id)
+            except Exception:
+                pass
+        else:
+            device = torch.device("cuda")
+            try:
+                if is_recurrent_model(config.model_dict['hl']):
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_HL, device=0)
+                else:
+                    torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_ROLLOUT_LL, device=0)
+            except Exception:
+                pass
+    else:
+        device = torch.device("cpu")
+    
+    # Initialize variables for rollout
+    save_frames = bool(animate_path) or return_frames
+    frames = [env.render()] if save_frames else None
+    frame_count = 1
+    states = [env.get_state()]
+    observations = []
+    actions = []
+    act_hor = 20
+    # HL input ring buffer to avoid per-step vstack churn
+    acts_len = len(acts)
+    task_obj_size = custom_rollout_logic.get_task_object_onehot_size()
+    task_param_dim = custom_rollout_logic.get_task_param_dim()
+    task_change_dim = custom_rollout_logic.get_task_change_dim()
+    try:
+        obs_len = int(len(observation))
+    except Exception:
+        obs_len = int(np.asarray(observation).shape[0])
+    feat_dim = obs_len + acts_len + task_param_dim + task_obj_size + task_change_dim
+    state_buffer = np.empty((BUFFER_SIZE, feat_dim), dtype=np.float32)
+    buf_len = 0  # number of valid rows in buffer (<= BUFFER_SIZE)
+    buf_next = 0  # next write index (ring)
+    hl_param_per_ts = [np.zeros(task_param_dim, dtype=np.float32)]
+    past_task_param = np.zeros(task_param_dim, dtype=np.float32)
+    past_action = np.array([0.0, 0.0])
+    act_per_ts = ["Initial State"]
+    hl_actions_per_ts = []
+    hl_selected_objects_per_ts = []
+    past_acts_list_idx_onehot = np.zeros(len(acts), dtype=np.float32)
+    hl_hidden_cell_tuple = None
+    hl_param_hidden_cell_tuple = None
+    prev_hl_action_idx = None
+    last_hl_action_change = False
+    # Buffer to store history of HL attention pre-softmax context logits (per-step rows)
+    hl_context_logits_history = []
+    # Track timesteps where incorrect task is detected
+    incorrect_task_timesteps = []
+    
+    norm_means, norm_stds = load_all_policy_normalizations(model_save_path)
+    act_means, act_stds = load_all_action_normalizations(model_save_path)
+
+    loaded_models = {}
+
+    if separate_hl_param:
+        act_names = acts + ['hl'] + ['hl_param_' + act for act in acts]
+    else:
+        act_names = acts + ['hl', 'hl_param']
+
+    for pol_name in act_names:
+        lock = model_locks[pol_name] if model_locks else threading.Lock()
+        with lock:
+            loaded_models[pol_name] = copy.deepcopy(config.model_dict[pol_name]) # copy the original model 
+            loaded_models[pol_name].load_state_dict(torch.load(os.path.join(model_save_path, f"{pol_name}_model.pt"), map_location=device))
+            loaded_models[pol_name].to(device)
+            loaded_models[pol_name].eval()  # Set to evaluation mode
+
+    # Track final-step policy observation inputs
+    last_hl_input = None
+    last_hl_param_input = None
+    last_ll_obs = None
+    last_ll_policy_name = None
+    last_hl_selected_objects = None
+
+    cond_dict = None
+    prev_action_name = None
+    prev_hl_param = None
+    post_true_count_since_action_change = 0
+    earliest_fail_idx = None
+    earliest_event_idx = None
+    earliest_event_state = None
+    earliest_event_observation = None
+    earliest_event_reason = None
+    # Track raw policy inputs per step and for earliest event
+    curr_hl_input_raw = None
+    curr_hl_param_input_raw = None
+    curr_ll_input_raw = None
+    earliest_hl_input = None
+    earliest_hl_param_input = None
+    earliest_ll_input = None
+    earliest_ll_policy_name = None
+    earliest_pending_ll = False
+    earliest_hl_param_pred = None
+    earliest_hl_action_name = None
+    earliest_hl_selected_objects = None
+    action_change_history = []
+    # Track precondition failures for current action
+    current_action_start_pre_failed = False
+    current_action_start_timestep = None
+
+    # Rollout using the learned model
+    episode_start_time = time.time()
+    earliest_success_time = None
+    earliest_success_idx = None
+    # Random rollout depth (env steps) before forced trajectory cutoff if still unsuccessful
+    uniform_step_budget = random.randint(1, MAX_POLICY_TIMESTEP)
+    for t in range(MAX_POLICY_TIMESTEP):
+        # HL normalization
+        hl_policy_name = 'hl'
+        past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
+        if last_hl_selected_objects is not None:
+            idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
+            past_task_object_onehot[idx_val] = 1.0
+        # task_change=1 when we changed action at previous step; initial timesteps (t==0) have no task changes
+        task_change_idx = np.array([1.0 if (t != 0 and last_hl_action_change) else 0.0], dtype=np.float32)
+        concat_vec = np.concatenate([observation, past_acts_list_idx_onehot, past_task_param, past_task_object_onehot, task_change_idx])
+        # if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+        #     concat_vec_norm = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+        # else:
+        #     concat_vec_norm = concat_vec
+        hl_obs_tensor = torch.FloatTensor(concat_vec).unsqueeze(0).to(device)
+        last_hl_input = concat_vec.copy()
+        # Write HL input to ring buffer (avoid list growth + vstack)
+        try:
+            state_buffer[buf_next, :feat_dim] = concat_vec
+        except Exception:
+            # Fallback cast on rare dtype mismatch
+            state_buffer[buf_next, :feat_dim] = np.asarray(concat_vec, dtype=np.float32)
+        buf_next = (buf_next + 1) % BUFFER_SIZE
+        buf_len = BUFFER_SIZE if buf_len + 1 > BUFFER_SIZE else buf_len + 1
+
+        # Get action from model # TODO make hierarchical
+        with torch.no_grad():
+            # Build sequence from ring buffer (at most two slices; no per-step vstack over Python list)
+            eff_len = buf_len
+            if eff_len > 0:
+                start = (buf_next - eff_len) % BUFFER_SIZE
+                if start + eff_len <= BUFFER_SIZE:
+                    stacked_view = state_buffer[start:start+eff_len]
+                else:
+                    part1 = state_buffer[start:]
+                    part2 = state_buffer[:(start + eff_len) % BUFFER_SIZE]
+                    stacked_view = np.concatenate((part1, part2), axis=0)
+                # Take independent snapshot for logging/stability
+                if stacked_view.base is state_buffer:
+                    stacked_states = stacked_view.copy()
+                else:
+                    stacked_states = stacked_view
+                if BACKWARD_SAMPLE:
+                    stacked_states = stacked_states[::-1]
+            else:
+                stacked_states = np.empty((0, feat_dim), dtype=np.float32)
+
+            # Normalized sequence and last-step tensors for HL
+            if hl_policy_name in norm_means and hl_policy_name in norm_stds:
+                hl_seq = (stacked_states - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+                hl_last = (concat_vec - norm_means[hl_policy_name]) / (norm_stds[hl_policy_name])
+            else:
+                hl_seq = stacked_states
+                hl_last = concat_vec
+
+            hl_seq_tensor = torch.FloatTensor(hl_seq).unsqueeze(0).to(device)  # [1, T, D]
+            hl_last_tensor = torch.FloatTensor(hl_last).unsqueeze(0).to(device)  # [1, D]
+
+            # Raw HL input (unnormalized) for logging (already an independent snapshot)
+            curr_hl_input_raw = stacked_states
+
+            # Choose recurrent vs non-recurrent invocation
+            if is_recurrent_model(loaded_models['hl']):
+                hl_action, hl_hidden_cell_tuple = loaded_models['hl'].predict_as_discrete(
+                    hl_seq_tensor[-1:, -1:], hidden_cell_tuple=hl_hidden_cell_tuple, return_tuple=True
+                )
+            else:
+                # Non-recurrent: pass only the final element of the sequence
+                hl_action = loaded_models['hl'].predict_as_discrete(hl_last_tensor)
+            # Handle possible list output: [action_idx, selected_obj_1, ..., task_change?]
+            # With vararg [3, 5, 2] or [3, 8, 2]: flat = [task_id, object, task_change]
+            hl_selected_objects = []
+            hl_task_change_pred = None
+            if isinstance(hl_action, (list, tuple)):
+                flat = list(hl_action)
+            else:
+                arr = np.asarray(hl_action)
+                if arr.ndim == 0:
+                    flat = [arr.item()]
+                else:
+                    flat = arr.flatten().tolist()
+            selected_action = flat[0]
+            hl_selected_objects_raw = flat[1:-1] if len(flat) >= 3 else (flat[1:] if len(flat) > 1 else [])
+            if len(flat) >= 3:
+                hl_task_change_pred = flat[2]
+            prev_hl_action_idx = int(selected_action)
+            
+            # Convert selected_action to int
+            try:
+                hl_action = selected_action.squeeze().detach().cpu().numpy()
+            except Exception:
+                hl_action = int(selected_action.item())
+            
+            for obj in hl_selected_objects_raw:
+                try:
+                    obj = obj.squeeze().detach().cpu().numpy()
+                except Exception:
+                    obj = int(obj.item())
+                hl_selected_objects.append(obj)
+            
+            prev_hl_selected_objects = last_hl_selected_objects
+            # Remember this step's HL-selected objects
+            try:
+                last_hl_selected_objects = list(hl_selected_objects)
+            except Exception:
+                last_hl_selected_objects = hl_selected_objects
+            
+            if separate_hl_param: # proceed with hl_param
+                hl_param_policy_name = 'hl_param_' + acts[hl_action]
+                if hl_action < len(acts):
+                    # Capture unnormalized input for logging: copy stacked_states, shift acts/object/task_change by +1, populate last row with newly predicted hl info
+                    try:
+                        last_hl_param_input = stacked_states.copy()
+                        base_obs_dim = obs_len
+                        past_acts_slice = slice(base_obs_dim, base_obs_dim + acts_len)
+                        past_task_object_slice = slice(base_obs_dim + acts_len + task_param_dim, base_obs_dim + acts_len + task_param_dim + task_obj_size)
+                        task_change_slice = slice(base_obs_dim + acts_len + task_param_dim + task_obj_size, feat_dim)
+                        last_hl_param_input[:-1, past_acts_slice] = stacked_states[1:, past_acts_slice]
+                        last_hl_param_input[:-1, past_task_object_slice] = stacked_states[1:, past_task_object_slice]
+                        last_hl_param_input[:-1, task_change_slice] = stacked_states[1:, task_change_slice]
+                        past_acts_current = np.zeros(acts_len, dtype=np.float32)
+                        past_acts_current[min(int(hl_action), acts_len - 1)] = 1.0
+                        past_task_object_current = np.zeros(task_obj_size, dtype=np.float32)
+                        if hl_selected_objects:
+                            idx_val = min(int(hl_selected_objects[0]), task_obj_size - 1)
+                            past_task_object_current[idx_val] = 1.0
+                        last_hl_param_input[-1, past_acts_slice] = past_acts_current
+                        last_hl_param_input[-1, past_task_object_slice] = past_task_object_current
+                        last_hl_param_input[-1, task_change_slice] = 1.0 if int(hl_task_change_pred.item()) == 1 else 0.0
+                    except Exception:
+                        last_hl_param_input = None
+                    # Raw HL_PARAM input (unnormalized)
+                    curr_hl_param_input_raw = stacked_states
+                    if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                        hl_param_seq = (stacked_states - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                        hl_param_last = (stacked_states[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                    else:
+                        hl_param_seq = stacked_states
+                        hl_param_last = stacked_states[-1]
+                    
+                    action_name = acts[hl_action]
+                    action_name_changed = prev_action_name is not None and action_name != prev_action_name
+                    objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
+                    task_changed = action_name_changed or objects_changed
+
+                    # Recurrent vs non-recurrent hl_param policy
+                    if is_recurrent_model(loaded_models[hl_param_policy_name]):
+                        if task_changed:
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq).unsqueeze(0).to(device), hidden_cell_tuple=None, return_tuple=True)
+                        else:
+                            # Use last step with a time dimension and hidden state
+                            hl_param, hl_param_hidden_cell_tuple = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_seq[-1:]).unsqueeze(0).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                        hl_param = hl_param.squeeze().detach().cpu().numpy()
+                    else:
+                        # Non-recurrent: just use the last element
+                        hl_param = loaded_models[hl_param_policy_name](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                    # De-normalize hl_param if action norms are available
+                    if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
+                        try:
+                            hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
+                        except Exception:
+                            pass
+            else:
+                hl_param_policy_name = 'hl_param'
+                # Capture unnormalized input for logging
+                try:
+                    last_hl_param_input = stacked_states
+                except Exception:
+                    last_hl_param_input = None
+                # Raw HL_PARAM input (unnormalized)
+                curr_hl_param_input_raw = stacked_states
+                if hl_param_policy_name in norm_means and hl_param_policy_name in norm_stds:
+                    hl_param_seq = (stacked_states - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                    hl_param_last = (stacked_states[-1] - norm_means[hl_param_policy_name]) / (norm_stds[hl_param_policy_name])
+                else:
+                    hl_param_seq = stacked_states
+                    hl_param_last = stacked_states[-1]
+                if is_recurrent_model(loaded_models['hl_param']):
+                    # Recurrent: use last step with a time dimension and maintain hidden
+                    hl_param, hl_param_hidden_cell_tuple = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).unsqueeze(1).to(device), hidden_cell_tuple=hl_param_hidden_cell_tuple, return_tuple=True)
+                    hl_param = hl_param.squeeze().detach().cpu().numpy()
+                else:
+                    hl_param = loaded_models['hl_param'](torch.FloatTensor(hl_param_last).unsqueeze(0).to(device)).squeeze().detach().cpu().numpy()
+                # De-normalize low-level action if norms available
+                if hl_param_policy_name in act_means and hl_param_policy_name in act_stds:
+                    try:
+                        hl_param = hl_param * act_stds[hl_param_policy_name] + act_means[hl_param_policy_name]
+                    except Exception:
+                        pass
+    
+        ll_policy_name = acts[hl_action]
+
+        # Uniform-horizon variant: no task-specific failure detection; only action-change tracking for logging
+        incorrect_task_detected = False
+        state_pre = env.get_state()
+        action_name = ll_policy_name
+        action_name_changed = prev_action_name is not None and action_name != prev_action_name
+        objects_changed = prev_hl_selected_objects is not None and hl_selected_objects != prev_hl_selected_objects
+        task_changed = action_name_changed or objects_changed
+        param_changed = (past_task_param is not None and isinstance(past_task_param, np.ndarray) and isinstance(hl_param, np.ndarray) and (np.linalg.norm(hl_param - past_task_param) > HL_PARAM_CHANGE_THRESH and np.linalg.norm(past_task_param) < 0.5))
+        if hl_task_change_pred is not None:
+            try:
+                tc_val = int(hl_task_change_pred.item()) if hasattr(hl_task_change_pred, 'item') else int(hl_task_change_pred)
+                action_changed = (tc_val == 1) or t == 0
+            except (ValueError, TypeError):
+                action_changed = task_changed or param_changed or t == 0
+        else:
+            action_changed = task_changed or param_changed or t == 0
+        snapshot_on_action_change = action_changed
+
+        # Update trackers (same ordering as rollout_policy_hlrepredict; must run before postproc_obs)
+        prev_action_name = action_name
+        last_hl_action_change = snapshot_on_action_change and t != 0
+        try:
+            prev_hl_param = np.array(hl_param, dtype=float)
+        except Exception:
+            prev_hl_param = hl_param
+
+        if incorrect_task_detected:
+            incorrect_task_timesteps.append(t)
+
+        ll_obs = custom_rollout_logic.postproc_obs(observation, hl_param, acts[hl_action])
+        curr_ll_input_raw = ll_obs
+        try:
+            last_ll_obs = ll_obs
+        except Exception:
+            last_ll_obs = None
+        last_ll_policy_name = ll_policy_name
+        # If earliest event was flagged on this timestep, capture LL input now and build observation dict
+        if earliest_pending_ll and earliest_ll_input is None and earliest_event_idx == t:
+            earliest_ll_input = curr_ll_input_raw
+            # Build combined earliest observation dict (unnormalized inputs)
+            try:
+                earliest_event_observation = {
+                    'hl': earliest_hl_input,
+                    'hl_param': earliest_hl_param_input,
+                    'll': earliest_ll_input,
+                    'll_policy_name': earliest_ll_policy_name,
+                    'hl_param_pred': earliest_hl_param_pred,
+                    'hl_action_name': earliest_hl_action_name,
+                    'hl_selected_objects': earliest_hl_selected_objects
+                }
+            except Exception:
+                pass
+            earliest_pending_ll = False
+        if ll_policy_name in norm_means and ll_policy_name in norm_stds:
+            ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
+        else:
+            ll_obs_norm = ll_obs
+        ll_obs_tensor = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+        
+        with torch.no_grad():
+            ll_model = loaded_models[acts[hl_action]]
+            ll_hidden = None
+            if not hasattr(rollout_policy_hlrepredict_uniform_cut, "_ll_hidden_states"):
+                rollout_policy_hlrepredict_uniform_cut._ll_hidden_states = {}
+            ll_hidden = rollout_policy_hlrepredict_uniform_cut._ll_hidden_states.get(ll_policy_name, None)
+            if ll_hidden is not None:
+                try:
+                    ll_hidden = tuple(t.to(ll_obs_tensor.device) for t in ll_hidden)
+                except Exception:
+                    ll_hidden = None
+            # Hierarchical FixedReset: align single-step rollout with training — obs-only high advance at
+            # global timesteps t % low_reset_interval == 0 (t > 0). Matches _low_segment_end stride over
+            # the full trajectory. Do not pass should_pass_hidden_up to FixedReset.
+            ll_cls_name = type(ll_model).__name__
+            is_fixed_reset = "FixedReset" in ll_cls_name
+            low_reset_interval = int(getattr(ll_model, "low_reset_interval", 10) or 10)
+
+            should_pass_hidden_up = None
+            advance_high_obs_only = None
+            if snapshot_on_action_change and not is_fixed_reset:
+                should_pass_hidden_up = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+            elif is_fixed_reset and low_reset_interval > 0 and t > 0 and t % low_reset_interval == 0:
+                advance_high_obs_only = torch.FloatTensor(ll_obs_norm).unsqueeze(0).to(device)
+
+            # Only hierarchical (non-Flat) ImagePairVecFusion LSTM nets implement rollout kwargs.
+            ll_forward_kw = {}
+            if (
+                "ImagePairVecFusionLSTMNet" in ll_cls_name
+                and "Flat" not in ll_cls_name
+            ):
+                if should_pass_hidden_up is not None:
+                    ll_forward_kw["should_pass_hidden_up"] = should_pass_hidden_up
+                if advance_high_obs_only is not None:
+                    ll_forward_kw["advance_high_obs_only"] = advance_high_obs_only
+
+            if is_recurrent_model(ll_model):
+                action, ll_hidden = ll_model(
+                    ll_obs_tensor,
+                    hidden_cell_tuple=ll_hidden,
+                    return_tuple=True,
+                    **ll_forward_kw,
+                )
+            else:
+                action = ll_model(ll_obs_tensor)
+            rollout_policy_hlrepredict_uniform_cut._ll_hidden_states[ll_policy_name] = ll_hidden
+            action = action.squeeze().detach().cpu().numpy()
+            if ll_policy_name in act_means and ll_policy_name in act_stds:
+                try:
+                    action = action * act_stds[ll_policy_name] + act_means[ll_policy_name]
+                except Exception:
+                    pass
+        
+        # Store snapshot for initial step or any action change (successful or not)
+        # Use snapshot_on_action_change from top of loop (includes task_changed=action/objects, param_changed)
+        try:
+            if t == 0 or snapshot_on_action_change:
+                action_change_history.append({
+                    't': t,
+                    'state': state_pre,
+                    'hl': curr_hl_input_raw,
+                    'hl_param': curr_hl_param_input_raw,
+                    'll': curr_ll_input_raw,
+                    'll_action': action,
+                    'action_name': ll_policy_name,
+                    'll_policy_name': ll_policy_name,
+                    'hl_param_pred': hl_param,
+                    'hl_selected_objects': hl_selected_objects
+                })
+        except Exception:
+            pass
+
+        # Take step in environment
+        next_observation, reward, done, truncated, info = env.step(action)
+
+        # Render and save frame only if saving a GIF or returning frames
+        if save_frames:
+            frame = env.render()
+            # Add red square in bottom right corner if incorrect task detected
+            if incorrect_task_detected and (return_frames or animate_path):
+                try:
+                    import cv2
+                    # Add red square in bottom right corner (10x10 pixels)
+                    h, w = frame.shape[:2]
+                    frame[h-15:h-5, w-15:w-5] = [255, 0, 0]  # Red color in BGR format
+                except Exception:
+                    # Fallback if cv2 not available or frame format issues
+                    try:
+                        # Try numpy-based approach
+                        h, w = frame.shape[:2]
+                        frame[h-15:h-5, w-15:w-5] = [255, 0, 0]
+                    except Exception:
+                        pass
+            frames.append(frame)
+        frame_count += 1
+        observations.append(ll_obs)
+        # Store state and action
+        states.append(env.get_state())
+        actions.append(action)
+        act_per_ts.append(acts[hl_action])
+        hl_param_per_ts.append(hl_param)
+        hl_actions_per_ts.append(int(hl_action))
+        hl_selected_objects_per_ts.append(int(hl_selected_objects[0]))
+        past_acts_list_idx_onehot.fill(0.0)
+        try:
+            past_acts_list_idx_onehot[int(hl_action)] = 1.0
+        except Exception:
+            # Fallback to prior behavior if unexpected type
+            past_acts_list_idx_onehot[acts.index(acts[hl_action])] = 1.0
+        past_task_param = hl_param
+        past_action = action
+        past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
+        if last_hl_selected_objects is not None:
+            idx_val = min(int(last_hl_selected_objects[0]), task_obj_size - 1)
+            past_task_object_onehot[idx_val] = 1.0
+
+        if env.is_success() and earliest_success_time is None:
+            earliest_success_time = time.time() - episode_start_time
+            earliest_success_idx = t
+            if break_early:
+                break  # Success found; no need to continue rollout
+
+        # Uniform horizon: if still unsuccessful after step_budget steps, record earliest event and stop
+        if (
+            break_early
+            and earliest_success_idx is None
+            and (t + 1) >= uniform_step_budget
+            and not env.is_success()
+        ):
+            incorrect_task_detected = True
+            fail_t = t
+            if earliest_fail_idx is None:
+                earliest_fail_idx = fail_t
+            earliest_event_idx = fail_t
+            earliest_event_state = env.get_state()
+            earliest_event_reason = 'uniform_horizon_cut'
+            earliest_hl_input = curr_hl_input_raw
+            earliest_hl_param_input = curr_hl_param_input_raw
+            earliest_ll_input = curr_ll_input_raw
+            earliest_ll_policy_name = action_name
+            earliest_pending_ll = False
+            earliest_hl_param_pred = hl_param
+            earliest_hl_action_name = action_name
+            earliest_hl_selected_objects = hl_selected_objects
+            try:
+                earliest_event_observation = {
+                    'hl': earliest_hl_input,
+                    'hl_param': earliest_hl_param_input,
+                    'll': earliest_ll_input,
+                    'll_policy_name': earliest_ll_policy_name,
+                    'hl_param_pred': earliest_hl_param_pred,
+                    'hl_action_name': earliest_hl_action_name,
+                    'hl_selected_objects': earliest_hl_selected_objects
+                }
+            except Exception:
+                pass
+            break
 
         # Break if task failure already declared (wrong action, precond failed, etc.)
         if break_early and earliest_event_idx is not None:
