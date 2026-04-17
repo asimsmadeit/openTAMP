@@ -71,6 +71,23 @@ def is_recurrent_model(model):
         pass
     return False
 
+
+def _sample_snap_idx_geometric_back(n, p):
+    """
+    Pick an index in [0, n-1] over chronological action-change snapshots by drawing a
+    backward offset d ~ Geometric(p) - 1 (failures before first success) from the last
+    snapshot: index = (n - 1) - d. Rejection-resample until d < n.
+    """
+    if n <= 0:
+        raise ValueError("n must be positive")
+    if n == 1:
+        return 0
+    while True:
+        d = int(np.random.geometric(p)) - 1
+        if d < n:
+            return (n - 1) - d
+
+
 def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
@@ -813,7 +830,9 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     if earliest_event_idx is None and not env.is_success():
         # Got caught on last, valid action -- add guidance on final action since change
         if len(action_change_history) > 0:
-            last_snap = action_change_history[-1]
+            n_hist = len(action_change_history)
+            snap_idx = _sample_snap_idx_geometric_back(n_hist, PROB_FAILURE_FEEDBACK)
+            last_snap = action_change_history[snap_idx]
             earliest_event_idx = int(last_snap.get('t', t))
             if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
                 earliest_fail_idx = earliest_event_idx
@@ -1518,7 +1537,9 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
     if earliest_event_idx is None and not env.is_success():
         # Got caught on last, valid action -- add guidance on final action since change
         if len(action_change_history) > 0:
-            last_snap = action_change_history[-1]
+            n_hist = len(action_change_history)
+            snap_idx = _sample_snap_idx_geometric_back(n_hist, PROB_FAILURE_FEEDBACK)
+            last_snap = action_change_history[snap_idx]
             earliest_event_idx = int(last_snap.get('t', t))
             if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
                 earliest_fail_idx = earliest_event_idx
