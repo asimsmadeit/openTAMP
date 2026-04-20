@@ -927,9 +927,11 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
 
 def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
     """
-    Same as rollout_policy_hlrepredict, but instead of task-specific failure detection, samples a uniform
-    step budget in [1, MAX_POLICY_TIMESTEP]; rolls until success (early exit) or until that many steps, then
-    records earliest-event data for trajectory feedback.
+    Same as rollout_policy_hlrepredict, but instead of task-specific failure detection, maintains a uniform
+    feedback timestep via reservoir sampling: start at step 0, then at each step t replace the stored cut
+    with t with probability 1/(t+1) (uniform over {0,...,T} after T steps). After the rollout, earliest-event
+    fields are always taken from that cut (always replan / trajectory feedback from this sample).
+    ``no_task_failure`` is always False for this variant.
 
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
     
@@ -1105,9 +1107,12 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
     episode_start_time = time.time()
     earliest_success_time = None
     earliest_success_idx = None
-    # Random rollout depth (env steps) before forced trajectory cutoff if still unsuccessful
-    uniform_step_budget = random.randint(1, MAX_POLICY_TIMESTEP)
+    # Uniform feedback timestep over {0,...,t} seen so far (reservoir); initial cut is step 0
+    uniform_cut_timestep = 0
     for t in range(MAX_POLICY_TIMESTEP):
+        # Reservoir update: uniform over {0,...,t} after including timestep t
+        if random.random() < 1.0 / (t+1):
+            uniform_cut_timestep = t
         # HL normalization
         hl_policy_name = 'hl'
         past_task_object_onehot = np.zeros(task_obj_size, dtype=np.float32)
@@ -1299,7 +1304,7 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
     
         ll_policy_name = acts[hl_action]
 
-        # Uniform-horizon variant: no task-specific failure detection; only action-change tracking for logging
+        # Uniform-cut variant: no task-specific failure detection; only action-change tracking for logging
         incorrect_task_detected = False
         state_pre = env.get_state()
         action_name = ll_policy_name
@@ -1516,12 +1521,43 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
                 pass
             break
 
+        # Uniform horizon: if still unsuccessful after step_budget steps, record earliest event and stop
+        if uniform_cut_timestep == t:
+            incorrect_task_detected = True
+            fail_t = t
+            if earliest_fail_idx is None:
+                earliest_fail_idx = fail_t
+            earliest_event_idx = fail_t
+            earliest_event_state = env.get_state()
+            earliest_event_reason = 'uniform_horizon_cut'
+            earliest_hl_input = curr_hl_input_raw
+            earliest_hl_param_input = curr_hl_param_input_raw
+            earliest_ll_input = curr_ll_input_raw
+            earliest_ll_policy_name = action_name
+            earliest_pending_ll = False
+            earliest_hl_param_pred = hl_param
+            earliest_hl_action_name = action_name
+            earliest_hl_selected_objects = hl_selected_objects
+            try:
+                earliest_event_observation = {
+                    'hl': earliest_hl_input,
+                    'hl_param': earliest_hl_param_input,
+                    'll': earliest_ll_input,
+                    'll_policy_name': earliest_ll_policy_name,
+                    'hl_param_pred': earliest_hl_param_pred,
+                    'hl_action_name': earliest_hl_action_name,
+                    'hl_selected_objects': earliest_hl_selected_objects
+                }
+            except Exception:
+                pass
+            break
+
         # Break if task failure already declared (wrong action, precond failed, etc.)
         if break_early and earliest_event_idx is not None:
             break
 
         # Break if episode ended (done/truncated)
-        if break_early and (done or truncated):
+        if break_early and env.is_success():
             break
 
         # Update observation
@@ -1605,7 +1641,7 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
         save_gif(frames, animate_path, idx, act_per_ts=act_per_ts, hl_param_per_ts=hl_param_per_ts, states=states)
 
     is_success = env.is_success()
-    no_task_failure = earliest_fail_idx is None
+    no_task_failure = False
     stats_dict['no_task_failure'] = no_task_failure
     stats_dict['is_success'] = is_success
     stats_dict['num_steps'] = int(frame_count)
@@ -2058,7 +2094,7 @@ class RolloutServer():
                 act_means, act_stds = load_all_action_normalizations(self.model_save_path)
 
                 # Run the rollout (break_early for trajectory-pushing servers; full rollout for metrics)
-                observations, actions, states, is_success, no_task_failure, stats_dict = rollout_policy_hlrepredict(
+                observations, actions, states, is_success, no_task_failure, stats_dict = rollout_policy_hlrepredict_uniform_cut(
                     self.config, 
                     self.model_save_path, 
                     self.acts, 
