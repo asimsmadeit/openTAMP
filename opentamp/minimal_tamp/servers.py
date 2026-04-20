@@ -1486,42 +1486,6 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
                 break  # Success found; no need to continue rollout
 
         # Uniform horizon: if still unsuccessful after step_budget steps, record earliest event and stop
-        if (
-            break_early
-            and earliest_success_idx is None
-            and (t + 1) >= uniform_step_budget
-            and not env.is_success()
-        ):
-            incorrect_task_detected = True
-            fail_t = t
-            if earliest_fail_idx is None:
-                earliest_fail_idx = fail_t
-            earliest_event_idx = fail_t
-            earliest_event_state = env.get_state()
-            earliest_event_reason = 'uniform_horizon_cut'
-            earliest_hl_input = curr_hl_input_raw
-            earliest_hl_param_input = curr_hl_param_input_raw
-            earliest_ll_input = curr_ll_input_raw
-            earliest_ll_policy_name = action_name
-            earliest_pending_ll = False
-            earliest_hl_param_pred = hl_param
-            earliest_hl_action_name = action_name
-            earliest_hl_selected_objects = hl_selected_objects
-            try:
-                earliest_event_observation = {
-                    'hl': earliest_hl_input,
-                    'hl_param': earliest_hl_param_input,
-                    'll': earliest_ll_input,
-                    'll_policy_name': earliest_ll_policy_name,
-                    'hl_param_pred': earliest_hl_param_pred,
-                    'hl_action_name': earliest_hl_action_name,
-                    'hl_selected_objects': earliest_hl_selected_objects
-                }
-            except Exception:
-                pass
-            break
-
-        # Uniform horizon: if still unsuccessful after step_budget steps, record earliest event and stop
         if uniform_cut_timestep == t:
             incorrect_task_detected = True
             fail_t = t
