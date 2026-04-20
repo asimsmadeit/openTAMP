@@ -1502,6 +1502,7 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
             earliest_hl_param_pred = hl_param
             earliest_hl_action_name = action_name
             earliest_hl_selected_objects = hl_selected_objects
+            
             try:
                 earliest_event_observation = {
                     'hl': earliest_hl_input,
@@ -1512,9 +1513,9 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
                     'hl_action_name': earliest_hl_action_name,
                     'hl_selected_objects': earliest_hl_selected_objects
                 }
+            
             except Exception:
                 pass
-            break
 
         # Break if task failure already declared (wrong action, precond failed, etc.)
         if break_early and earliest_event_idx is not None:
