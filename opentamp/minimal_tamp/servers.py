@@ -1517,10 +1517,6 @@ def rollout_policy_hlrepredict_uniform_cut(config, model_save_path, acts, env, i
             except Exception:
                 pass
 
-        # Break if task failure already declared (wrong action, precond failed, etc.)
-        if break_early and earliest_event_idx is not None:
-            break
-
         # Break if episode ended (done/truncated)
         if break_early and env.is_success():
             break
