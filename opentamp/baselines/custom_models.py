@@ -1076,6 +1076,196 @@ class AuxiliaryFeedforwardMlpLSTMPolicy(FeedforwardMlpLSTMPolicy):
         return actions, states
 
 
+class DualRateLSTM(nn.Module):
+    """
+    Dual-rate LSTM: fast stream at every timestep, slow stream every `stride` steps.
+    Slow hidden is held constant between updates and concatenated with fast hidden.
+
+    Output dim = fast_hidden_size + slow_hidden_size.
+    State is packed as (h, c) where each = concat(fast, slow) along the hidden dim,
+    making it buffer-compatible with a single LSTM of size fast+slow.
+    """
+
+    def __init__(self, input_size, fast_hidden_size=256, slow_hidden_size=256, stride=10):
+        super().__init__()
+        self.input_size = input_size
+        self.fast_hidden_size = fast_hidden_size
+        self.slow_hidden_size = slow_hidden_size
+        self.hidden_size = fast_hidden_size + slow_hidden_size
+        self.stride = stride
+        self.num_layers = 1
+        self.fast_lstm = nn.LSTM(input_size, fast_hidden_size, num_layers=1, batch_first=False)
+        self.slow_lstm = nn.LSTM(input_size, slow_hidden_size, num_layers=1, batch_first=False)
+        # For testing: which (t, b) positions fired a slow update
+        self._last_slow_fire_mask = None
+
+    def forward(self, x, state, episode_starts, step_counters):
+        """
+        Args:
+            x: (T, B, D) feature sequence
+            state: (h, c) each (1, B, fast_hidden + slow_hidden)
+            episode_starts: (T, B) float (1.0 = new episode)
+            step_counters: (T, B) long — env step within episode
+
+        Returns:
+            output: (T, B, fast_hidden + slow_hidden)
+            new_state: (h, c) packed
+        """
+        T, B, _ = x.shape
+
+        # Unpack combined state into fast and slow
+        h, c = state
+        h_fast = h[:, :, :self.fast_hidden_size].contiguous()
+        c_fast = c[:, :, :self.fast_hidden_size].contiguous()
+        h_slow = h[:, :, self.fast_hidden_size:].contiguous()
+        c_slow = c[:, :, self.fast_hidden_size:].contiguous()
+
+        h_fast_out = []
+        h_slow_out = []
+        slow_fire_mask = []
+
+        for t in range(T):
+            # Reset both streams on episode start
+            reset = (1.0 - episode_starts[t]).view(1, B, 1)
+            h_fast = h_fast * reset
+            c_fast = c_fast * reset
+            h_slow = h_slow * reset
+            c_slow = c_slow * reset
+
+            # Fast stream: every step
+            _, (h_fast, c_fast) = self.fast_lstm(x[t : t + 1], (h_fast, c_fast))
+            h_fast_out.append(h_fast.squeeze(0))
+
+            # Slow stream: fire when step_counter % stride == 0
+            fires = (step_counters[t].long() % self.stride == 0)  # (B,)
+            slow_fire_mask.append(fires)
+
+            if fires.any():
+                _, (h_slow_new, c_slow_new) = self.slow_lstm(x[t : t + 1], (h_slow, c_slow))
+                f = fires.float().view(1, B, 1)
+                h_slow = h_slow_new * f + h_slow * (1.0 - f)
+                c_slow = c_slow_new * f + c_slow * (1.0 - f)
+
+            h_slow_out.append(h_slow.squeeze(0))
+
+        self._last_slow_fire_mask = th.stack(slow_fire_mask, dim=0)  # (T, B)
+
+        output = th.cat(
+            [th.stack(h_fast_out, dim=0), th.stack(h_slow_out, dim=0)], dim=-1
+        )  # (T, B, fast+slow)
+
+        h_out = th.cat([h_fast, h_slow], dim=-1)
+        c_out = th.cat([c_fast, c_slow], dim=-1)
+        return output, (h_out, c_out)
+
+
+class DualRateLstmPolicy(FeedforwardMlpLSTMPolicy):
+    """
+    Dual-rate LSTM policy for RecurrentPPO.
+
+    Replaces the single actor LSTM with a DualRateLSTM: a fast stream that
+    processes every timestep and a slow stream that fires every `stride` steps.
+    The two hidden states are concatenated before the actor/critic MLP heads.
+
+    Plug-and-play: pass ``policy='DualRateLstmPolicy'`` to rppo_baseline.py.
+    No env changes needed — step counters are derived from ``episode_starts``.
+
+    Extra policy_kwargs (all optional):
+        fast_hidden_size (int): default 256
+        slow_hidden_size (int): default 256
+        stride (int): slow-stream update interval, default 10
+    """
+
+    def __init__(self, *args, fast_hidden_size=256, slow_hidden_size=256, stride=10, **kwargs):
+        self._fast_hs = fast_hidden_size
+        self._slow_hs = slow_hidden_size
+        self._stride = stride
+
+        # Parent sees combined hidden size so buffer allocation is correct
+        combined = fast_hidden_size + slow_hidden_size
+        if "net_arch" in kwargs and isinstance(kwargs["net_arch"], dict):
+            kwargs["net_arch"]["lstm_hidden_size"] = combined
+        kwargs["lstm_hidden_size"] = combined
+
+        super().__init__(*args, **kwargs)
+
+        # Replace the standard LSTM with dual-rate
+        self.lstm_actor = DualRateLSTM(
+            self.features_dim, fast_hidden_size, slow_hidden_size, stride
+        )
+        if self.lstm_critic is not None:
+            self.lstm_critic = DualRateLSTM(
+                self.features_dim, fast_hidden_size, slow_hidden_size, stride
+            )
+
+        # Internal step counter per env, persists across forward() calls during rollout
+        self._rollout_step_counter = None
+
+    # ------------------------------------------------------------------
+    # Step-counter computation (no env changes required)
+    # ------------------------------------------------------------------
+
+    def _compute_step_counters(self, episode_starts, n_seq):
+        """
+        Derive per-timestep step counters from episode_starts.
+        Counts 0, 1, 2, … within each episode, resetting on episode_starts.
+
+        Args:
+            episode_starts: (T, B) float tensor (1.0 = new episode)
+            n_seq: batch size
+
+        Returns:
+            step_counters: (T, B) long tensor
+        """
+        T = episode_starts.shape[0]
+        device = episode_starts.device
+        counters = th.zeros(T, n_seq, dtype=th.long, device=device)
+        c = th.zeros(n_seq, dtype=th.long, device=device)
+        for t in range(T):
+            c = c * (1 - episode_starts[t].long())  # reset on episode start
+            counters[t] = c
+            c = c + 1
+        return counters
+
+    # ------------------------------------------------------------------
+    # Override _process_sequence (parent is @staticmethod; instance wins)
+    # ------------------------------------------------------------------
+
+    def _process_sequence(self, features, lstm_states, episode_starts, lstm):
+        """Route through DualRateLSTM with computed step counters."""
+        if not isinstance(lstm, DualRateLSTM):
+            # Fallback for regular nn.LSTM (e.g. separate critic LSTM)
+            return RecurrentActorCriticPolicy._process_sequence(
+                features, lstm_states, episode_starts, lstm
+            )
+
+        n_seq = lstm_states[0].shape[1]
+        total = features.shape[0]
+
+        # Reshape flat (padded_batch, D) → (T, B, D)
+        feat_3d = features.reshape(n_seq, -1, lstm.input_size).swapaxes(0, 1)
+        ep_3d = episode_starts.reshape(n_seq, -1).swapaxes(0, 1)
+        T = feat_3d.shape[0]
+
+        # Compute step counters from episode_starts
+        if T == 1:
+            # Rollout: maintain persistent counter across calls
+            if self._rollout_step_counter is None or self._rollout_step_counter.shape[0] != n_seq:
+                self._rollout_step_counter = th.zeros(n_seq, dtype=th.long, device=features.device)
+            self._rollout_step_counter = self._rollout_step_counter * (1 - ep_3d[0].long())
+            step_counters = self._rollout_step_counter.unsqueeze(0)  # (1, B)
+            self._rollout_step_counter = self._rollout_step_counter + 1
+        else:
+            # Training BPTT: reconstruct counters for whole sequence
+            step_counters = self._compute_step_counters(ep_3d, n_seq)
+
+        output, new_states = lstm(feat_3d, lstm_states, ep_3d, step_counters)
+
+        # Flatten back to (padded_batch, hidden)
+        output = th.flatten(output.transpose(0, 1), start_dim=0, end_dim=1)
+        return output, new_states
+
+
 class HierarchicalOptionDistribution:
     """
     Hierarchical action distribution for options framework.
