@@ -1497,7 +1497,7 @@ class Nav2DRoomsEnv(gym.Env):
         # Wall collision
         if self._wall_collides(self._state, new_pos):
             if self.wall_avoid:
-                wall_penalty_this_step = -2.0 / self.max_steps
+                wall_penalty_this_step = -20.0 / self.max_steps
                 self._ever_hit_wall = True
                 self._wall_change_since_cond_dict = True
                 if not self._target_seen_this_episode:
