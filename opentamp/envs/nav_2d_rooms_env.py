@@ -844,8 +844,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._ego_view_circle_cache = {}
         self._prior_brush_cache = {}
         self._full_room_overlay_cache = {}
-        # Prior: 5000 particles, draw all for rendering
-        self._prior_particles = None  # (5000, 2) when unseen_targ
+        # Prior: 1000 particles, draw all for rendering
+        self._prior_particles = None  # (1000, 2) when unseen_targ
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
         # Waypoint search path: built at episode start only when waypoint_reward (nav mode)
         self._waypoint_search_path = None  # list of (x,y) waypoints
@@ -978,12 +978,12 @@ class Nav2DRoomsEnv(gym.Env):
                 return ri
         return 0
 
-    def _sample_prior_particles_in_rooms(self, possible, n_particles=5000, sigma=0.25):
+    def _sample_prior_particles_in_rooms(self, possible, n_particles=1000, sigma=0.25):
         """Sample n_particles from possible locations, resampling only from particles inside each room.
         For each mean in possible: sample around it, keep only those in that room, then resample from the pool."""
         means = np.array(possible, dtype=np.float64)
         all_in_room = []
-        n_per_mean = max(5000, n_particles // len(means) * 5)  # oversample to get enough in-room
+        n_per_mean = n_particles // len(means) # oversample to get enough in-room
         for m in means:
             room = self._room_containing_point(m)
             if room is None:
@@ -1324,7 +1324,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=5000, sigma=0.25
+                    possible, n_particles=1000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._clear_render_caches()
@@ -1406,7 +1406,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._target = np.array(possible[target_idx], dtype=np.float64)
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=5000, sigma=0.25
+                    possible, n_particles=1000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._clear_render_caches()
