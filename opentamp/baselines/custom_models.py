@@ -109,7 +109,7 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.AdaptiveAvgPool2d((16, 16)),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
@@ -123,7 +123,7 @@ class PairImageCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.AdaptiveAvgPool2d((16, 16)),
             nn.Flatten(),
         )
         with th.no_grad():
@@ -210,7 +210,7 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.AdaptiveAvgPool2d((16, 16)),
             nn.Flatten(),
         )
         self.cnn2 = nn.Sequential(
@@ -224,7 +224,7 @@ class PairImageVecCNNFeatureExtractor(BaseFeaturesExtractor):
             nn.ReLU(inplace=True),
             nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((8, 8)),
+            nn.AdaptiveAvgPool2d((16, 16)),
             nn.Flatten(),
         )
         
