@@ -749,6 +749,7 @@ class Nav2DRoomsEnv(gym.Env):
         num_obstacles=0,
         waypoint_reward=False,
         wall_avoid=False,
+        wall_warn_distance=0.5,
         seed=None,
     ):
         super().__init__()
@@ -757,6 +758,8 @@ class Nav2DRoomsEnv(gym.Env):
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
         self.wall_avoid = wall_avoid
+        # Penalty when robot center is within this distance of any wall segment (warning), not only on collision.
+        self.wall_warn_distance = float(wall_warn_distance)
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
         self.num_obstacles = int(num_obstacles)
@@ -1102,6 +1105,16 @@ class Nav2DRoomsEnv(gym.Env):
             if dist < self.robot_radius:
                 return True
         return False
+
+    def _min_dist_point_to_walls(self, pos):
+        """Minimum distance from point `pos` (robot center) to any wall segment."""
+        pos = np.asarray(pos, dtype=np.float64)
+        best = float("inf")
+        for (w0, w1) in self.walls:
+            d = _point_to_segment_dist(pos, w0, w1)
+            if d < best:
+                best = d
+        return best if best < float("inf") else 0.0
 
     def _in_same_room(self, p1, p2):
         """Check if two points are in the same room (or connected via doors)."""
@@ -1507,10 +1520,9 @@ class Nav2DRoomsEnv(gym.Env):
         new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
 
         wall_penalty_this_step = 0.0
-        # Wall collision
+        # Wall collision (physics + episode flags); proximity warning reward is applied after state update.
         if self._wall_collides(self._state, new_pos):
             if self.wall_avoid:
-                wall_penalty_this_step = -20.0 / self.max_steps
                 self._ever_hit_wall = True
                 self._wall_change_since_cond_dict = True
                 if not self._target_seen_this_episode:
@@ -1555,6 +1567,10 @@ class Nav2DRoomsEnv(gym.Env):
                 self._gripper_angle = (self._gripper_angle + d_gripper) % (2 * np.pi)
         else:
             self._state = new_pos
+
+        # Wall avoidance: shaped penalty when near any wall (warning zone), not only on collision.
+        if self.wall_avoid and self._min_dist_point_to_walls(self._state) <= self.wall_warn_distance:
+            wall_penalty_this_step = -20.0 / self.max_steps
 
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
