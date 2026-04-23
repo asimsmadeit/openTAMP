@@ -2630,7 +2630,7 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             is_manipulation=False,
             movement_step_size=0.3,
             wall_avoid=True,
-            img_size=64,
+            img_size=128,
             max_steps=150,
             **kwargs,
         )
