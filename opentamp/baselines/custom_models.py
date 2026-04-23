@@ -390,7 +390,7 @@ class PairImageFusionCNNFeatureExtractor(BaseFeaturesExtractor):
     Expects observations as a flattened vector containing two img_dim x img_dim RGB images.
     """
 
-    def __init__(self, observation_space, features_dim: int = 128, img_dim: int = 64):
+    def __init__(self, observation_space, features_dim: int = 256, img_dim: int = 64):
         super().__init__(observation_space, features_dim)
         self._img_dim = img_dim
 
