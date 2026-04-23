@@ -1570,7 +1570,7 @@ class Nav2DRoomsEnv(gym.Env):
 
         # Wall avoidance: shaped penalty when near any wall (warning zone), not only on collision.
         if self.wall_avoid and self._min_dist_point_to_walls(self._state) <= self.wall_warn_distance:
-            wall_penalty_this_step = -20.0 / self.max_steps
+            wall_penalty_this_step = -5.0 / self.max_steps
 
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
