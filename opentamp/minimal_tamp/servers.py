@@ -88,17 +88,6 @@ def _sample_snap_idx_geometric_back(n, p):
             return (n - 1) - d
 
 
-def _failure_feedback_reservoir_update(reservoir_count, reservoir_candidate, new_candidate):
-    """
-    After k failure detections, accept new_candidate as the feedback target with probability 1/k
-    (uniform over all detected failures when the rollout ends).
-    """
-    reservoir_count = reservoir_count + 1
-    if random.random() < 1.0 / reservoir_count:
-        return reservoir_count, copy.deepcopy(new_candidate)
-    return reservoir_count, reservoir_candidate
-
-
 def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
     """
     Executes a learned policy in the environment, but while repredicting the high-level action at every timestep
@@ -270,10 +259,31 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     # Track precondition failures for current action
     current_action_start_pre_failed = False
     current_action_start_timestep = None
-    failure_feedback_reservoir_count = 0
-    failure_feedback_reservoir_candidate = None
     failure_feedback_deferred_list = []
     timeout_reservoir_done_for_action = False
+
+    def _try_apply_failure_feedback_candidate(cand):
+        """Set earliest-event feedback fields with probability PROB_FAILURE_FEEDBACK (once per rollout)."""
+        nonlocal earliest_event_idx, earliest_event_state, earliest_hl_input, earliest_hl_param_input
+        nonlocal earliest_ll_input, earliest_ll_policy_name, earliest_pending_ll, earliest_hl_param_pred
+        nonlocal earliest_hl_action_name, earliest_hl_selected_objects, earliest_event_observation
+        nonlocal earliest_event_reason
+        if earliest_event_idx is not None:
+            return
+        if random.random() >= PROB_FAILURE_FEEDBACK:
+            return
+        earliest_event_idx = cand["earliest_event_idx"]
+        earliest_event_state = cand["earliest_event_state"]
+        earliest_hl_input = cand["earliest_hl_input"]
+        earliest_hl_param_input = cand["earliest_hl_param_input"]
+        earliest_ll_input = cand["earliest_ll_input"]
+        earliest_ll_policy_name = cand["earliest_ll_policy_name"]
+        earliest_pending_ll = cand["earliest_pending_ll"]
+        earliest_hl_param_pred = cand["earliest_hl_param_pred"]
+        earliest_hl_action_name = cand["earliest_hl_action_name"]
+        earliest_hl_selected_objects = cand["earliest_hl_selected_objects"]
+        earliest_event_observation = cand["earliest_event_observation"]
+        earliest_event_reason = cand["earliest_event_reason"]
 
     # Rollout using the learned model
     episode_start_time = time.time()
@@ -556,9 +566,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                     'earliest_event_reason': 'action_changed_prev_post_false',
                     'earliest_pending_ll': False,
                 }
-                failure_feedback_reservoir_count, failure_feedback_reservoir_candidate = _failure_feedback_reservoir_update(
-                    failure_feedback_reservoir_count, failure_feedback_reservoir_candidate, new_cand
-                )
+                _try_apply_failure_feedback_candidate(new_cand)
             else:
                 if earliest_fail_idx is None or t < earliest_fail_idx:
                     earliest_fail_idx = t
@@ -643,9 +651,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         'earliest_event_reason': 'action_exceeded_timestep_limit',
                         'earliest_pending_ll': False,
                     }
-                    failure_feedback_reservoir_count, failure_feedback_reservoir_candidate = _failure_feedback_reservoir_update(
-                        failure_feedback_reservoir_count, failure_feedback_reservoir_candidate, new_cand
-                    )
+                    _try_apply_failure_feedback_candidate(new_cand)
                 else:
                     failure_feedback_deferred_list.append({
                         'reason': 'action_exceeded_timestep_limit',
@@ -749,9 +755,7 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
                         'earliest_event_reason': r,
                         'earliest_pending_ll': False,
                     }
-                failure_feedback_reservoir_count, failure_feedback_reservoir_candidate = _failure_feedback_reservoir_update(
-                    failure_feedback_reservoir_count, failure_feedback_reservoir_candidate, new_cand
-                )
+                _try_apply_failure_feedback_candidate(new_cand)
             failure_feedback_deferred_list.clear()
         if ll_policy_name in norm_means and ll_policy_name in norm_stds:
             ll_obs_norm = (ll_obs - norm_means[ll_policy_name]) / (norm_stds[ll_policy_name])
@@ -897,32 +901,12 @@ def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animat
     #     earliest_success_time = time.time() - episode_start_time
 
     stats_dict = env.compute_stats_dict()
-    try:
-        stats_dict['failure_feedback_reservoir_count'] = int(failure_feedback_reservoir_count)
-    except Exception:
-        pass
-    # Attach earliest-event policy observation inputs (unnormalized); fallback to last if none
-    if failure_feedback_reservoir_candidate is not None:
-        c = failure_feedback_reservoir_candidate
-        earliest_event_idx = c['earliest_event_idx']
-        earliest_event_state = c['earliest_event_state']
-        earliest_hl_input = c['earliest_hl_input']
-        earliest_hl_param_input = c['earliest_hl_param_input']
-        earliest_ll_input = c['earliest_ll_input']
-        earliest_ll_policy_name = c['earliest_ll_policy_name']
-        earliest_pending_ll = c['earliest_pending_ll']
-        earliest_hl_param_pred = c['earliest_hl_param_pred']
-        earliest_hl_action_name = c['earliest_hl_action_name']
-        earliest_hl_selected_objects = c['earliest_hl_selected_objects']
-        earliest_event_observation = c['earliest_event_observation']
-        earliest_event_reason = c['earliest_event_reason']
-
 
     if earliest_event_idx is None and not env.is_success():
         # Got caught on last, valid action -- add guidance on final action since change
         if len(action_change_history) > 0:
             n_hist = len(action_change_history)
-            snap_idx = random.randint(0, n_hist - 1)
+            snap_idx = _sample_snap_idx_geometric_back(n_hist, PROB_FAILURE_FEEDBACK)
             last_snap = action_change_history[snap_idx]
             earliest_event_idx = int(last_snap.get('t', t))
             if earliest_fail_idx is None or (earliest_event_idx is not None and earliest_event_idx < earliest_fail_idx):
