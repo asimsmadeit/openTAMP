@@ -1929,8 +1929,8 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 class PairCNNBackboneDualPool(nn.Module):
     """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias."""
-    SPATIAL_POOL_H = 16
-    SPATIAL_POOL_W = 16
+    SPATIAL_POOL_H = 8
+    SPATIAL_POOL_W = 8
     CONV_CHANNELS = 96
 
     def __init__(self, img_shape, cnn_latent_dim, use_spatial_softmax=False):
@@ -1946,10 +1946,10 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 96),
+            nn.Conv2d(64, 64, kernel_size=3, stride=2, padding=1),
+            nn.GroupNorm(8, 64),
             nn.ReLU(inplace=True),
-            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
         )
         self.cnn_conv2 = nn.Sequential(
@@ -1960,10 +1960,10 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 96),
+            nn.Conv2d(64, 64, kernel_size=3, stride=2, padding=1),
+            nn.GroupNorm(8, 64),
             nn.ReLU(inplace=True),
-            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
         )
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((self.SPATIAL_POOL_H, self.SPATIAL_POOL_W))
@@ -1976,16 +1976,16 @@ class PairCNNBackboneDualPool(nn.Module):
         # Mean-pool (+ optional spatial) project to full latent dim
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features, elementwise_affine=True),
-            nn.Linear(pooled_features, 512),
+            nn.Linear(pooled_features, 256),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(256, cnn_latent_dim),
             nn.SiLU(),
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.LayerNorm(pooled_features, elementwise_affine=True),
-            nn.Linear(pooled_features, 512),
+            nn.Linear(pooled_features, 256),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(256, cnn_latent_dim),
             nn.SiLU(),
         )
 
@@ -2009,7 +2009,7 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2485,7 +2485,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
