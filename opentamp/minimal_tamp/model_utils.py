@@ -1931,7 +1931,7 @@ class PairCNNBackboneDualPool(nn.Module):
     """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias."""
     SPATIAL_POOL_H = 8
     SPATIAL_POOL_W = 8
-    CONV_CHANNELS = 96
+    CONV_CHANNELS = 64
 
     def __init__(self, img_shape, cnn_latent_dim, use_spatial_softmax=False):
         super().__init__()
