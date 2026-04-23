@@ -1605,7 +1605,8 @@ class Nav2DRoomsEnv(gym.Env):
 
             # Success: object at drop-off target (robot need not be at target)
             curr_dist = np.linalg.norm(self._object_pos - self._target)
-            success = curr_dist < self.success_threshold
+            at_target = curr_dist < self.success_threshold
+            success = at_target
             if self.wall_avoid:
                 success = success and not self._ever_hit_wall
             reward = prev_dist - curr_dist + wall_penalty_this_step
@@ -1619,7 +1620,8 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
             self._cached_heuristic_dist = curr_dist_heuristic
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
-            success = curr_dist < self.success_threshold
+            at_target = curr_dist < self.success_threshold
+            success = at_target
             if self.wall_avoid:
                 success = success and not self._ever_hit_wall
             reward = wall_penalty_this_step
@@ -1660,7 +1662,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count += 1
         if success:
             self._ever_succeeded = True
-        terminated = success or (self._step_count >= self.max_steps)
+        # End episode when the goal is reached even if wall_avoid disallows counting as success.
+        terminated = at_target or (self._step_count >= self.max_steps)
         truncated = False
         if terminated:
             self._last_episode_success = self._ever_succeeded
