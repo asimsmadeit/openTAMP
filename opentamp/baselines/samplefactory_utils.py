@@ -6,8 +6,11 @@ Sample Factory integration for Nav2D rooms + the pair-image CNN backbone from ``
 - **Nav2DSampleFactoryWrapper**: Gymnasium wrapper for seeding / ``env_config`` (``env_id``).
 - **PairImageNav2DEncoder**: Sample Factory ``Encoder`` that runs the backbone + fusion MLP
   on the flattened dual-image observation from ``nav_2d_rooms_env``.
-- **Nav2DSkipActorCriticSharedWeights**: shared actor–critic with an SB3-style skip:
-  decoder input is ``concat(LSTM output, encoder output)`` (+ ``LayerNorm``), not LSTM alone.
+- **Nav2DSkipActorCriticSharedWeights**: after the SF LSTM core, matches
+    ``ImagePairVecFusionLSTMNetFlat*`` in ``model_utils``: ``LayerNorm`` on the recurrent
+    hidden state, then ``concat(lstm_norm, fused_features, vec_tail)``, then the same
+    three-layer SiLU MLP as ``output_head`` (width ``nav2d_post_lstm_hidden_dim``). Optional
+    SF ``decoder_mlp_layers`` stack is applied on top when non-empty.
 
 Train (recurrent policy, SF ``PPO`` + ``use_rnn``)::
 
@@ -83,16 +86,21 @@ class Nav2DSampleFactoryWrapper(gym.Wrapper):
         return self.env.reset(seed=seed, options=options)
 
 
-def _infer_img_side_from_obs_space(obs_space: ObsSpace) -> int:
-    """Nav2D flat obs length == 2 * 3 * H * H."""
+def _infer_img_side_from_obs_space(obs_space: ObsSpace, extra_tail: int = 0) -> int:
+    """Infer square image side H from flat ``obs`` length ``2 * 3 * H * H + extra_tail``."""
     if not isinstance(obs_space, spaces.Dict) or "obs" not in obs_space.spaces:
         raise ValueError(f"Expected Dict obs space with key 'obs', got {obs_space}")
     box = obs_space.spaces["obs"]
     if not isinstance(box, spaces.Box) or len(box.shape) != 1:
         raise ValueError(f"Expected 1D Box for 'obs', got {box}")
-    flat = int(box.shape[0])
+    flat = int(box.shape[0]) - int(extra_tail)
+    if flat <= 0:
+        raise ValueError(f"obs flat dim {int(box.shape[0])} too small for extra_tail={extra_tail}")
     if flat % 6 != 0:
-        raise ValueError(f"obs flat dim {flat} not divisible by 6 (two CHW stacks)")
+        raise ValueError(
+            f"obs flat dim minus tail ({flat}) not divisible by 6 (two CHW stacks); "
+            f"check nav2d_tail_vec_dim vs image size"
+        )
     per_image = flat // 2
     if per_image % 3 != 0:
         raise ValueError(f"per-image flat {per_image} not divisible by 3 channels")
@@ -109,12 +117,14 @@ class PairImageNav2DEncoder(Encoder):
     ``PairCNNBackboneDualPool`` → fusion MLP → ``TimeLockedDropout`` (single-step = no-op when p=0).
 
     ``obs_dict['obs']`` is a flat vector: ``[full_map | ego_map]`` in CHW raster order per image
-    (same as ``Nav2DRoomsEnv._get_observation``).
+    (same as ``Nav2DRoomsEnv._get_observation``), optionally followed by ``nav2d_tail_vec_dim``
+    extra floats (``ImagePairVecFusionLSTMNetFlat*``-style ``vec``) that are not fed to the CNN.
     """
 
     def __init__(self, cfg: Config, obs_space: ObsSpace):
         super().__init__(cfg)
-        side = _infer_img_side_from_obs_space(obs_space)
+        tail = int(getattr(cfg, "nav2d_tail_vec_dim", 0))
+        side = _infer_img_side_from_obs_space(obs_space, extra_tail=tail)
         self._img_shape = (3, side, side)
         self._img_flat = 3 * side * side
         self._bytes_pair = 2 * self._img_flat
@@ -172,13 +182,18 @@ def make_pair_image_nav2d_encoder(cfg: Config, obs_space: ObsSpace) -> Encoder:
 
 class Nav2DSkipActorCriticSharedWeights(ActorCritic):
     """
-    Same graph as Sample Factory ``ActorCriticSharedWeights``, but the MLP decoder sees
-    ``LayerNorm(concat(RNN_out, encoder_out))`` — mirroring the SB3 RPPO skip in
-    ``FeedforwardMlpLSTMPolicy`` / ``ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor``.
+    Same high-level layout as Sample Factory ``ActorCriticSharedWeights``, but after the
+    recurrent core the trunk matches ``ImagePairVecFusionLSTMNetFlatCrossEntropy`` /
+    ``ImagePairVecFusionLSTMNetFlatMSE`` (``model_utils``): ``lstm_hidden_norm(core)``,
+    ``torch.cat([lstm_norm, fused_features, vec], dim=-1)``, then ``output_head``-style
+    ``Linear → SiLU → Linear → SiLU → Linear``.
 
-    The learner calls ``forward_head`` → ``forward_core`` → ``forward_tail`` separately
-    (not ``forward``), so we stash encoder activations on ``forward_head`` and consume them
-    in ``forward_tail`` after the RNN output is unpacked to the same (N * T, …) layout.
+    Fused features are the encoder output (same tensor the LSTM saw). ``vec`` is a tail
+    slice of ``obs['obs']`` after the two images (length ``nav2d_tail_vec_dim``; default 0
+    for image-only Nav2D).
+
+    The learner calls ``forward_head`` → ``forward_core`` → ``forward_tail`` separately,
+    so encoder output and vec tail are stashed on ``forward_head``.
     """
 
     def __init__(
@@ -192,37 +207,71 @@ class Nav2DSkipActorCriticSharedWeights(ActorCritic):
         self.encoder = model_factory.make_model_encoder_func(cfg, obs_space)
         self.encoders = [self.encoder]
         self.core = model_factory.make_model_core_func(cfg, self.encoder.get_out_size())
-        skip_dim = self.core.get_out_size() + self.encoder.get_out_size()
-        self.decoder = model_factory.make_model_decoder_func(cfg, skip_dim)
+        rnn_h = int(cfg.rnn_size)
+        fused_dim = int(self.encoder.get_out_size())
+        tail_vec = int(getattr(cfg, "nav2d_tail_vec_dim", 0))
+        self._tail_vec_dim = tail_vec
+        side = _infer_img_side_from_obs_space(obs_space, extra_tail=tail_vec)
+        self._bytes_pair = 2 * 3 * side * side
+
+        ph_raw = int(getattr(cfg, "nav2d_post_lstm_hidden_dim", -1))
+        post_hidden = rnn_h if ph_raw < 0 else ph_raw
+        po_raw = int(getattr(cfg, "nav2d_post_lstm_out_dim", -1))
+        post_out = post_hidden if po_raw < 0 else po_raw
+        wide_in = rnn_h + fused_dim + self._tail_vec_dim
+
+        self.lstm_hidden_norm = nn.LayerNorm(rnn_h)
+        self.post_lstm_head = nn.Sequential(
+            nn.Linear(wide_in, post_hidden),
+            nn.SiLU(),
+            nn.Linear(post_hidden, post_hidden),
+            nn.SiLU(),
+            nn.Linear(post_hidden, post_out),
+        )
+
+        self.decoder = model_factory.make_model_decoder_func(cfg, post_out)
         decoder_out_size: int = self.decoder.get_out_size()
         self.critic_linear = nn.Linear(decoder_out_size, 1)
         self.action_parameterization = self.get_action_parameterization(decoder_out_size)
-        self.concat_norm = nn.LayerNorm(skip_dim)
         self._encoder_out_for_skip: Optional[Tensor] = None
+        self._vec_for_tail: Optional[Tensor] = None
         self.apply(self.initialize_weights)
 
     def forward_head(self, normalized_obs_dict: Dict[str, Tensor]) -> Tensor:
+        obs = normalized_obs_dict["obs"]
+        if obs.dim() == 1:
+            obs = obs.unsqueeze(0)
         x = self.encoder(normalized_obs_dict)
         self._encoder_out_for_skip = x
+        if self._tail_vec_dim > 0:
+            end = self._bytes_pair + self._tail_vec_dim
+            self._vec_for_tail = obs[:, self._bytes_pair : end].to(dtype=torch.float32)
+        else:
+            self._vec_for_tail = obs.new_zeros(obs.shape[0], 0, dtype=torch.float32)
         return x
 
     def forward_core(self, head_output: Tensor, rnn_states):
         return self.core(head_output, rnn_states)
 
     def forward_tail(self, core_output: Tensor, values_only: bool, sample_actions: bool) -> TensorDict:
-        if self._encoder_out_for_skip is None:
+        if self._encoder_out_for_skip is None or self._vec_for_tail is None:
             raise RuntimeError(
                 "Nav2DSkipActorCriticSharedWeights: forward_tail called without forward_head "
-                "(missing encoder skip cache)."
+                "(missing encoder / vec tail cache)."
             )
         enc = self._encoder_out_for_skip
+        vec = self._vec_for_tail
         self._encoder_out_for_skip = None
-        if core_output.shape[:-1] != enc.shape[:-1]:
+        self._vec_for_tail = None
+        if core_output.shape[:-1] != enc.shape[:-1] or core_output.shape[:-1] != vec.shape[:-1]:
             raise RuntimeError(
-                f"Skip concat batch mismatch: core_output {tuple(core_output.shape)} vs encoder {tuple(enc.shape)}"
+                f"Post-LSTM concat batch mismatch: core {tuple(core_output.shape)} "
+                f"enc {tuple(enc.shape)} vec {tuple(vec.shape)}"
             )
-        dec_in = self.concat_norm(torch.cat([core_output, enc], dim=-1))
-        decoder_output = self.decoder(dec_in)
+        lstm_norm = self.lstm_hidden_norm(core_output)
+        head_in = torch.cat([lstm_norm, enc, vec], dim=-1)
+        decoder_output = self.post_lstm_head(head_in)
+        decoder_output = self.decoder(decoder_output)
         values = self.critic_linear(decoder_output).squeeze()
 
         result = TensorDict(values=values)
@@ -243,7 +292,7 @@ class Nav2DSkipActorCriticSharedWeights(ActorCritic):
 
 
 def make_nav2d_skip_actor_critic_func(cfg: Config, obs_space: ObsSpace, action_space: ActionSpace) -> ActorCritic:
-    """Use skip connection when weights are shared; otherwise keep Sample Factory default."""
+    """Nav2D shared actor–critic with ImagePairVecFusionLSTMNetFlat*-style post-core head; else SF default."""
     mf = global_model_factory()
     if cfg.actor_critic_share_weights:
         return Nav2DSkipActorCriticSharedWeights(mf, obs_space, action_space, cfg)
@@ -299,6 +348,25 @@ def add_nav2d_sf_args(_env: Optional[str], parser: argparse.ArgumentParser, eval
         help="Enable SpatialSoftmax branches in PairImageBackbone (see model_utils).",
     )
     p.add_argument("--nav2d_lstm_tl_dropout_p", type=float, default=0.0, help="TimeLockedDropout on fused features.")
+    p.add_argument(
+        "--nav2d_tail_vec_dim",
+        type=int,
+        default=0,
+        help="Bytes after the two CHW images in flat 'obs' concatenated into the post-LSTM head "
+        "(ImagePairVecFusionLSTMNetFlat* 'vec'); 0 for image-only obs.",
+    )
+    p.add_argument(
+        "--nav2d_post_lstm_hidden_dim",
+        type=int,
+        default=-1,
+        help="Hidden width inside the post-LSTM MLP (default: --rnn_size). Matches model_utils output_head.",
+    )
+    p.add_argument(
+        "--nav2d_post_lstm_out_dim",
+        type=int,
+        default=-1,
+        help="Output dim of the post-LSTM MLP before SF decoder (default: same as post_lstm_hidden_dim).",
+    )
 
 
 def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentParser) -> None:
