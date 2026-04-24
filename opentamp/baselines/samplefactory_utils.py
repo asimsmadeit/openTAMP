@@ -6,6 +6,8 @@ Sample Factory integration for Nav2D rooms + the pair-image CNN backbone from ``
 - **Nav2DSampleFactoryWrapper**: Gymnasium wrapper for seeding / ``env_config`` (``env_id``).
 - **PairImageNav2DEncoder**: Sample Factory ``Encoder`` that runs the backbone + fusion MLP
   on the flattened dual-image observation from ``nav_2d_rooms_env``.
+- **Nav2DSkipActorCriticSharedWeights**: shared actor–critic with an SB3-style skip:
+  decoder input is ``concat(LSTM output, encoder output)`` (+ ``LayerNorm``), not LSTM alone.
 
 Train (recurrent policy, SF ``PPO`` + ``use_rnn``)::
 
@@ -41,9 +43,11 @@ try:
     from sample_factory.algo.utils.misc import ExperimentStatus
     from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
     from sample_factory.envs.env_utils import register_env
+    from sample_factory.model.actor_critic import ActorCritic, default_make_actor_critic_func
     from sample_factory.model.encoder import Encoder
     from sample_factory.train import run_rl
-    from sample_factory.utils.typing import Config, ObsSpace
+    from sample_factory.algo.utils.tensor_dict import TensorDict
+    from sample_factory.utils.typing import ActionSpace, Config, ObsSpace
     from sample_factory.utils.utils import str2bool
 except ImportError as e:  # pragma: no cover
     raise ImportError(
@@ -166,6 +170,86 @@ def make_pair_image_nav2d_encoder(cfg: Config, obs_space: ObsSpace) -> Encoder:
     return PairImageNav2DEncoder(cfg, obs_space)
 
 
+class Nav2DSkipActorCriticSharedWeights(ActorCritic):
+    """
+    Same graph as Sample Factory ``ActorCriticSharedWeights``, but the MLP decoder sees
+    ``LayerNorm(concat(RNN_out, encoder_out))`` — mirroring the SB3 RPPO skip in
+    ``FeedforwardMlpLSTMPolicy`` / ``ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor``.
+
+    The learner calls ``forward_head`` → ``forward_core`` → ``forward_tail`` separately
+    (not ``forward``), so we stash encoder activations on ``forward_head`` and consume them
+    in ``forward_tail`` after the RNN output is unpacked to the same (N * T, …) layout.
+    """
+
+    def __init__(
+        self,
+        model_factory,
+        obs_space: ObsSpace,
+        action_space: ActionSpace,
+        cfg: Config,
+    ):
+        super().__init__(obs_space, action_space, cfg)
+        self.encoder = model_factory.make_model_encoder_func(cfg, obs_space)
+        self.encoders = [self.encoder]
+        self.core = model_factory.make_model_core_func(cfg, self.encoder.get_out_size())
+        skip_dim = self.core.get_out_size() + self.encoder.get_out_size()
+        self.decoder = model_factory.make_model_decoder_func(cfg, skip_dim)
+        decoder_out_size: int = self.decoder.get_out_size()
+        self.critic_linear = nn.Linear(decoder_out_size, 1)
+        self.action_parameterization = self.get_action_parameterization(decoder_out_size)
+        self.concat_norm = nn.LayerNorm(skip_dim)
+        self._encoder_out_for_skip: Optional[Tensor] = None
+        self.apply(self.initialize_weights)
+
+    def forward_head(self, normalized_obs_dict: Dict[str, Tensor]) -> Tensor:
+        x = self.encoder(normalized_obs_dict)
+        self._encoder_out_for_skip = x
+        return x
+
+    def forward_core(self, head_output: Tensor, rnn_states):
+        return self.core(head_output, rnn_states)
+
+    def forward_tail(self, core_output: Tensor, values_only: bool, sample_actions: bool) -> TensorDict:
+        if self._encoder_out_for_skip is None:
+            raise RuntimeError(
+                "Nav2DSkipActorCriticSharedWeights: forward_tail called without forward_head "
+                "(missing encoder skip cache)."
+            )
+        enc = self._encoder_out_for_skip
+        self._encoder_out_for_skip = None
+        if core_output.shape[:-1] != enc.shape[:-1]:
+            raise RuntimeError(
+                f"Skip concat batch mismatch: core_output {tuple(core_output.shape)} vs encoder {tuple(enc.shape)}"
+            )
+        dec_in = self.concat_norm(torch.cat([core_output, enc], dim=-1))
+        decoder_output = self.decoder(dec_in)
+        values = self.critic_linear(decoder_output).squeeze()
+
+        result = TensorDict(values=values)
+        if values_only:
+            return result
+
+        action_distribution_params, self.last_action_distribution = self.action_parameterization(decoder_output)
+        result["action_logits"] = action_distribution_params
+        self._maybe_sample_actions(sample_actions, result)
+        return result
+
+    def forward(self, normalized_obs_dict, rnn_states, values_only: bool = False) -> TensorDict:
+        x = self.forward_head(normalized_obs_dict)
+        x, new_rnn_states = self.forward_core(x, rnn_states)
+        result = self.forward_tail(x, values_only, sample_actions=True)
+        result["new_rnn_states"] = new_rnn_states
+        return result
+
+
+def make_nav2d_skip_actor_critic_func(cfg: Config, obs_space: ObsSpace, action_space: ActionSpace) -> ActorCritic:
+    """Use skip connection when weights are shared; otherwise keep Sample Factory default."""
+    mf = global_model_factory()
+    if cfg.actor_critic_share_weights:
+        return Nav2DSkipActorCriticSharedWeights(mf, obs_space, action_space, cfg)
+    return default_make_actor_critic_func(cfg, obs_space, action_space)
+
+
 def make_nav2d_sf_env(
     full_env_name: str,
     cfg: Optional[Config] = None,
@@ -185,13 +269,15 @@ def make_nav2d_sf_env(
 
     obs_size = int(getattr(cfg, "nav2d_obs_size", 128))
     img_size = int(getattr(cfg, "nav2d_img_size", 128))
-    env = env_cls(obs_size=obs_size, img_size=img_size)
+    env = env_cls(obs_size=obs_size)
     return Nav2DSampleFactoryWrapper(env, cfg=cfg, env_config=env_config)
 
 
 def register_nav2d_sf_components() -> None:
     register_env(NAV2D_SF_ENV_NAME, make_nav2d_sf_env)
-    global_model_factory().register_encoder_factory(make_pair_image_nav2d_encoder)
+    mf = global_model_factory()
+    mf.register_encoder_factory(make_pair_image_nav2d_encoder)
+    mf.register_actor_critic_factory(make_nav2d_skip_actor_critic_func)
 
 
 def add_nav2d_sf_args(_env: Optional[str], parser: argparse.ArgumentParser, evaluation: bool = False) -> None:
