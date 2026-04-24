@@ -3,7 +3,7 @@
 #SBATCH --nodes=1
 #SBATCH -c 16
 #SBATCH --mem=32G
-#SBATCH --gres=gpu:l40s:1
+#SBATCH --gres=gpu:l40s:2
 #SBATCH --time=48:00:00
 #SBATCH --requeue
 #SBATCH --output=logs/lof_highlevel_%j.out
@@ -33,8 +33,8 @@ fi
     --trial_name "lof_baseline" \
     --save_dir "saved_baselines" \
     --phase 2 \
-    --num_envs 32 \
-    --num_timesteps 50000000 \
+    --num_envs 8 \
+    --num_timesteps 5000000 \
     --max_option_steps 100 \
     --hl_step_penalty 0.01 \
     --wall_penalty 0.5
