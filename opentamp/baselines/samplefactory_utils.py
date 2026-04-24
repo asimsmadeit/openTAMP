@@ -177,7 +177,7 @@ def make_nav2d_sf_env(
         raise ValueError("cfg is required to construct Nav2D Sample Factory envs")
 
     cls_path = str(
-        getattr(cfg, "nav2d_env_class", "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen")
+        getattr(cfg, "nav2d_env_class", "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid")
     )
     mod_name, class_name = cls_path.rsplit(".", 1)
     mod = importlib.import_module(mod_name)
@@ -200,7 +200,7 @@ def add_nav2d_sf_args(_env: Optional[str], parser: argparse.ArgumentParser, eval
     p.add_argument(
         "--nav2d_env_class",
         type=str,
-        default="opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen",
+        default="opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid",
         help="Dotted path to Nav2D Gymnasium env class.",
     )
     p.add_argument("--nav2d_obs_size", type=int, default=128, help="Square render size for observations (CHW flatten).")
