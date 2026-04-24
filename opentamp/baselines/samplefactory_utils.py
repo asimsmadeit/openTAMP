@@ -185,7 +185,7 @@ def make_nav2d_sf_env(
 
     obs_size = int(getattr(cfg, "nav2d_obs_size", 128))
     img_size = int(getattr(cfg, "nav2d_img_size", 128))
-    env = env_cls(obs_size=obs_size, img_size=img_size)
+    env = env_cls(obs_size=obs_size)
     return Nav2DSampleFactoryWrapper(env, cfg=cfg, env_config=env_config)
 
 
@@ -222,27 +222,28 @@ def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentPar
         algo="PPO",
         # Recurrent policy (SF core RNN ≈ RPPO-style memory)
         use_rnn=True,
-        recurrence=-1,
+        recurrence=128,
         rnn_size=512,
         rnn_num_layers=1,
         # Synchronous PPO-style regime (less policy lag than async; closer to SB3 RecurrentPPO)
         async_rl=False,
         batched_sampling=False,
-        num_workers=8,
-        num_envs_per_worker=8,
+        num_workers=64,
+        num_envs_per_worker=4,
         worker_num_splits=2,
-        rollout=512,
-        batch_size=8192,
-        num_batches_per_epoch=4,
-        num_epochs=2,
+        rollout=128,
+        batch_size=512,
+        num_batches_per_epoch=64,
+        num_epochs=1,
         gamma=0.999,
         ppo_clip_ratio=0.2,
         learning_rate=1e-3,
-        exploration_loss_coeff=0.01,
+        exploration_loss_coeff=0.05,
         kl_loss_coeff=0.0,
         adaptive_stddev=False,
         initial_stddev=1.0,
         max_grad_norm=0.5,
+        restart_behavior='overwrite',
         normalize_input=False,
         obs_scale=255.0,
         obs_subtract_mean=0.0,
