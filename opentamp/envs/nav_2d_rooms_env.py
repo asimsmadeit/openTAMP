@@ -749,6 +749,7 @@ class Nav2DRoomsEnv(gym.Env):
         num_obstacles=0,
         waypoint_reward=False,
         wall_avoid=False,
+        wall_warn_distance=0.5,
         seed=None,
     ):
         super().__init__()
@@ -757,6 +758,8 @@ class Nav2DRoomsEnv(gym.Env):
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
         self.wall_avoid = wall_avoid
+        # Penalty when robot center is within this distance of any wall segment (warning), not only on collision.
+        self.wall_warn_distance = float(wall_warn_distance)
         self.is_manipulation = is_manipulation
         self.ego_targ_visible_range = ego_targ_visible_range
         self.num_obstacles = int(num_obstacles)
@@ -837,8 +840,15 @@ class Nav2DRoomsEnv(gym.Env):
         self._full_static_cache = {}
         # Ego map static layer per (size, room_idx); invalidated on reset, cache hit when room unchanged
         self._ego_static_cache = {}
-        # Prior: 5000 particles, draw all for rendering
-        self._prior_particles = None  # (5000, 2) when unseen_targ
+        # Cached projection math and reusable alpha surfaces for rendering hot paths.
+        self._full_projection_cache = {}
+        self._ego_projection_cache = {}
+        self._ego_room_clip_cache = {}
+        self._ego_view_circle_cache = {}
+        self._prior_brush_cache = {}
+        self._full_room_overlay_cache = {}
+        # Prior: 1000 particles, draw all for rendering
+        self._prior_particles = None  # (1000, 2) when unseen_targ
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
         # Waypoint search path: built at episode start only when waypoint_reward (nav mode)
         self._waypoint_search_path = None  # list of (x,y) waypoints
@@ -852,6 +862,17 @@ class Nav2DRoomsEnv(gym.Env):
         return float(
             max(SPAWN_TARGET_OBSTACLE_MIN_DIST, self.robot_radius + self.obstacle_radius + 0.05)
         )
+
+    def _clear_render_caches(self):
+        """Invalidate all render-related caches when map/priors/size-dependent state changes."""
+        self._full_static_cache.clear()
+        self._ego_static_cache.clear()
+        self._full_projection_cache.clear()
+        self._ego_projection_cache.clear()
+        self._ego_room_clip_cache.clear()
+        self._ego_view_circle_cache.clear()
+        self._prior_brush_cache.clear()
+        self._full_room_overlay_cache.clear()
 
     def _far_from_obstacles(self, pt, min_dist=None):
         """True if pt is at least min_dist from all circular obstacles."""
@@ -960,12 +981,12 @@ class Nav2DRoomsEnv(gym.Env):
                 return ri
         return 0
 
-    def _sample_prior_particles_in_rooms(self, possible, n_particles=5000, sigma=0.25):
+    def _sample_prior_particles_in_rooms(self, possible, n_particles=1000, sigma=0.25):
         """Sample n_particles from possible locations, resampling only from particles inside each room.
         For each mean in possible: sample around it, keep only those in that room, then resample from the pool."""
         means = np.array(possible, dtype=np.float64)
         all_in_room = []
-        n_per_mean = max(5000, n_particles // len(means) * 5)  # oversample to get enough in-room
+        n_per_mean = n_particles // len(means) # oversample to get enough in-room
         for m in means:
             room = self._room_containing_point(m)
             if room is None:
@@ -1084,6 +1105,16 @@ class Nav2DRoomsEnv(gym.Env):
             if dist < self.robot_radius:
                 return True
         return False
+
+    def _min_dist_point_to_walls(self, pos):
+        """Minimum distance from point `pos` (robot center) to any wall segment."""
+        pos = np.asarray(pos, dtype=np.float64)
+        best = float("inf")
+        for (w0, w1) in self.walls:
+            d = _point_to_segment_dist(pos, w0, w1)
+            if d < best:
+                best = d
+        return best if best < float("inf") else 0.0
 
     def _in_same_room(self, p1, p2):
         """Check if two points are in the same room (or connected via doors)."""
@@ -1265,8 +1296,7 @@ class Nav2DRoomsEnv(gym.Env):
             # Invalidate cached surfaces (geometry changed)
             self._screen_ego = None
             self._screen_full = None
-            self._full_static_cache.clear()
-            self._ego_static_cache.clear()
+            self._clear_render_caches()
 
         # Spawn robot: random room (procgen) or (15,15) for default rooms
         if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
@@ -1307,11 +1337,10 @@ class Nav2DRoomsEnv(gym.Env):
                 self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=5000, sigma=0.25
+                    possible, n_particles=1000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
-                self._full_static_cache.clear()
-                self._ego_static_cache.clear()
+                self._clear_render_caches()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1325,8 +1354,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_draw_sample = None
                 self._prior_is_visited = None
                 self._target_seen_this_episode = True  # target (drop-off) visible from start
-                self._full_static_cache.clear()
-                self._ego_static_cache.clear()
+                self._clear_render_caches()
             self._arm_angle = 0.0
             self._elbow_angle = 0.0
             self._gripper_angle = 0.0
@@ -1391,11 +1419,10 @@ class Nav2DRoomsEnv(gym.Env):
                 self._target = np.array(possible[target_idx], dtype=np.float64)
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=5000, sigma=0.25
+                    possible, n_particles=1000, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
-                self._full_static_cache.clear()
-                self._ego_static_cache.clear()
+                self._clear_render_caches()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
                 diff = self._prior_particles - self._state
@@ -1417,8 +1444,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._prior_draw_sample = None
                 self._prior_is_visited = None
                 self._target_seen_this_episode = True  # target known from start
-                self._full_static_cache.clear()
-                self._ego_static_cache.clear()
+                self._clear_render_caches()
 
         self._step_count = 0
         self._ever_succeeded = False
@@ -1494,10 +1520,9 @@ class Nav2DRoomsEnv(gym.Env):
         new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
 
         wall_penalty_this_step = 0.0
-        # Wall collision
+        # Wall collision (physics + episode flags); proximity warning reward is applied after state update.
         if self._wall_collides(self._state, new_pos):
             if self.wall_avoid:
-                wall_penalty_this_step = -2.0 / self.max_steps
                 self._ever_hit_wall = True
                 self._wall_change_since_cond_dict = True
                 if not self._target_seen_this_episode:
@@ -1543,6 +1568,10 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             self._state = new_pos
 
+        # Wall avoidance: shaped penalty when near any wall (warning zone), not only on collision.
+        if self.wall_avoid and self._min_dist_point_to_walls(self._state) <= self.wall_warn_distance:
+            wall_penalty_this_step = -5.0 / self.max_steps
+
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
             grab_dist_obj = self.object_radius + 0.08
@@ -1576,7 +1605,8 @@ class Nav2DRoomsEnv(gym.Env):
 
             # Success: object at drop-off target (robot need not be at target)
             curr_dist = np.linalg.norm(self._object_pos - self._target)
-            success = curr_dist < self.success_threshold
+            at_target = curr_dist < self.success_threshold
+            success = at_target
             if self.wall_avoid:
                 success = success and not self._ever_hit_wall
             reward = prev_dist - curr_dist + wall_penalty_this_step
@@ -1590,7 +1620,8 @@ class Nav2DRoomsEnv(gym.Env):
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
             self._cached_heuristic_dist = curr_dist_heuristic
             curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
-            success = curr_dist < self.success_threshold
+            at_target = curr_dist < self.success_threshold
+            success = at_target
             if self.wall_avoid:
                 success = success and not self._ever_hit_wall
             reward = wall_penalty_this_step
@@ -1631,8 +1662,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count += 1
         if success:
             self._ever_succeeded = True
-        # Never end early on success; always run to max_steps (600)
-        terminated = self._step_count >= self.max_steps
+        # End episode when the goal is reached even if wall_avoid disallows counting as success.
+        terminated = at_target or (self._step_count >= self.max_steps)
         truncated = False
         if terminated:
             self._last_episode_success = self._ever_succeeded
@@ -1990,8 +2021,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self.high_bound = np.array(all_hi, dtype=np.float64)
                 self._screen_ego = None
                 self._screen_full = None
-                self._full_static_cache.clear()
-                self._ego_static_cache.clear()
+                self._clear_render_caches()
 
             # Prior particles and is_visited (unseen_targ mode; from get_state)
             prior_end = map_end
@@ -2004,8 +2034,7 @@ class Nav2DRoomsEnv(gym.Env):
                     self._prior_particles = prior_flat.reshape(n_prior, 2).copy()
                     self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
                     self._target_seen_this_episode = all(self._prior_is_visited)
-                    self._full_static_cache.clear()
-                    self._ego_static_cache.clear()
+                    self._clear_render_caches()
                     prior_end = map_end + prior_len
             # Possible locations (when target unseen; from get_state)
             if self.unseen_targ and len(state) >= prior_end + 1:
@@ -2126,20 +2155,24 @@ class Nav2DRoomsEnv(gym.Env):
     def _world_to_ego_map_pixel_for_room(self, pos, room, size=None):
         """Map world pos to pixel in room-centered ego map view for a given room."""
         sx = size if size is not None else self.img_size
-        (x_lo, y_lo), (x_hi, y_hi) = room
-        room_center = np.array([(x_lo + x_hi) / 2, (y_lo + y_hi) / 2], dtype=np.float64)
-        half_extent = EGO_MAP_EXTENT / 2
-        view_low = room_center - half_extent
-        view_high = room_center + half_extent
-        world_w = EGO_MAP_EXTENT
-        world_h = EGO_MAP_EXTENT
-        scale = (sx - 2) / max(world_w, world_h)
-        scaled_w = world_w * scale
-        scaled_h = world_h * scale
-        pad_x = max(0, (sx - 2 - scaled_w) / 2)
-        pad_y = max(0, (sx - 2 - scaled_h) / 2)
-        px = int((pos[0] - view_low[0]) * scale + 1 + pad_x)
-        norm_y = (pos[1] - view_low[1]) / world_h
+        cache_key = (sx, room)
+        proj = self._ego_projection_cache.get(cache_key)
+        if proj is None:
+            (x_lo, y_lo), (x_hi, y_hi) = room
+            view_low_x = ((x_lo + x_hi) / 2) - (EGO_MAP_EXTENT / 2)
+            view_low_y = ((y_lo + y_hi) / 2) - (EGO_MAP_EXTENT / 2)
+            world_w = EGO_MAP_EXTENT
+            world_h = EGO_MAP_EXTENT
+            scale = (sx - 2) / max(world_w, world_h)
+            scaled_w = world_w * scale
+            scaled_h = world_h * scale
+            pad_x = max(0.0, (sx - 2 - scaled_w) / 2)
+            pad_y = max(0.0, (sx - 2 - scaled_h) / 2)
+            proj = (view_low_x, view_low_y, scale, pad_x, pad_y, scaled_h, world_h)
+            self._ego_projection_cache[cache_key] = proj
+        view_low_x, view_low_y, scale, pad_x, pad_y, scaled_h, world_h = proj
+        px = int((pos[0] - view_low_x) * scale + 1 + pad_x)
+        norm_y = (pos[1] - view_low_y) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
@@ -2153,20 +2186,24 @@ class Nav2DRoomsEnv(gym.Env):
         """Map world pos to pixel in world-centered map view. Fixed extent [0,15]x[0,15];
         map does not follow agent."""
         sx = size if size is not None else self.img_size
-        # Fixed world extent centered on map center
-        half_extent = MAP_VIEW_EXTENT / 2
-        view_center = np.array([MAP_CENTER, MAP_CENTER], dtype=np.float64)
-        view_low = view_center - half_extent
-        view_high = view_center + half_extent
-        world_w = MAP_VIEW_EXTENT
-        world_h = MAP_VIEW_EXTENT
-        scale = (sx - 2) / max(world_w, world_h)
-        scaled_w = world_w * scale
-        scaled_h = world_h * scale
-        pad_x = max(0, (sx - 2 - scaled_w) / 2)
-        pad_y = max(0, (sx - 2 - scaled_h) / 2)
-        px = int((pos[0] - view_low[0]) * scale + 1 + pad_x)
-        norm_y = (pos[1] - view_low[1]) / world_h
+        proj = self._full_projection_cache.get(sx)
+        if proj is None:
+            # Fixed world extent centered on map center
+            half_extent = MAP_VIEW_EXTENT / 2
+            view_low_x = MAP_CENTER - half_extent
+            view_low_y = MAP_CENTER - half_extent
+            world_w = MAP_VIEW_EXTENT
+            world_h = MAP_VIEW_EXTENT
+            scale = (sx - 2) / max(world_w, world_h)
+            scaled_w = world_w * scale
+            scaled_h = world_h * scale
+            pad_x = max(0.0, (sx - 2 - scaled_w) / 2)
+            pad_y = max(0.0, (sx - 2 - scaled_h) / 2)
+            proj = (view_low_x, view_low_y, scale, pad_x, pad_y, scaled_h, world_h)
+            self._full_projection_cache[sx] = proj
+        view_low_x, view_low_y, scale, pad_x, pad_y, scaled_h, world_h = proj
+        px = int((pos[0] - view_low_x) * scale + 1 + pad_x)
+        norm_y = (pos[1] - view_low_y) / world_h
         py = int(1 + pad_y + (1 - norm_y) * scaled_h)
         return (np.clip(px, 0, sx - 1), np.clip(py, 0, sx - 1))
 
@@ -2200,6 +2237,13 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             r = max(3, int(radius_scale * 4))
         color = (200, 130, 70)
+        brush_key = (r, color)
+        brush = self._prior_brush_cache.get(brush_key)
+        if brush is None:
+            brush = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            brush.fill((0, 0, 0, 0))
+            pygame.draw.circle(brush, (*color, 255), (r + 1, r + 1), r)
+            self._prior_brush_cache[brush_key] = brush
         for pt in locs:
             pos = np.asarray(pt, dtype=np.float64).reshape(2)
             room = self._room_containing_point(pos)
@@ -2211,10 +2255,7 @@ class Nav2DRoomsEnv(gym.Env):
                     continue
             center = world_to_pixel_fn(pos)
             cx, cy = int(center[0]), int(center[1])
-            s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-            s.fill((0, 0, 0, 0))
-            pygame.draw.circle(s, (*color, 255), (r + 1, r + 1), r)
-            screen.blit(s, (center[0] - r - 1, center[1] - r - 1))
+            screen.blit(brush, (cx - r - 1, cy - r - 1))
 
     def _build_ego_static_surface(self, sx, room):
         """Build static layer for ego map (rooms, walls, prior). Cached per (sx, room_idx)."""
@@ -2281,13 +2322,17 @@ class Nav2DRoomsEnv(gym.Env):
         import pygame
 
         sx = size if size is not None else self.img_size
-        ego_pixel = lambda pos: self._world_to_ego_map_pixel(pos, size=sx)
         if self._screen_ego is None or self._screen_ego.get_width() != sx:
             self._screen_ego = pygame.Surface((sx, sx))
 
         screen = self._screen_ego
         room = self._get_current_room_for_ego_map()
-        room_idx = self._get_current_room_index_for_ego_map()
+        room_idx = 0
+        for ri, r in enumerate(self.rooms):
+            if r == room:
+                room_idx = ri
+                break
+        ego_pixel = lambda pos: self._world_to_ego_map_pixel_for_room(pos, room, sx)
         (x_lo, y_lo), (x_hi, y_hi) = room
         room_center = ((x_lo + x_hi) / 2, (y_lo + y_hi) / 2)
         half_extent = EGO_MAP_EXTENT / 2
@@ -2321,17 +2366,25 @@ class Nav2DRoomsEnv(gym.Env):
         world_scale = (sx - 2) / EGO_MAP_EXTENT
         view_radius_px = int(self.view_range * world_scale)
         if view_radius_px > 2:
-            s = pygame.Surface((view_radius_px * 2 + 4, view_radius_px * 2 + 4), pygame.SRCALPHA)
-            pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 0)
+            circle_key = view_radius_px
+            s = self._ego_view_circle_cache.get(circle_key)
+            if s is None:
+                s = pygame.Surface((view_radius_px * 2 + 4, view_radius_px * 2 + 4), pygame.SRCALPHA)
+                pygame.draw.circle(s, (240, 220, 100, 60), (view_radius_px + 2, view_radius_px + 2), view_radius_px, 0)
+                self._ego_view_circle_cache[circle_key] = s
             blit_pos = (pr[0] - view_radius_px - 2, pr[1] - view_radius_px - 2)
-            (rx_lo, ry_lo), (rx_hi, ry_hi) = room
-            p_tl = ego_pixel(np.array([rx_lo, ry_hi]))
-            p_br = ego_pixel(np.array([rx_hi, ry_lo]))
-            rx0, rx1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
-            ry0, ry1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
-            room_px_rect = pygame.Rect(
-                int(rx0), int(ry0), max(0, int(rx1 - rx0)), max(0, int(ry1 - ry0))
-            ).clip(screen.get_rect())
+            clip_key = (sx, room)
+            room_px_rect = self._ego_room_clip_cache.get(clip_key)
+            if room_px_rect is None:
+                (rx_lo, ry_lo), (rx_hi, ry_hi) = room
+                p_tl = ego_pixel(np.array([rx_lo, ry_hi]))
+                p_br = ego_pixel(np.array([rx_hi, ry_lo]))
+                rx0, rx1 = min(p_tl[0], p_br[0]), max(p_tl[0], p_br[0])
+                ry0, ry1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
+                room_px_rect = pygame.Rect(
+                    int(rx0), int(ry0), max(0, int(rx1 - rx0)), max(0, int(ry1 - ry0))
+                ).clip(screen.get_rect())
+                self._ego_room_clip_cache[clip_key] = room_px_rect
             prev_clip = screen.get_clip()
             screen.set_clip(room_px_rect)
             screen.blit(s, blit_pos)
@@ -2486,8 +2539,12 @@ class Nav2DRoomsEnv(gym.Env):
                 y0, y1 = min(p_tl[1], p_br[1]), max(p_tl[1], p_br[1])
                 rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0).clip(screen.get_rect())
                 if rect.width > 0 and rect.height > 0:
-                    overlay = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-                    overlay.fill((240, 220, 100, 95))  # yellow highlight, ~37% opacity
+                    overlay_key = (rect.width, rect.height, (240, 220, 100, 95))
+                    overlay = self._full_room_overlay_cache.get(overlay_key)
+                    if overlay is None:
+                        overlay = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+                        overlay.fill((240, 220, 100, 95))  # yellow highlight, ~37% opacity
+                        self._full_room_overlay_cache[overlay_key] = overlay
                     screen.blit(overlay, (rect.x, rect.y))
                 break
 
@@ -2548,6 +2605,7 @@ class Nav2DRoomsEnv(gym.Env):
     def close(self):
         self._screen_ego = None
         self._screen_full = None
+        self._clear_render_caches()
 
     def __getstate__(self):
         """Exclude pygame Surfaces for pickle (recreated on next render)."""
@@ -2556,6 +2614,12 @@ class Nav2DRoomsEnv(gym.Env):
         state["_screen_full"] = None
         state["_full_static_cache"] = {}
         state["_ego_static_cache"] = {}
+        state["_full_projection_cache"] = {}
+        state["_ego_projection_cache"] = {}
+        state["_ego_room_clip_cache"] = {}
+        state["_ego_view_circle_cache"] = {}
+        state["_prior_brush_cache"] = {}
+        state["_full_room_overlay_cache"] = {}
         return state
 
 

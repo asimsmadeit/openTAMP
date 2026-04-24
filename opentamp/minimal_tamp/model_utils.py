@@ -1928,44 +1928,43 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 
 
 class PairCNNBackboneDualPool(nn.Module):
-    """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias."""
-    SPATIAL_POOL_H = 16
-    SPATIAL_POOL_W = 16
-    CONV_CHANNELS = 96
+    """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias.
+
+    Stem uses 24→48 channels (vs 32→64) to cut activation/param cost with the same 3×3
+    depth and stride pattern so behavior stays close to the original design.
+    """
+    SPATIAL_POOL_H = 8
+    SPATIAL_POOL_W = 8
+    CONV_CHANNELS = 48
+    _STEM_C1 = 24
+    _STEM_GN = 8
+
+    @staticmethod
+    def _make_conv_stack(in_ch: int, c1: int, c2: int, gn_groups: int) -> nn.Sequential:
+        """Identical depth / kernel sizes / strides as the original 32→64 stem, narrower width."""
+        return nn.Sequential(
+            nn.Conv2d(in_ch, c1, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c1, c2, kernel_size=3, stride=2, padding=1),
+            nn.GroupNorm(gn_groups, c2),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c2, c2, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c2, c2, kernel_size=3, stride=2, padding=1),
+            nn.GroupNorm(gn_groups, c2),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c2, c2, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+        )
 
     def __init__(self, img_shape, cnn_latent_dim, use_spatial_softmax=False):
         super().__init__()
         self.img_shape = img_shape
         self.use_spatial_softmax = use_spatial_softmax
+        c1, c2, gn = self._STEM_C1, self.CONV_CHANNELS, self._STEM_GN
         # Two conv stacks (separate weights for each image), no pooling here
-        self.cnn_conv1 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 64),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 96),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-        )
-        self.cnn_conv2 = nn.Sequential(
-            nn.Conv2d(img_shape[0], 32, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 64),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 96),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(96, 96, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-        )
+        self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, gn)
+        self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, gn)
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((self.SPATIAL_POOL_H, self.SPATIAL_POOL_W))
         pooled_features = self.CONV_CHANNELS * self.SPATIAL_POOL_H * self.SPATIAL_POOL_W
         if use_spatial_softmax:
@@ -1976,16 +1975,16 @@ class PairCNNBackboneDualPool(nn.Module):
         # Mean-pool (+ optional spatial) project to full latent dim
         self.cnn_avg_linear1 = nn.Sequential(
             nn.LayerNorm(pooled_features, elementwise_affine=True),
-            nn.Linear(pooled_features, 512),
+            nn.Linear(pooled_features, 256),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(256, cnn_latent_dim),
             nn.SiLU(),
         )
         self.cnn_avg_linear2 = nn.Sequential(
             nn.LayerNorm(pooled_features, elementwise_affine=True),
-            nn.Linear(pooled_features, 512),
+            nn.Linear(pooled_features, 256),
             nn.SiLU(),
-            nn.Linear(512, cnn_latent_dim),
+            nn.Linear(256, cnn_latent_dim),
             nn.SiLU(),
         )
 

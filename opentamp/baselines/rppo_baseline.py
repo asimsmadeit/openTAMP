@@ -280,7 +280,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
         model = model_class.load(os.path.join(trial_dir, 'saved_model'))
     else:
         # Common parameters for both PPO and RecurrentPPO
-        policy_kwargs = {'net_arch': dict(pi=[128], vf=[128], lstm_hidden_size=256, optimizer_class=torch.optim.AdamW)}
+        policy_kwargs = {'net_arch': dict(pi=[256], vf=[256], lstm_hidden_size=512, optimizer_class=torch.optim.AdamW)}
         if use_aux:
             aux_target_dims = DEFAULT_AUX_TARGET_DIMS
             policy_kwargs['aux_target_dims'] = aux_target_dims
@@ -289,7 +289,7 @@ def train_baseline(trial_name, trial_dir, num_envs, env_class, num_timesteps, nu
             policy_kwargs.update({
                 'features_extractor_class': ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor,
                 'features_extractor_kwargs': {
-                    'features_dim': 128,
+                    'features_dim': 256,
                     'img_dim': hyperparams.get('img_dim', 64),
                 },
             })
