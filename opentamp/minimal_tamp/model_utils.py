@@ -1933,9 +1933,9 @@ class PairCNNBackboneDualPool(nn.Module):
     Stem uses 32→96 channels with the same 3×3 depth / stride pattern; spatial aggregation is
     ``AdaptiveAvgPool2d(16×16)`` (plus optional SpatialSoftmax on that grid).
     """
-    SPATIAL_POOL_H = 16
-    SPATIAL_POOL_W = 16
-    CONV_CHANNELS = 96
+    SPATIAL_POOL_H = 12
+    SPATIAL_POOL_W = 12
+    CONV_CHANNELS = 64
     _STEM_C1 = 32
     _STEM_GN = 8
 
@@ -1945,10 +1945,10 @@ class PairCNNBackboneDualPool(nn.Module):
         return nn.Sequential(
             nn.Conv2d(in_ch, c1, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(c1, c2, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(gn_groups, c2),
+            nn.Conv2d(c1, c1, kernel_size=3, stride=2, padding=1),
+            nn.GroupNorm(gn_groups, c1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(c2, c2, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(c1, c2, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(c2, c3, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c3),
