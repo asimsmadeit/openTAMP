@@ -3,7 +3,9 @@ Sample Factory integration for Nav2D rooms + the pair-image CNN backbone from ``
 
 - **PairImageBackbone**: alias for ``PairCNNBackboneDualPool`` (same module used by SB3
   ``ImagePairVecFusionLSTMNetFlatPreLSTMFeatureExtractor`` in ``custom_models.py``).
-- **Nav2DSampleFactoryWrapper**: Gymnasium wrapper for seeding / ``env_config`` (``env_id``).
+- **Nav2DSampleFactoryWrapper**: Gymnasium wrapper for seeding / ``env_config`` (``env_id``) and
+    ``info[\"episode_extra_stats\"]`` on episode end (mirrors ``get_episode_metrics`` logging in
+    ``rppo_baseline.TrainingCallback``).
 - **PairImageNav2DEncoder**: Sample Factory ``Encoder`` that runs the backbone + fusion MLP
   on the flattened dual-image observation from ``nav_2d_rooms_env``.
 - **Nav2DSkipActorCriticSharedWeights**: after the SF LSTM core, matches
@@ -27,6 +29,8 @@ import math
 import os
 import sys
 from typing import Any, Dict, Optional
+
+import numpy as np
 
 # Headless pygame for workers (matches rppo_baseline.py)
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -66,12 +70,22 @@ PairImageBackbone = PairCNNBackboneDualPool
 NAV2D_SF_ENV_NAME = "nav2d_rooms_sf_v1"
 
 
+def _scalar_env_done(terminated: Any, truncated: Any) -> bool:
+    """True if this step ends an episode (handles numpy / Python scalars)."""
+    t = bool(np.asarray(terminated, dtype=np.bool_).reshape(-1)[0])
+    u = bool(np.asarray(truncated, dtype=np.bool_).reshape(-1)[0])
+    return t or u
+
+
 class Nav2DSampleFactoryWrapper(gym.Wrapper):
     """
     Thin wrapper around ``Nav2DRoomsEnv`` (or subclasses) for Sample Factory workers.
 
     - Offsets ``reset(seed=...)`` by ``env_config.env_id`` so vectorized envs differ.
     - Keeps the underlying env's flattened CHW observation layout unchanged.
+    - On each finished episode, attaches ``info[\"episode_extra_stats\"]`` so Sample Factory
+      logs the same metrics as ``TrainingCallback`` / ``get_episode_metrics`` in
+      ``rppo_baseline.py`` (TensorBoard tags ``episode/...``).
     """
 
     def __init__(self, env: gym.Env, cfg: Optional[Config] = None, env_config: Optional[Any] = None):
@@ -84,6 +98,20 @@ class Nav2DSampleFactoryWrapper(gym.Wrapper):
         if seed is not None:
             seed = int(seed) + env_id
         return self.env.reset(seed=seed, options=options)
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        if _scalar_env_done(terminated, truncated):
+            base = self.unwrapped
+            if hasattr(base, "get_episode_metrics"):
+                metrics = base.get_episode_metrics()
+                if not isinstance(info, dict):
+                    info = {}
+                else:
+                    info = dict(info)
+                # Keys with ``/`` → TensorBoard section (same as SB3 ``episode/...`` in rppo_baseline).
+                info["episode_extra_stats"] = {f"episode/{k}": float(v) for k, v in metrics.items()}
+        return obs, reward, terminated, truncated, info
 
 
 def _infer_img_side_from_obs_space(obs_space: ObsSpace, extra_tail: int = 0) -> int:
