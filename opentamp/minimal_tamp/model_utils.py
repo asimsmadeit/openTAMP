@@ -1930,29 +1930,49 @@ class ImagePairVecLSTMNetCrossEntropy(nn.Module):
 class PairCNNBackboneDualPool(nn.Module):
     """CNN backbone for image pairs. Optionally uses SpatialSoftmax for position inductive bias.
 
-    Stem: ``c1→c2→c3`` with two stride-2 blocks, then an extra **stride-2 + stride-1** tail at width ``c4``
-    before ``AdaptiveAvgPool2d`` (plus optional SpatialSoftmax on that grid).
+    Stem: three ``stride=2`` stages, each followed by a ``stride=1`` ``3×3`` mix, then a ``1×1`` projection to
+    ``CONV_CHANNELS`` before ``AdaptiveAvgPool2d`` (plus optional SpatialSoftmax on that grid).
     """
-    SPATIAL_POOL_H = 12
-    SPATIAL_POOL_W = 12
-    CONV_CHANNELS = 64
-    # Channel width after the final stride-1 block (input to AdaptiveAvgPool2d); must divide by _STEM_GN.
-    _STEM_GN = 16
+    SPATIAL_POOL_H = 16
+    SPATIAL_POOL_W = 16
+    CONV_CHANNELS = 32
+    _STEM_C1 = 32
+    _STEM_C2 = 64
+    _STEM_C3 = 96
+    _STEM_C4 = 96
+    _STEM_GN = 8
 
     @staticmethod
-    def _make_conv_stack(in_ch: int, c1: int, c2: int, c3: int, c4: int, gn_groups: int) -> nn.Sequential:
-        """c1→c2→c3 trunk, then c3→c4 stride-2 and c4 stride-1 before spatial pool."""
+    def _make_conv_stack(
+        in_ch: int,
+        c1: int,
+        c2: int,
+        c3: int,
+        c4: int,
+        out_ch: int,
+        gn_groups: int,
+    ) -> nn.Sequential:
+        """stride-2 / stride-1 pairs, then 1×1 to ``out_ch`` (``CONV_CHANNELS``) before spatial pool."""
         return nn.Sequential(
             nn.Conv2d(in_ch, c1, kernel_size=3, stride=1, padding=1),
             nn.ReLU(inplace=True),
             nn.Conv2d(c1, c2, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c2),
             nn.ReLU(inplace=True),
+            nn.Conv2d(c2, c2, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(c2, c3, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c3),
             nn.ReLU(inplace=True),
+            nn.Conv2d(c3, c3, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
             nn.Conv2d(c3, c4, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c4),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c4, c4, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(c4, out_ch, kernel_size=1, stride=1, padding=0),
+            nn.GroupNorm(gn_groups, out_ch),
             nn.ReLU(inplace=True),
         )
 
@@ -1960,16 +1980,23 @@ class PairCNNBackboneDualPool(nn.Module):
         super().__init__()
         self.img_shape = img_shape
         self.use_spatial_softmax = use_spatial_softmax
-        c1, c2, c3, c4, gn = 32, 32, 64, self.CONV_CHANNELS, self._STEM_GN
+        c1, c2, c3, c4, out_ch, gn = (
+            self._STEM_C1,
+            self._STEM_C2,
+            self._STEM_C3,
+            self._STEM_C4,
+            self.CONV_CHANNELS,
+            self._STEM_GN,
+        )
         # Two conv stacks (separate weights for each image), no pooling here
-        self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, gn)
-        self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, gn)
+        self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, out_ch, gn)
+        self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, out_ch, gn)
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((self.SPATIAL_POOL_H, self.SPATIAL_POOL_W))
-        pooled_features = c4 * self.SPATIAL_POOL_H * self.SPATIAL_POOL_W
+        pooled_features = out_ch * self.SPATIAL_POOL_H * self.SPATIAL_POOL_W
         if use_spatial_softmax:
             self.spatial_softmax1 = SpatialSoftmax(self.SPATIAL_POOL_H, self.SPATIAL_POOL_W)
             self.spatial_softmax2 = SpatialSoftmax(self.SPATIAL_POOL_H, self.SPATIAL_POOL_W)
-            self.spatial_dim = c4 * 2
+            self.spatial_dim = out_ch * 2
             pooled_features = pooled_features + self.spatial_dim
         # Mean-pool (+ optional spatial) project to full latent dim
         self.cnn_avg_linear1 = nn.Sequential(
