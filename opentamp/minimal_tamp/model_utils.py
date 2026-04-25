@@ -1933,13 +1933,12 @@ class PairCNNBackboneDualPool(nn.Module):
     Stem: three ``stride=2`` stages, each followed by a ``stride=1`` ``3×3`` mix, then a ``1×1`` projection to
     ``CONV_CHANNELS`` before ``AdaptiveAvgPool2d`` (plus optional SpatialSoftmax on that grid).
     """
-    SPATIAL_POOL_H = 16
-    SPATIAL_POOL_W = 16
+    SPATIAL_POOL_H = 12
+    SPATIAL_POOL_W = 12
     CONV_CHANNELS = 32
     _STEM_C1 = 32
     _STEM_C2 = 64
     _STEM_C3 = 96
-    _STEM_C4 = 96
     _STEM_GN = 8
 
     @staticmethod
@@ -1964,27 +1963,18 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.Conv2d(c2, c3, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c3),
             nn.ReLU(inplace=True),
-            nn.Conv2d(c3, c3, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(c3, c4, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(gn_groups, c4),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(c4, c4, kernel_size=3, stride=1, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(c4, out_ch, kernel_size=1, stride=1, padding=0),
-            nn.GroupNorm(gn_groups, out_ch),
-            nn.ReLU(inplace=True),
+            nn.Conv2d(c3, out_ch, kernel_size=3, stride=1, padding=1),
+            nn.ReLU(inplace=True)
         )
 
     def __init__(self, img_shape, cnn_latent_dim, use_spatial_softmax=False):
         super().__init__()
         self.img_shape = img_shape
         self.use_spatial_softmax = use_spatial_softmax
-        c1, c2, c3, c4, out_ch, gn = (
+        c1, c2, c3, out_ch, gn = (
             self._STEM_C1,
             self._STEM_C2,
             self._STEM_C3,
-            self._STEM_C4,
             self.CONV_CHANNELS,
             self._STEM_GN,
         )
