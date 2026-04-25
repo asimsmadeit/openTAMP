@@ -85,7 +85,7 @@ def _sample_snap_idx_geometric_back(n, p):
     while True:
         d = int(np.random.geometric(p)) - 1
         if d < n:
-            return (n - 1) - d
+            return d
 
 
 def rollout_policy_hlrepredict(config, model_save_path, acts, env, idx=0, animate_path=None, recur_hl=False, return_frames=False, model_locks=None, separate_hl_param=False, device_id=None, break_early=True):
