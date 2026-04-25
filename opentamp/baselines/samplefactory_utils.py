@@ -419,7 +419,7 @@ def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentPar
         num_epochs=1,
         gamma=0.999,
         ppo_clip_ratio=0.2,
-        learning_rate=1e-3,
+        learning_rate=1e-4,
         exploration_loss_coeff=0.05,
         kl_loss_coeff=0.0,
         adaptive_stddev=False,
