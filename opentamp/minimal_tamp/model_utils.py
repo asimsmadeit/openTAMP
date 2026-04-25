@@ -1937,7 +1937,7 @@ class PairCNNBackboneDualPool(nn.Module):
     SPATIAL_POOL_W = 12
     CONV_CHANNELS = 32
     _STEM_C1 = 32
-    _STEM_C2 = 64
+    _STEM_C2 = 32
     _STEM_C3 = 64
     _STEM_GN = 8
 
