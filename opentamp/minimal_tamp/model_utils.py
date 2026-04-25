@@ -1933,12 +1933,12 @@ class PairCNNBackboneDualPool(nn.Module):
     Stem: three ``stride=2`` stages, each followed by a ``stride=1`` ``3×3`` mix, then a ``1×1`` projection to
     ``CONV_CHANNELS`` before ``AdaptiveAvgPool2d`` (plus optional SpatialSoftmax on that grid).
     """
-    SPATIAL_POOL_H = 10
-    SPATIAL_POOL_W = 10
+    SPATIAL_POOL_H = 16
+    SPATIAL_POOL_W = 16
     CONV_CHANNELS = 32
-    _STEM_C1 = 16
-    _STEM_C2 = 32
-    _STEM_C3 = 64
+    _STEM_C1 = 32
+    _STEM_C2 = 64
+    _STEM_C3 = 96
     _STEM_GN = 8
 
     @staticmethod
