@@ -1935,7 +1935,7 @@ class PairCNNBackboneDualPool(nn.Module):
     """
     SPATIAL_POOL_H = 12
     SPATIAL_POOL_W = 12
-    CONV_CHANNELS = 128
+    CONV_CHANNELS = 64
     # Channel width after the final stride-1 block (input to AdaptiveAvgPool2d); must divide by _STEM_GN.
     _STEM_GN = 16
 
@@ -1966,7 +1966,7 @@ class PairCNNBackboneDualPool(nn.Module):
         super().__init__()
         self.img_shape = img_shape
         self.use_spatial_softmax = use_spatial_softmax
-        c1, c2, c3, c4, gn = 32, 64, 96, self.CONV_CHANNELS, self._STEM_GN
+        c1, c2, c3, c4, gn = 32, 32, 64, self.CONV_CHANNELS, self._STEM_GN
         # Two conv stacks (separate weights for each image), no pooling here
         self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, gn)
         self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, gn)
