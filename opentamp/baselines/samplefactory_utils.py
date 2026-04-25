@@ -42,8 +42,10 @@ if "DISPLAY" not in os.environ:
 import gymnasium as gym
 import torch
 import torch.nn as nn
+
 from gymnasium import spaces
 from torch import Tensor
+from torch.nn.utils.rnn import PackedSequence, pad_packed_sequence, pack_padded_sequence
 
 try:
     from sample_factory.algo.utils.context import global_model_factory
@@ -56,6 +58,7 @@ try:
     from sample_factory.algo.utils.tensor_dict import TensorDict
     from sample_factory.utils.typing import ActionSpace, Config, ObsSpace
     from sample_factory.utils.utils import str2bool
+    from sample_factory.model.core import ModelCore, default_make_core_func
 except ImportError as e:  # pragma: no cover
     raise ImportError(
         "sample-factory is required for opentamp.baselines.samplefactory_utils. "
@@ -113,6 +116,29 @@ class Nav2DSampleFactoryWrapper(gym.Wrapper):
                 info["episode_extra_stats"] = {f"episode/{k}": float(v) for k, v in metrics.items()}
         return obs, reward, terminated, truncated, info
 
+class HierarchicalNav2DWrapper(Nav2DSampleFactoryWrapper):
+    def __init__(self, env, cfg=None, env_config=None):
+        super().__init__(env, cfg=cfg, env_config=env_config)
+        self.action_space = spaces.Box(
+            low=np.array([-1.0, -1.0, 0.0]),
+            high=np.array([1.0, 1.0, 1.0]),
+            shape=(3,),
+            dtype=np.float32,
+        )
+        orig_obs_size = env.observation_space.shape[0]
+        self.observation_space = spaces.Box(
+            low=0.0, high=1.0,
+            shape=(orig_obs_size + 1,),
+            dtype=np.float32,
+        )
+
+    def reset(self, **kwargs):
+        obs, info = super().reset(**kwargs)
+        return np.append(obs, 0.0).astype(np.float32), info
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = super().step(action[:2])
+        return np.append(obs, action[2]).astype(np.float32), reward, terminated, truncated, info
 
 def _infer_img_side_from_obs_space(obs_space: ObsSpace, extra_tail: int = 0) -> int:
     """Infer square image side H from flat ``obs`` length ``2 * 3 * H * H + extra_tail``."""
@@ -208,6 +234,91 @@ def make_pair_image_nav2d_encoder(cfg: Config, obs_space: ObsSpace) -> Encoder:
     return PairImageNav2DEncoder(cfg, obs_space)
 
 
+class HierarchicalLSTMCore(ModelCore):
+    def __init__(self, cfg, input_size, bottom_hidden, top_hidden):
+        super().__init__(cfg)
+        self.cfg = cfg
+        self.bottom_hidden = bottom_hidden
+        self.top_hidden = top_hidden
+        self.core_output_size = bottom_hidden + top_hidden
+        self.num_layers = 1
+        # input_size now includes the appended send_flag (input_size - 1 is real features)
+        self._real_input_size = input_size - 1
+        self.bottom_lstm = nn.LSTM(self._real_input_size, bottom_hidden, batch_first=False)
+        self.top_lstm = nn.LSTM(self._real_input_size, top_hidden, batch_first=False)
+
+        expected_rnn_size = 2 * (bottom_hidden + top_hidden)
+        if int(cfg.rnn_size) != expected_rnn_size:
+            raise ValueError(
+                f"HierarchicalLSTMCore requires --rnn_size={expected_rnn_size} "
+                f"(== 2 * (hierarchical_bottom_hidden + hierarchical_top_hidden)), "
+                f"got --rnn_size={cfg.rnn_size}"
+            )
+
+    def get_out_size(self):
+        return self.core_output_size
+
+    def forward(self, head_output, rnn_states):
+        is_seq = not torch.is_tensor(head_output)
+
+        if is_seq:
+            head_output_tensor, seq_lens = pad_packed_sequence(head_output, batch_first=False)
+        else:
+            head_output_tensor = head_output.unsqueeze(0)
+
+        T, B, _ = head_output_tensor.shape
+        # Split features and send_flag (last dim)
+        feats = head_output_tensor[..., :-1]
+        send_flag = head_output_tensor[..., -1:]  # (T, B, 1)
+
+        rnn_states = rnn_states.unsqueeze(0)
+        # half = self.cfg.rnn_size // 2
+        total_hidden = self.bottom_hidden + self.top_hidden
+
+        h, c = torch.split(rnn_states, total_hidden, dim=2)
+
+        h_bot = h[:, :, :self.bottom_hidden].contiguous()
+        c_bot = c[:, :, :self.bottom_hidden].contiguous()
+        h_top = h[:, :, self.bottom_hidden:].contiguous()
+        c_top = c[:, :, self.bottom_hidden:].contiguous()
+
+        h_bot_outs = []
+        h_top_outs = []
+
+        for t in range(T):
+            _, (h_bot, c_bot) = self.bottom_lstm(feats[t:t+1], (h_bot, c_bot))
+
+            flag = send_flag[t].view(1, B, 1)  # (1, B, 1)
+            _, (h_top_new, c_top_new) = self.top_lstm(feats[t:t+1], (h_top, c_top))
+            h_top = h_top_new * flag + h_top * (1 - flag)
+            c_top = c_top_new * flag + c_top * (1 - flag)
+
+            h_bot_outs.append(h_bot.squeeze(0))
+            h_top_outs.append(h_top.squeeze(0))
+
+        output = torch.cat(
+            [torch.stack(h_bot_outs, dim=0), torch.stack(h_top_outs, dim=0)], dim=-1
+        )
+
+        if is_seq:
+            output = pack_padded_sequence(output, seq_lens, batch_first=False, enforce_sorted=False)
+        else:
+            output = output.squeeze(0)
+
+        h_out = torch.cat([h_bot.squeeze(0), h_top.squeeze(0)], dim=-1)
+        c_out = torch.cat([c_bot.squeeze(0), c_top.squeeze(0)], dim=-1)
+        new_rnn_states = torch.cat([h_out, c_out], dim=-1)
+
+        return output, new_rnn_states
+
+def make_nav2d_core_func(cfg, input_size):
+    if getattr(cfg, "hierarchical_lstm", False):
+        bottom_h = int(getattr(cfg, "hierarchical_bottom_hidden", 256))
+        top_h = int(getattr(cfg, "hierarchical_top_hidden", 256))
+        return HierarchicalLSTMCore(cfg, input_size + 1, bottom_h, top_h)  # +1 for send_flag
+    return default_make_core_func(cfg, input_size)
+
+
 class Nav2DSkipActorCriticSharedWeights(ActorCritic):
     """
     Same high-level layout as Sample Factory ``ActorCriticSharedWeights``, but after the
@@ -235,7 +346,8 @@ class Nav2DSkipActorCriticSharedWeights(ActorCritic):
         self.encoder = model_factory.make_model_encoder_func(cfg, obs_space)
         self.encoders = [self.encoder]
         self.core = model_factory.make_model_core_func(cfg, self.encoder.get_out_size())
-        rnn_h = int(cfg.rnn_size)
+        rnn_h = self.core.get_out_size()  # use actual core output, not cfg.rnn_size
+        # rnn_h = int(cfg.rnn_size)
         fused_dim = int(self.encoder.get_out_size())
         tail_vec = int(getattr(cfg, "nav2d_tail_vec_dim", 0))
         self._tail_vec_dim = tail_vec
@@ -318,11 +430,60 @@ class Nav2DSkipActorCriticSharedWeights(ActorCritic):
         result["new_rnn_states"] = new_rnn_states
         return result
 
+class HierarchicalSkipActorCriticSharedWeights(Nav2DSkipActorCriticSharedWeights):
+    def __init__(self, model_factory, obs_space, action_space, cfg):
+        super().__init__(model_factory, obs_space, action_space, cfg)
+        # Replace core with hierarchical dual LSTM
+        # Expand wide_in to account for both hidden states
+        rnn_h = self.core.get_out_size()  # bottom_hidden + top_hidden
+        fused_dim = self.encoder.get_out_size()
+        wide_in = rnn_h + fused_dim + self._tail_vec_dim
+        post_hidden = int(getattr(cfg, "nav2d_post_lstm_hidden_dim", -1))
+        post_hidden = rnn_h if post_hidden < 0 else post_hidden
+        post_out = int(getattr(cfg, "nav2d_post_lstm_out_dim", -1))
+        post_out = post_hidden if post_out < 0 else post_out
+        self.lstm_hidden_norm = nn.LayerNorm(rnn_h)
+        self.post_lstm_head = nn.Sequential(
+            nn.Linear(wide_in, post_hidden),
+            nn.SiLU(),
+            nn.Linear(post_hidden, post_hidden),
+            nn.SiLU(),
+            nn.Linear(post_hidden, post_out),
+        )
+        # self.decoder = model_factory.make_model_decoder_func(cfg, post_out)
+        # decoder_out_size = self.decoder.get_out_size()
+        # self.critic_linear = nn.Linear(decoder_out_size, 1)
+        # self.action_parameterization = self.get_action_parameterization(decoder_out_size)
+
+    def forward_head(self, normalized_obs_dict):
+        obs = normalized_obs_dict["obs"]
+        if obs.dim() == 1:
+            obs = obs.unsqueeze(0)
+        x = self.encoder(normalized_obs_dict)
+        self._encoder_out_for_skip = x  # keep clean encoder out for skip connection
+
+        if self._tail_vec_dim > 0:
+            end = self._bytes_pair + self._tail_vec_dim
+            self._vec_for_tail = obs[:, self._bytes_pair:end].float()
+        else:
+            self._vec_for_tail = obs.new_zeros(obs.shape[0], 0)
+
+        # Append send_flag to head output so it flows through SF's packing
+        send_flag = obs[:, -1:].float()  # (B, 1)
+        return torch.cat([x, send_flag], dim=-1)
+
+    # def forward_core(self, head_output, rnn_states):
+    #     # Pass send_flag into the hierarchical core before calling forward
+    #     if isinstance(self.core, HierarchicalLSTMCore):
+    #         self.core._send_flag = self._send_flag.unsqueeze(0)  # (1, B)
+    #     return self.core(head_output, rnn_states)
 
 def make_nav2d_skip_actor_critic_func(cfg: Config, obs_space: ObsSpace, action_space: ActionSpace) -> ActorCritic:
     """Nav2D shared actor–critic with ImagePairVecFusionLSTMNetFlat*-style post-core head; else SF default."""
     mf = global_model_factory()
     if cfg.actor_critic_share_weights:
+        if getattr(cfg, "hierarchical_lstm", False):
+            return HierarchicalSkipActorCriticSharedWeights(mf, obs_space, action_space, cfg)
         return Nav2DSkipActorCriticSharedWeights(mf, obs_space, action_space, cfg)
     return default_make_actor_critic_func(cfg, obs_space, action_space)
 
@@ -347,6 +508,8 @@ def make_nav2d_sf_env(
     obs_size = int(getattr(cfg, "nav2d_obs_size", 128))
     img_size = int(getattr(cfg, "nav2d_img_size", 128))
     env = env_cls(obs_size=obs_size)
+    if getattr(cfg, "hierarchical_lstm", False):
+        return HierarchicalNav2DWrapper(env, cfg=cfg, env_config=env_config)
     return Nav2DSampleFactoryWrapper(env, cfg=cfg, env_config=env_config)
 
 
@@ -354,6 +517,7 @@ def register_nav2d_sf_components() -> None:
     register_env(NAV2D_SF_ENV_NAME, make_nav2d_sf_env)
     mf = global_model_factory()
     mf.register_encoder_factory(make_pair_image_nav2d_encoder)
+    mf.register_model_core_factory(make_nav2d_core_func)
     mf.register_actor_critic_factory(make_nav2d_skip_actor_critic_func)
 
 
@@ -375,6 +539,12 @@ def add_nav2d_sf_args(_env: Optional[str], parser: argparse.ArgumentParser, eval
         type=str2bool,
         help="Enable SpatialSoftmax branches in PairImageBackbone (see model_utils).",
     )
+    p.add_argument("--hierarchical_lstm", default=False, type=str2bool,
+        help="Use hierarchical dual-LSTM with send flag gating.")
+    p.add_argument("--hierarchical_bottom_hidden", type=int, default=256,
+        help="Hidden size of the bottom (fast) LSTM in hierarchical mode.")
+    p.add_argument("--hierarchical_top_hidden", type=int, default=256,
+        help="Hidden size of the top (slow) LSTM in hierarchical mode.")
     p.add_argument("--nav2d_lstm_tl_dropout_p", type=float, default=0.0, help="TimeLockedDropout on fused features.")
     p.add_argument(
         "--nav2d_tail_vec_dim",
