@@ -1938,7 +1938,7 @@ class PairCNNBackboneDualPool(nn.Module):
     CONV_CHANNELS = 32
     _STEM_C1 = 32
     _STEM_C2 = 64
-    _STEM_C3 = 96
+    _STEM_C3 = 64
     _STEM_GN = 8
 
     @staticmethod
