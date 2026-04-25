@@ -1587,8 +1587,10 @@ class Nav2DRoomsEnv(gym.Env):
         new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
 
         wall_penalty_this_step = 0.0
+        hit_wall_movement = self._wall_collides(self._state, new_pos)
+        arm_hit_wall = False
         # Wall collision (physics + episode flags); proximity warning reward is applied after state update.
-        if self._wall_collides(self._state, new_pos):
+        if hit_wall_movement:
             if self.wall_avoid:
                 self._ever_hit_wall = True
                 self._wall_change_since_cond_dict = True
@@ -1625,6 +1627,12 @@ class Nav2DRoomsEnv(gym.Env):
                 arm_angle=new_arm, elbow_angle=new_elbow, base_pos=new_pos
             )
             if arm_collides:
+                arm_hit_wall = True
+                if self.wall_avoid:
+                    self._ever_hit_wall = True
+                    self._wall_change_since_cond_dict = True
+                    if not self._target_seen_this_episode:
+                        self._wall_hit_before_target_seen = True
                 # No movement at all when arm would collide with wall
                 pass
             else:
@@ -1635,9 +1643,11 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             self._state = new_pos
 
-        # Wall avoidance: shaped penalty when near any wall (warning zone), not only on collision.
+        # Wall avoidance: proximity warning (per-step) plus fixed penalty on actual wall contact.
         if self.wall_avoid and self._min_dist_point_to_walls(self._state) <= self.wall_warn_distance:
-            wall_penalty_this_step = -5.0 / self.max_steps
+            wall_penalty_this_step += -5.0 / self.max_steps
+        if hit_wall_movement or arm_hit_wall:
+            wall_penalty_this_step += -5.0
 
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
