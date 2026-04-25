@@ -75,131 +75,112 @@ DEFAULT_DOORS = [
 _MAP_CANVAS_LO = 0.0
 _MAP_CANVAS_HI = WORLD_SIZE
 
+_PROC_DOOR_WIDTH = 1.0
+_PROC_MIN_DIM, _PROC_MAX_DIM = 2, 4
 
-def _procedural_generate_map(rng, min_rooms, max_rooms):
+
+def _sample_single_room_placement(rng, rooms, w, h, max_placement_attempts):
     """
-    Procedurally generate rooms and doors inside [0, 15] x [0, 15].
-    Rooms are 2-4 units wide/tall. Returns (rooms, doors).
+    Try to attach one new room (dims w x h) to the current partial layout.
+    Returns ((nx_lo, ny_lo), (nx_hi, ny_hi)), door) or None.
     """
-    n_rooms = int(rng.integers(min_rooms, max_rooms + 1))
-    rooms = []
-    doors = []
-    DOOR_WIDTH = 1.0
-    MIN_DIM, MAX_DIM = 2, 4
-    MAX_PLACEMENT_ATTEMPTS = 50
+    if len(rooms) == 0:
+        return None
+    all_lo = np.min([r[0] for r in rooms], axis=0)
+    all_hi = np.max([r[1] for r in rooms], axis=0)
 
-    for i in range(n_rooms):
-        w = float(rng.integers(MIN_DIM, MAX_DIM + 1))
-        h = float(rng.integers(MIN_DIM, MAX_DIM + 1))
+    for _ in range(max_placement_attempts):
+        parent_idx = int(rng.integers(0, len(rooms)))
+        parent = rooms[parent_idx]
+        (px_lo, py_lo), (px_hi, py_hi) = parent
+        edge = int(rng.integers(0, 4))  # 0=right, 1=left, 2=top, 3=bottom
 
-        if i == 0:
-            # First room: bottom-left at (_MAP_CANVAS_LO, _MAP_CANVAS_LO)
-            room = ((_MAP_CANVAS_LO, _MAP_CANVAS_LO), (_MAP_CANVAS_LO + w, _MAP_CANVAS_LO + h))
-            rooms.append(room)
+        if edge == 0:  # attach to right of parent
+            nx_lo, nx_hi = px_hi, px_hi + w
+            if nx_hi > _MAP_CANVAS_HI:
+                continue
+            if py_hi - py_lo < _PROC_DOOR_WIDTH or py_lo + _PROC_DOOR_WIDTH - h >= py_hi - _PROC_DOOR_WIDTH:
+                continue
+            ny_lo = float(rng.uniform(py_lo + _PROC_DOOR_WIDTH - h, py_hi - _PROC_DOOR_WIDTH))
+            ny_hi = ny_lo + h
+            if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
+                continue
+            overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
+            if overlap[1] - overlap[0] < _PROC_DOOR_WIDTH:
+                continue
+            door_y = float(rng.uniform(overlap[0], overlap[1] - _PROC_DOOR_WIDTH))
+            door = ((px_hi, door_y), (px_hi, door_y + _PROC_DOOR_WIDTH))
+        elif edge == 1:  # attach to left of parent
+            nx_lo, nx_hi = px_lo - w, px_lo
+            if nx_lo < _MAP_CANVAS_LO:
+                continue
+            if py_hi - py_lo < _PROC_DOOR_WIDTH or py_lo + _PROC_DOOR_WIDTH - h >= py_hi - _PROC_DOOR_WIDTH:
+                continue
+            ny_lo = float(rng.uniform(py_lo + _PROC_DOOR_WIDTH - h, py_hi - _PROC_DOOR_WIDTH))
+            ny_hi = ny_lo + h
+            if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
+                continue
+            overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
+            if overlap[1] - overlap[0] < _PROC_DOOR_WIDTH:
+                continue
+            door_y = float(rng.uniform(overlap[0], overlap[1] - _PROC_DOOR_WIDTH))
+            door = ((px_lo, door_y), (px_lo, door_y + _PROC_DOOR_WIDTH))
+        elif edge == 2:  # attach to top of parent
+            ny_lo, ny_hi = py_hi, py_hi + h
+            if ny_hi > _MAP_CANVAS_HI:
+                continue
+            if px_hi - px_lo < _PROC_DOOR_WIDTH or px_lo + _PROC_DOOR_WIDTH - w >= px_hi - _PROC_DOOR_WIDTH:
+                continue
+            nx_lo = float(rng.uniform(px_lo + _PROC_DOOR_WIDTH - w, px_hi - _PROC_DOOR_WIDTH))
+            nx_hi = nx_lo + w
+            if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
+                continue
+            overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
+            if overlap[1] - overlap[0] < _PROC_DOOR_WIDTH:
+                continue
+            door_x = float(rng.uniform(overlap[0], overlap[1] - _PROC_DOOR_WIDTH))
+            door = ((door_x, py_hi), (door_x + _PROC_DOOR_WIDTH, py_hi))
+        else:  # edge == 3, attach to bottom of parent
+            ny_lo, ny_hi = py_lo - h, py_lo
+            if ny_lo < _MAP_CANVAS_LO:
+                continue
+            if px_hi - px_lo < _PROC_DOOR_WIDTH or px_lo + _PROC_DOOR_WIDTH - w >= px_hi - _PROC_DOOR_WIDTH:
+                continue
+            nx_lo = float(rng.uniform(px_lo + _PROC_DOOR_WIDTH - w, px_hi - _PROC_DOOR_WIDTH))
+            nx_hi = nx_lo + w
+            if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
+                continue
+            overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
+            if overlap[1] - overlap[0] < _PROC_DOOR_WIDTH:
+                continue
+            door_x = float(rng.uniform(overlap[0], overlap[1] - _PROC_DOOR_WIDTH))
+            door = ((door_x, py_lo), (door_x + _PROC_DOOR_WIDTH, py_lo))
+
+        new_room = ((nx_lo, ny_lo), (nx_hi, ny_hi))
+
+        overlaps = False
+        for j, other in enumerate(rooms):
+            if j == parent_idx:
+                continue
+            if _rects_overlap_interior(new_room, other):
+                overlaps = True
+                break
+        if overlaps:
             continue
 
-        all_lo = np.min([r[0] for r in rooms], axis=0)
-        all_hi = np.max([r[1] for r in rooms], axis=0)
+        new_all_lo = np.minimum(all_lo, np.array([nx_lo, ny_lo]))
+        new_all_hi = np.maximum(all_hi, np.array([nx_hi, ny_hi]))
+        new_extent = new_all_hi - new_all_lo
+        if new_extent[0] > WORLD_SIZE or new_extent[1] > WORLD_SIZE:
+            continue
 
-        # Pick random existing room and edge to attach to
-        placed = False
-        for _ in range(MAX_PLACEMENT_ATTEMPTS):
-            parent_idx = int(rng.integers(0, len(rooms)))
-            parent = rooms[parent_idx]
-            (px_lo, py_lo), (px_hi, py_hi) = parent
-            edge = int(rng.integers(0, 4))  # 0=right, 1=left, 2=top, 3=bottom
+        return new_room, door
 
-            if edge == 0:  # attach to right of parent
-                nx_lo, nx_hi = px_hi, px_hi + w
-                if nx_hi > _MAP_CANVAS_HI:
-                    continue
-                if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
-                    continue
-                ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
-                ny_hi = ny_lo + h
-                if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
-                    continue
-                overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
-                if overlap[1] - overlap[0] < DOOR_WIDTH:
-                    continue
-                door_y = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
-                door = ((px_hi, door_y), (px_hi, door_y + DOOR_WIDTH))
-            elif edge == 1:  # attach to left of parent
-                nx_lo, nx_hi = px_lo - w, px_lo
-                if nx_lo < _MAP_CANVAS_LO:
-                    continue
-                if py_hi - py_lo < DOOR_WIDTH or py_lo + DOOR_WIDTH - h >= py_hi - DOOR_WIDTH:
-                    continue
-                ny_lo = float(rng.uniform(py_lo + DOOR_WIDTH - h, py_hi - DOOR_WIDTH))
-                ny_hi = ny_lo + h
-                if ny_lo < _MAP_CANVAS_LO or ny_hi > _MAP_CANVAS_HI:
-                    continue
-                overlap = (max(py_lo, ny_lo), min(py_hi, ny_hi))
-                if overlap[1] - overlap[0] < DOOR_WIDTH:
-                    continue
-                door_y = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
-                door = ((px_lo, door_y), (px_lo, door_y + DOOR_WIDTH))
-            elif edge == 2:  # attach to top of parent
-                ny_lo, ny_hi = py_hi, py_hi + h
-                if ny_hi > _MAP_CANVAS_HI:
-                    continue
-                if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
-                    continue
-                nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
-                nx_hi = nx_lo + w
-                if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
-                    continue
-                overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
-                if overlap[1] - overlap[0] < DOOR_WIDTH:
-                    continue
-                door_x = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
-                door = ((door_x, py_hi), (door_x + DOOR_WIDTH, py_hi))
-            else:  # edge == 3, attach to bottom of parent
-                ny_lo, ny_hi = py_lo - h, py_lo
-                if ny_lo < _MAP_CANVAS_LO:
-                    continue
-                if px_hi - px_lo < DOOR_WIDTH or px_lo + DOOR_WIDTH - w >= px_hi - DOOR_WIDTH:
-                    continue
-                nx_lo = float(rng.uniform(px_lo + DOOR_WIDTH - w, px_hi - DOOR_WIDTH))
-                nx_hi = nx_lo + w
-                if nx_lo < _MAP_CANVAS_LO or nx_hi > _MAP_CANVAS_HI:
-                    continue
-                overlap = (max(px_lo, nx_lo), min(px_hi, nx_hi))
-                if overlap[1] - overlap[0] < DOOR_WIDTH:
-                    continue
-                door_x = float(rng.uniform(overlap[0], overlap[1] - DOOR_WIDTH))
-                door = ((door_x, py_lo), (door_x + DOOR_WIDTH, py_lo))
+    return None
 
-            new_room = ((nx_lo, ny_lo), (nx_hi, ny_hi))
 
-            # Check no interior overlap with existing rooms
-            overlaps = False
-            for j, other in enumerate(rooms):
-                if j == parent_idx:
-                    continue
-                if _rects_overlap_interior(new_room, other):
-                    overlaps = True
-                    break
-            if overlaps:
-                continue
-
-            # Ensure full layout stays within canvas
-            new_all_lo = np.minimum(all_lo, np.array([nx_lo, ny_lo]))
-            new_all_hi = np.maximum(all_hi, np.array([nx_hi, ny_hi]))
-            new_extent = new_all_hi - new_all_lo
-            if new_extent[0] > WORLD_SIZE or new_extent[1] > WORLD_SIZE:
-                continue
-
-            rooms.append(new_room)
-            doors.append(door)
-            placed = True
-            break
-
-        if not placed:
-            # Could not place room; stop early
-            break
-
-    # Translate so min corner is at (0,0), then offset to center at (15,15)
+def _finalize_procgen_translate(rooms, doors):
+    """Translate layout so min corner aligns to canvas origin; returns output (rooms_out, doors_out)."""
     all_lo = np.min([r[0] for r in rooms], axis=0)
     shift = -all_lo
 
@@ -217,6 +198,85 @@ def _procedural_generate_map(rng, min_rooms, max_rooms):
         doors_out.append((transform(d0), transform(d1)))
 
     return rooms_out, doors_out
+
+
+def _procedural_extend_with_backtrack(rng, rooms, doors, target_n, branches_per_level, inner_placement_tries):
+    """
+    Recursively add rooms until len(rooms)==target_n.
+    At each depth, try up to `branches_per_level` independent (w,h)+placement samples;
+    on failure, backtrack (return None) so the parent tries its next branch.
+    """
+    if len(rooms) == target_n:
+        return rooms, doors
+    for _ in range(branches_per_level):
+        w = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+        h = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+        ext = _sample_single_room_placement(rng, rooms, w, h, inner_placement_tries)
+        if ext is None:
+            continue
+        new_room, door = ext
+        rooms_next = rooms + [new_room]
+        doors_next = doors + [door]
+        sub = _procedural_extend_with_backtrack(
+            rng, rooms_next, doors_next, target_n, branches_per_level, inner_placement_tries
+        )
+        if sub is not None:
+            return sub
+    return None
+
+
+def _procedural_generate_map_guaranteed(rng, min_rooms, max_rooms, branches_per_level=5, inner_placement_tries=40):
+    """
+    Sample n_rooms in [min_rooms, max_rooms] and build a full layout of exactly n_rooms.
+    Uses recursive backtracking: at each level, up to `branches_per_level` random branches;
+    each branch samples (w,h) then searches random attachments. Outer loop resamples n_rooms
+    if the full tree fails (rare for feasible counts on the canvas).
+    """
+    outer_cap = 500
+    for _ in range(outer_cap):
+        n_rooms = int(rng.integers(min_rooms, max_rooms + 1))
+        w0 = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+        h0 = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+        first = ((_MAP_CANVAS_LO, _MAP_CANVAS_LO), (_MAP_CANVAS_LO + w0, _MAP_CANVAS_LO + h0))
+        extended = _procedural_extend_with_backtrack(
+            rng, [first], [], n_rooms, branches_per_level, inner_placement_tries
+        )
+        if extended is not None:
+            return _finalize_procgen_translate(extended[0], extended[1])
+    raise RuntimeError(
+        "procedural map: could not realize a full layout after many retries; "
+        "check min/max room counts vs WORLD_SIZE."
+    )
+
+
+def _procedural_generate_map(rng, min_rooms, max_rooms):
+    """
+    Procedurally generate rooms and doors inside [0, 15] x [0, 15].
+    Rooms are 2-4 units wide/tall. Returns (rooms, doors).
+    May return fewer than sampled n_rooms if placement stalls (use guaranteed variant instead).
+    """
+    n_rooms = int(rng.integers(min_rooms, max_rooms + 1))
+    rooms = []
+    doors = []
+    MAX_PLACEMENT_ATTEMPTS = 50
+
+    for i in range(n_rooms):
+        w = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+        h = float(rng.integers(_PROC_MIN_DIM, _PROC_MAX_DIM + 1))
+
+        if i == 0:
+            room = ((_MAP_CANVAS_LO, _MAP_CANVAS_LO), (_MAP_CANVAS_LO + w, _MAP_CANVAS_LO + h))
+            rooms.append(room)
+            continue
+
+        ext = _sample_single_room_placement(rng, rooms, w, h, MAX_PLACEMENT_ATTEMPTS)
+        if ext is None:
+            break
+        new_room, door = ext
+        rooms.append(new_room)
+        doors.append(door)
+
+    return _finalize_procgen_translate(rooms, doors)
 
 
 def _point_in_rect(p, rect):
@@ -735,6 +795,7 @@ class Nav2DRoomsEnv(gym.Env):
         doors=None,
         procgen_map_minnum=None,
         procgen_map_maxnum=None,
+        procgen_guarantee_room_count=False,
         max_steps=300,
         view_range=2.0,
         img_size=128,
@@ -755,6 +816,7 @@ class Nav2DRoomsEnv(gym.Env):
         super().__init__()
         self.procgen_map_minnum = procgen_map_minnum
         self.procgen_map_maxnum = procgen_map_maxnum
+        self.procgen_guarantee_room_count = bool(procgen_guarantee_room_count)
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
         self.wall_avoid = wall_avoid
@@ -1283,9 +1345,14 @@ class Nav2DRoomsEnv(gym.Env):
         if self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0:
             min_rooms = self.procgen_map_minnum if self.procgen_map_minnum is not None else 6
             min_rooms = max(1, min(min_rooms, self.procgen_map_maxnum))
-            self.rooms, self.doors = _procedural_generate_map(
-                self._np_random, min_rooms, self.procgen_map_maxnum
-            )
+            if self.procgen_guarantee_room_count:
+                self.rooms, self.doors = _procedural_generate_map_guaranteed(
+                    self._np_random, min_rooms, self.procgen_map_maxnum
+                )
+            else:
+                self.rooms, self.doors = _procedural_generate_map(
+                    self._np_random, min_rooms, self.procgen_map_maxnum
+                )
             self.walls, self.door_connections = _compute_walls_and_door_connections(
                 self.rooms, self.doors
             )
@@ -1520,8 +1587,10 @@ class Nav2DRoomsEnv(gym.Env):
         new_pos = np.clip(new_pos, self.low_bound, self.high_bound)
 
         wall_penalty_this_step = 0.0
+        hit_wall_movement = self._wall_collides(self._state, new_pos)
+        arm_hit_wall = False
         # Wall collision (physics + episode flags); proximity warning reward is applied after state update.
-        if self._wall_collides(self._state, new_pos):
+        if hit_wall_movement:
             if self.wall_avoid:
                 self._ever_hit_wall = True
                 self._wall_change_since_cond_dict = True
@@ -1558,6 +1627,12 @@ class Nav2DRoomsEnv(gym.Env):
                 arm_angle=new_arm, elbow_angle=new_elbow, base_pos=new_pos
             )
             if arm_collides:
+                arm_hit_wall = True
+                if self.wall_avoid:
+                    self._ever_hit_wall = True
+                    self._wall_change_since_cond_dict = True
+                    if not self._target_seen_this_episode:
+                        self._wall_hit_before_target_seen = True
                 # No movement at all when arm would collide with wall
                 pass
             else:
@@ -1568,9 +1643,11 @@ class Nav2DRoomsEnv(gym.Env):
         else:
             self._state = new_pos
 
-        # Wall avoidance: shaped penalty when near any wall (warning zone), not only on collision.
+        # Wall avoidance: proximity warning (per-step) plus fixed penalty on actual wall contact.
         if self.wall_avoid and self._min_dist_point_to_walls(self._state) <= self.wall_warn_distance:
-            wall_penalty_this_step = -5.0 / self.max_steps
+            wall_penalty_this_step += -5.0 / self.max_steps
+        if hit_wall_movement or arm_hit_wall:
+            wall_penalty_this_step += -5.0
 
         if self.is_manipulation:
             gripper_pos = self._compute_gripper_pos()
@@ -1663,7 +1740,7 @@ class Nav2DRoomsEnv(gym.Env):
         if success:
             self._ever_succeeded = True
         # End episode when the goal is reached even if wall_avoid disallows counting as success.
-        terminated = at_target or (self._step_count >= self.max_steps)
+        terminated = (at_target or (self._step_count >= self.max_steps)) or (self._ever_hit_wall and self.wall_avoid)
         truncated = False
         if terminated:
             self._last_episode_success = self._ever_succeeded
@@ -2645,12 +2722,30 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
         super().__init__(
             procgen_map_minnum=3,
             procgen_map_maxnum=6,
+            procgen_guarantee_room_count=True,
             unseen_targ=True,
             is_manipulation=False,
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
             max_steps=150,
+            **kwargs,
+        )
+
+
+class Nav2DRoomsEnv6To12RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, exactly 6-12 procedurally generated rooms (guaranteed), wall avoidance."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=6,
+            procgen_map_maxnum=12,
+            procgen_guarantee_room_count=True,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            img_size=128,
             **kwargs,
         )
 
