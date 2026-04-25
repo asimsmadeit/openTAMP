@@ -1947,7 +1947,6 @@ class PairCNNBackboneDualPool(nn.Module):
         c1: int,
         c2: int,
         c3: int,
-        c4: int,
         out_ch: int,
         gn_groups: int,
     ) -> nn.Sequential:
@@ -1979,8 +1978,8 @@ class PairCNNBackboneDualPool(nn.Module):
             self._STEM_GN,
         )
         # Two conv stacks (separate weights for each image), no pooling here
-        self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, out_ch, gn)
-        self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, c3, c4, out_ch, gn)
+        self.cnn_conv1 = self._make_conv_stack(img_shape[0], c1, c2, c3, out_ch, gn)
+        self.cnn_conv2 = self._make_conv_stack(img_shape[0], c1, c2, c3, out_ch, gn)
         self.adaptive_avg_pool = nn.AdaptiveAvgPool2d((self.SPATIAL_POOL_H, self.SPATIAL_POOL_W))
         pooled_features = out_ch * self.SPATIAL_POOL_H * self.SPATIAL_POOL_W
         if use_spatial_softmax:
