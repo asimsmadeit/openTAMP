@@ -1935,7 +1935,7 @@ class PairCNNBackboneDualPool(nn.Module):
     """
     SPATIAL_POOL_H = 16
     SPATIAL_POOL_W = 16
-    CONV_CHANNELS = 32
+    CONV_CHANNELS = 64
     _STEM_C1 = 32
     _STEM_C2 = 64
     _STEM_C3 = 96
@@ -1962,7 +1962,7 @@ class PairCNNBackboneDualPool(nn.Module):
             nn.Conv2d(c2, c3, kernel_size=3, stride=2, padding=1),
             nn.GroupNorm(gn_groups, c3),
             nn.ReLU(inplace=True),
-            nn.Conv2d(c3, out_ch, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(c3, out_ch, kernel_size=1, stride=1, padding=1),
             nn.ReLU(inplace=True)
         )
 
