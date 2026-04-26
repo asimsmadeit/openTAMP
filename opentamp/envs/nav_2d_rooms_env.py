@@ -5,7 +5,7 @@ Map is defined by:
 - rooms: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned rectangles
 - doors: list of ((x_lo, y_lo), (x_hi, y_hi)) axis-aligned intervals (openings in walls)
 
-Default: two rooms (2.5,4.5)-(6.5,8.5) and (6.5,4.5)-(10.5,8.5), door at (6.5,5.5)-(6.5,6.5).
+Default: two rooms (2.5,4.5)-(6.5,8.5) and (6.5,4.5)-(10.5,8.5), door at (6.5,5.75)-(6.5,6.25).
 
 Observation: concatenation of [room-centered ego map, world-centered map view].
 Left: 5x5 room-centered view (swaps when agent changes rooms), view circle in faint yellow clipped to the current room. Right: fixed world map.
@@ -52,9 +52,9 @@ def _surface_to_array(screen):
 
 
 # World size for procedural generation (15x15)
-WORLD_SIZE = 10.0
+WORLD_SIZE = 15.0
 MAP_CENTER = 5.0  # used for default rooms spawn
-MAP_VIEW_EXTENT = 10.0  # world-centered map view shows full 15x15 world
+MAP_VIEW_EXTENT = 15.0  # world-centered map view shows full 15x15 world
 EGO_MAP_EXTENT = 5.0  # room-centered ego map view extent (5x5 world units, zoomed on current room)
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
@@ -67,7 +67,7 @@ DEFAULT_ROOMS = [
     ((6.5, 4.5), (10.5, 8.5)),
 ]
 DEFAULT_DOORS = [
-    ((6.5, 5.5), (6.5, 6.5)),  # vertical door at x=6.5
+    ((6.5, 5.75), (6.5, 6.25)),  # vertical door at x=6.5 (0.5 wide along y, was 1.0)
 ]
 
 
