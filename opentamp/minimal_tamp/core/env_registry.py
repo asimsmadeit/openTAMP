@@ -10,6 +10,8 @@ ENV_REGISTRY = {
     "nav_2d": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen",
     "nav_2d_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseenWallAvoid",
     "nav_2d_3to6_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid",
+    "nav_2d_6to12_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv6To12RoomProcUnseenWallAvoid",
+    "nav_2d_3to6_4obs_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6Room4ObsWallAvoid",
 }
 
 PLAN_LOGIC_REGISTRY = {
