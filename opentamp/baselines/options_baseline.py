@@ -465,14 +465,30 @@ class OptionExecutionEnv(Wrapper):
     Episode truncates when total LL steps across all calls reaches HL_EPISODE_BUDGET.
     """
 
-    def __init__(self, env, option_paths, max_option_steps=100, obs_size=64,
+    def __init__(self, env, option_paths, max_option_steps=50, obs_size=64,
                  step_penalty=0.01, **kwargs):
         super().__init__(env, **kwargs)
-        self.option_models = {
-            0: PPO.load(option_paths[0], device="cpu"),
-            1: PPO.load(option_paths[1], device="cpu"),
-            2: PPO.load(option_paths[2], device="cpu"),
+        # self.option_models = {
+        #     0: PPO.load(option_paths[0], device="cuda"),
+        #     1: PPO.load(option_paths[1], device="cuda"),
+        #     2: PPO.load(option_paths[2], device="cuda"),
+        # }
+
+        def _load_frozen_policy(path, device):
+            model = PPO.load(path, device=device)
+            policy = model.policy
+            policy.set_training_mode(False)
+            policy.to(device)
+            for p in policy.parameters():
+                p.requires_grad_(False)
+            return policy
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.option_policies = {
+            i: _load_frozen_policy(option_paths[i], self.device)
+            for i in range(3)
         }
+
         self.option_paths = option_paths
         self.max_option_steps = max_option_steps
         self.obs_size = obs_size
@@ -538,7 +554,10 @@ class OptionExecutionEnv(Wrapper):
             aug_goal = np.asarray(getattr(opt_env, "_option_goal", None), dtype=np.float64)
 
         # --- Execute option policy (PPO, no LSTM) for up to max_option_steps ---
-        model = self.option_models[option_id]
+        # model = self.option_models[option_id]
+
+        policy = self.option_policies[option_id]
+
         obs = _augment_obs_for_option(
             self._last_obs[:-GOAL_VEC_DIM], option_id, aug_goal, base.low_bound, base.high_bound
         )
@@ -551,7 +570,13 @@ class OptionExecutionEnv(Wrapper):
         max_steps = min(self.max_option_steps, steps_remaining)
 
         for _ in range(max_steps):
-            act, _ = model.predict(obs, deterministic=False)
+            # act, _ = model.predict(obs, deterministic=False)
+
+            obs_tensor = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0).to(self.device)
+            with torch.no_grad():
+                actions, _, _ = policy(obs_tensor, deterministic=False)
+            act = actions.squeeze(0).cpu().numpy()
+            
             obs_raw, _ll_reward, term, trunc, info = self.env.step(act)
             option_steps += 1
             self._last_obs = obs_raw
@@ -581,11 +606,14 @@ class OptionExecutionEnv(Wrapper):
         hl_reward = accumulated_base_reward
         hl_reward -= self.step_penalty * option_steps
         info["is_success"] = success
-        return self._last_obs, hl_reward, term, trunc, info
+
+        # print(f"option={option_id} steps={option_steps} term={term} trunc={trunc} total_ll={self._total_ll_steps} budget={HL_EPISODE_BUDGET}", flush=True)
+
+        return self._last_obs, hl_reward, success, trunc, info
 
 
 def train_high_level(trial_dir, option_paths, num_envs, num_timesteps, hyperparams,
-                     max_option_steps=100, step_penalty=0.01):
+                     max_option_steps=50, step_penalty=0.01):
     """
     Phase 2: Train high-level LSTM policy with frozen option policies.
     HL uses HierarchicalOptionPolicy: Categorical(3) + Normal(2) action head.

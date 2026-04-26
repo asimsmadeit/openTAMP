@@ -35,6 +35,6 @@ fi
     --save_dir "saved_baselines" \
     --phase 1 \
     --option_id "$SLURM_ARRAY_TASK_ID" \
-    --num_envs 32 \
+    --num_envs 16 \
     --num_timesteps 5000000 \
     --wall_penalty 0.5
