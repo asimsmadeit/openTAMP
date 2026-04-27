@@ -14,6 +14,7 @@ Left: 5x5 room-centered view (swaps when agent changes rooms), view circle in fa
 from __future__ import annotations
 
 from collections import deque
+import secrets
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
@@ -1494,6 +1495,16 @@ class Nav2DRoomsEnv(gym.Env):
         return np.array(self._target, dtype=np.float64)
 
     def reset(self, seed=None, options=None):
+        attempt_seed = seed
+        while True:
+            try:
+                return self._reset_once(attempt_seed, options)
+            except RuntimeError:
+                if self.procgen_map_maxnum is None or self.procgen_map_maxnum <= 0:
+                    raise
+                attempt_seed = secrets.randbits(64)
+
+    def _reset_once(self, seed, options):
         super().reset(seed=seed)
         self._np_random = np.random.default_rng(seed)
         self._doors_blocked = set()
