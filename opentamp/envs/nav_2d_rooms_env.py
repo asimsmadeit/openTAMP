@@ -22,6 +22,7 @@ from gymnasium import spaces
 # For waypoint_reward: belief-based search path (ported from nav_2d_domain_belief/plan_logic)
 BELIEF_RADIUS = 2.0
 POSSIBLE_LOC_THRESHOLD = 0.5  # max distance from belief particle to a possible_location to count as valid
+POSSIBLE_LOCATION_MIN_SEPARATION = 0.75
 # Min clearance from obstacle circle edge to any door opening segment (nav / manipulation obstacles).
 DOOR_OBSTACLE_CLEARANCE = 1.0
 # Min center-to-center distance from initial robot pose and target to any obstacle at reset.
@@ -34,7 +35,7 @@ VISIBLE_LOCATION_TERMINATION_RADIUS = 0.5
 VISIBLE_LOCATION_WARN_RADIUS = 1.0
 VISIBLE_LOCATION_WARN_PENALTY = -5.0
 VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE = 1.0
-
+PRIOR_PARTICLE_COUNT = 5000
 
 
 # Lazy pygame init on first render (pygame-ce recommended for optimizations)
@@ -809,14 +810,11 @@ class Nav2DRoomsEnv(gym.Env):
                 count_norm = np.sum(dists <= BELIEF_RADIUS / 4) / n
             candidates.append((room_swaps, dist_norm - count_norm, i))
         if not candidates:
-            if has_elig:
-                best_elig_idx = int(np.argmin([heuristic_dist_to_robot(p) for p in elig_arr]))
-                return np.array(elig_arr[best_elig_idx], dtype=np.float64)
             if prior_vis is not None:
                 for i in range(n):
                     if not prior_vis[i]:
-                        return belief_xy[i].copy()
-            return belief_xy[0].copy()
+                        return belief[i].copy()
+            return belief[0].copy()
         # Prefer fewer door hops, shorter heuristic path, then higher local belief density
         candidates.sort(key=lambda x: (x[0], x[1]))
         best_idx = candidates[0][2]
@@ -825,9 +823,8 @@ class Nav2DRoomsEnv(gym.Env):
             and len(visible_locations) > 0
             and belief_color_idxs is not None
         ):
-            cidx = int(np.round(belief_color_idxs[best_idx])) % int(len(visible_locations))
-            return np.concatenate([belief_xy[best_idx].copy(), np.asarray(visible_locations[cidx], dtype=np.float64).flatten()[:2].copy()])
-        return belief_xy[best_idx].copy()
+            return belief[best_idx].copy()
+        return belief[best_idx].copy()
 
     def __init__(
         self,
@@ -953,8 +950,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._ego_view_circle_cache = {}
         self._prior_brush_cache = {}
         self._full_room_overlay_cache = {}
-        # Prior: 1000 particles, draw all for rendering
-        self._prior_particles = None  # (1000, 3) when unseen_targ: x, y, color_idx
+        # Prior particles are (n, 3) when unseen_targ: x, y, color_idx.
+        self._prior_particles = None
         self._prior_draw_sample = None  # (n_prior, 2) copy for drawing
         # Waypoint search path: built at episode start only when waypoint_reward (nav mode)
         self._waypoint_search_path = None  # list of (x,y) waypoints
@@ -1010,23 +1007,42 @@ class Nav2DRoomsEnv(gym.Env):
         y = self.np_random.uniform(y_lo + margin, y_hi - margin)
         return np.array([x, y], dtype=np.float64)
 
-    def _sample_possible_locations_distributed(self, n_possible, max_per_room=3):
-        """Sample n_possible locations with at most max_per_room in any room (rejection sampling).
-        Returns list of (x, y) tuples. Falls back to unconstrained sampling if max_attempts exceeded."""
+    def _far_from_locations(self, pt, locations, min_dist):
+        pt = np.asarray(pt, dtype=np.float64).flatten()[:2]
+        return all(
+            float(np.linalg.norm(pt - np.asarray(loc, dtype=np.float64).flatten()[:2])) >= min_dist
+            for loc in locations
+        )
+
+    def _sample_possible_locations(self, n_possible, max_per_room=None):
+        """Sample possible target locations with a minimum pairwise distance."""
         max_attempts = 500
         for _ in range(max_attempts):
             possible = []
             room_counts = {}
             for _ in range(n_possible):
-                p = self._sample_valid_position()
-                ri = self._room_index_of_point(p)
-                if room_counts.get(ri, 0) >= max_per_room:
+                for _candidate_attempt in range(100):
+                    p = self._sample_valid_position()
+                    ri = self._room_index_of_point(p)
+                    if max_per_room is not None and room_counts.get(ri, 0) >= max_per_room:
+                        continue
+                    if not self._far_from_locations(p, possible, POSSIBLE_LOCATION_MIN_SEPARATION):
+                        continue
+                    possible.append(tuple(p))
+                    room_counts[ri] = room_counts.get(ri, 0) + 1
                     break
-                possible.append(tuple(p))
-                room_counts[ri] = room_counts.get(ri, 0) + 1
+                else:
+                    break
             if len(possible) == n_possible:
                 return possible
-        return [tuple(self._sample_valid_position()) for _ in range(n_possible)]
+        raise RuntimeError(
+            "could not sample possible target locations with minimum separation "
+            f"{POSSIBLE_LOCATION_MIN_SEPARATION}"
+        )
+
+    def _sample_possible_locations_distributed(self, n_possible, max_per_room=3):
+        """Sample n_possible locations with at most max_per_room in any room."""
+        return self._sample_possible_locations(n_possible, max_per_room=max_per_room)
 
     def _sample_visible_location_colors(self):
         """Pick three high-contrast non-orange colors for final visible goals."""
@@ -1041,43 +1057,61 @@ class Nav2DRoomsEnv(gym.Env):
         return [palette[int(i)] for i in idx]
 
     def _sample_visible_locations(self, avoid_positions):
-        """Sample the three visible colored goal locations away from target beliefs and obstacles."""
+        """Sample visible colored goal locations with at most one per room."""
         visible = []
         avoid = [np.asarray(p, dtype=np.float64).flatten()[:2] for p in avoid_positions]
+        used_room_idxs = set()
+
+        def _room_idx_for_point(pt):
+            for room_idx, room in enumerate(self.rooms):
+                if _rect_contains_point(room, pt):
+                    return room_idx
+            return None
+
+        def _valid_visible_point(pt):
+            room_idx = _room_idx_for_point(pt)
+            if room_idx is None or room_idx in used_room_idxs:
+                return False, room_idx
+            far_from_avoid = all(
+                float(np.linalg.norm(pt - np.asarray(a, dtype=np.float64)))
+                >= VISIBLE_LOCATION_WARN_RADIUS
+                for a in avoid + visible
+            )
+            if not far_from_avoid:
+                return False, room_idx
+            if not self._far_from_obstacles(pt):
+                return False, room_idx
+            if not self._far_from_door_vantages(pt, VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE):
+                return False, room_idx
+            return True, room_idx
+
         for _ in range(NUM_VISIBLE_COLOR_LOCATIONS):
             for _attempt in range(300):
                 p = self._sample_valid_position_avoiding(
                     avoid + visible,
                     min_dist=VISIBLE_LOCATION_WARN_RADIUS,
                 )
-                far_from_avoid = all(
-                    float(np.linalg.norm(p - np.asarray(a, dtype=np.float64)))
-                    >= VISIBLE_LOCATION_WARN_RADIUS
-                    for a in avoid + visible
-                )
-                if far_from_avoid and self._far_from_obstacles(p) and self._far_from_door_vantages(
-                    p, VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE
-                ):
+                is_valid, room_idx = _valid_visible_point(p)
+                if is_valid:
+                    used_room_idxs.add(room_idx)
                     visible.append(p.copy())
                     break
             else:
                 found = None
+                found_room_idx = None
                 for _fallback_attempt in range(2000):
                     q = self._sample_valid_position()
-                    far_from_avoid = all(
-                        float(np.linalg.norm(q - np.asarray(a, dtype=np.float64))) >= VISIBLE_LOCATION_WARN_RADIUS
-                        for a in avoid + visible
-                    )
-                    if far_from_avoid and self._far_from_obstacles(q) and self._far_from_door_vantages(
-                        q, VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE
-                    ):
+                    is_valid, room_idx = _valid_visible_point(q)
+                    if is_valid:
                         found = q
+                        found_room_idx = room_idx
                         break
                 if found is None:
                     raise RuntimeError(
-                        "could not sample visible location away from door vantages; "
-                        "check room geometry and clearance"
+                        "could not sample visible location in an unused room away from "
+                        "door vantages; check room geometry and clearance"
                     )
+                used_room_idxs.add(found_room_idx)
                 visible.append(found.copy())
         return visible
 
@@ -1184,7 +1218,7 @@ class Nav2DRoomsEnv(gym.Env):
                 return ri
         return 0
 
-    def _sample_prior_particles_in_rooms(self, possible, n_particles=1000, sigma=0.25):
+    def _sample_prior_particles_in_rooms(self, possible, n_particles=PRIOR_PARTICLE_COUNT, sigma=0.25):
         """Sample n_particles from possible locations.
 
         First two components are sampled as before; the third component is an
@@ -1570,12 +1604,12 @@ class Nav2DRoomsEnv(gym.Env):
             if self.unseen_targ:
                 n_possible = int(self._np_random.integers(2, 7))
                 possible = (self._sample_possible_locations_distributed(n_possible, max_per_room=3)
-                            if use_procgen else [tuple(self._sample_valid_position()) for _ in range(n_possible)])
+                            if use_procgen else self._sample_possible_locations(n_possible))
                 obj_idx = int(self._np_random.integers(0, len(possible)))
                 self._object_pos = np.array(possible[obj_idx], dtype=np.float64)
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=1000, sigma=0.25
+                    possible, n_particles=PRIOR_PARTICLE_COUNT, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._clear_render_caches()
@@ -1639,18 +1673,22 @@ class Nav2DRoomsEnv(gym.Env):
             if self.unseen_targ:
                 n_possible = int(self._np_random.integers(2, 7))
                 possible = (self._sample_possible_locations_distributed(n_possible, max_per_room=3)
-                            if use_procgen else [tuple(self._sample_valid_position()) for _ in range(n_possible)])
+                            if use_procgen else self._sample_possible_locations(n_possible))
                 possible = [tuple(p) for p in possible if self._far_from_obstacles(p)]
                 tries = 0
                 while len(possible) < max(2, n_possible) and tries < 200:
                     tries += 1
                     q = self._sample_valid_position()
-                    if self._far_from_obstacles(q):
+                    if self._far_from_obstacles(q) and self._far_from_locations(
+                        q, possible, POSSIBLE_LOCATION_MIN_SEPARATION
+                    ):
                         possible.append(tuple(q))
                 if len(possible) < 2:
                     for _ in range(300):
                         q = self._sample_valid_position()
-                        if self._far_from_obstacles(q):
+                        if self._far_from_obstacles(q) and self._far_from_locations(
+                            q, possible, POSSIBLE_LOCATION_MIN_SEPARATION
+                        ):
                             possible.append(tuple(q))
                         if len(possible) >= 2:
                             break
@@ -1663,7 +1701,7 @@ class Nav2DRoomsEnv(gym.Env):
                 self._true_visible_target = self._visible_locations[self._target_color_idx].copy()
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
-                    possible, n_particles=1000, sigma=0.25
+                    possible, n_particles=PRIOR_PARTICLE_COUNT, sigma=0.25
                 )
                 self._prior_draw_sample = self._build_prior_draw_sample(possible)
                 self._clear_render_caches()
@@ -3012,17 +3050,17 @@ class Nav2DRoomsEnv(gym.Env):
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(screen, full_pixel, size=sx, view_bounds=None)
         self._draw_visible_locations_on_surface(screen, full_pixel, size=sx, view_bounds=None)
-        if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
-            pt = full_pixel(self._target)
-            if self.is_manipulation:
-                pygame.draw.circle(screen, (40, 180, 40), pt, r)
-                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
-            else:
-                target_color = self._target_render_color()
-                pygame.draw.circle(screen, target_color, pt, r)
-                pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(screen, target_color, pt, max(1, r // 3))
+        # if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
+        #     pt = full_pixel(self._target)
+        #     if self.is_manipulation:
+        #         pygame.draw.circle(screen, (40, 180, 40), pt, r)
+        #         pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+        #         pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
+        #     else:
+        #         target_color = self._target_render_color()
+        #         pygame.draw.circle(screen, target_color, pt, r)
+        #         pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
+        #         pygame.draw.circle(screen, target_color, pt, max(1, r // 3))
 
         return _surface_to_array(screen)
 
