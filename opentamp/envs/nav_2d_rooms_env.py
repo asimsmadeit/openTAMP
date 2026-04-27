@@ -3075,7 +3075,7 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
-            max_steps=150,
+            max_steps=250,
             **kwargs,
         )
 
@@ -3093,6 +3093,7 @@ class Nav2DRoomsEnv6To12RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
+            max_steps=250,
             **kwargs,
         )
 
