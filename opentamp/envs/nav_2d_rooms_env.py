@@ -29,10 +29,10 @@ SPAWN_TARGET_OBSTACLE_MIN_DIST = 1.0
 OBSTACLE_SPAWN_MIN_SEPARATION = 1.0
 # Colored goal markers used after the hidden target's color is observed.
 NUM_VISIBLE_COLOR_LOCATIONS = 3
-VISIBLE_LOCATION_TERMINATION_RADIUS = 0.5
+VISIBLE_LOCATION_TERMINATION_RADIUS = 0.3
 VISIBLE_LOCATION_WARN_RADIUS = 1.0
 VISIBLE_LOCATION_WARN_PENALTY = -5.0
-VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE = 0.75
+VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE = 0.3
 
 
 
@@ -825,7 +825,6 @@ class Nav2DRoomsEnv(gym.Env):
             and belief_color_idxs is not None
         ):
             cidx = int(np.round(belief_color_idxs[best_idx])) % int(len(visible_locations))
-            breakpoint()
             return np.concatenate([belief_xy[best_idx].copy(), np.asarray(visible_locations[cidx], dtype=np.float64).flatten()[:2].copy()])
         return belief_xy[best_idx].copy()
 
@@ -3075,7 +3074,7 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
-            max_steps=250,
+            max_steps=150,
             **kwargs,
         )
 
@@ -3093,7 +3092,6 @@ class Nav2DRoomsEnv6To12RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
-            max_steps=250,
             **kwargs,
         )
 
