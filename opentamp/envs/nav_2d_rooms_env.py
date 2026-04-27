@@ -27,6 +27,12 @@ DOOR_OBSTACLE_CLEARANCE = 1.0
 SPAWN_TARGET_OBSTACLE_MIN_DIST = 1.0
 # Min center-to-center distance between two spawned obstacle centers at reset.
 OBSTACLE_SPAWN_MIN_SEPARATION = 1.0
+# Colored goal markers used after the hidden target's color is observed.
+NUM_VISIBLE_COLOR_LOCATIONS = 3
+VISIBLE_LOCATION_TERMINATION_RADIUS = 0.5
+VISIBLE_LOCATION_WARN_RADIUS = 1.0
+VISIBLE_LOCATION_WARN_PENALTY = -5.0
+VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE = 1.0
 
 
 
@@ -75,7 +81,7 @@ DEFAULT_DOORS = [
 _MAP_CANVAS_LO = 0.0
 _MAP_CANVAS_HI = WORLD_SIZE
 
-_PROC_DOOR_WIDTH = 0.5
+_PROC_DOOR_WIDTH = 1.0
 _PROC_MIN_DIM, _PROC_MAX_DIM = 2, 4
 
 
@@ -670,7 +676,21 @@ class Nav2DRoomsEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 10}
 
     @staticmethod
-    def ml_targ_from_belief(belief, robot_pos, rooms, doors, door_connections, map_diag, last_move=None, visited_room_indices=None, possible_locations=None, target_seen=False, true_target=None, prior_is_visited=None):
+    def ml_targ_from_belief(
+        belief,
+        robot_pos,
+        rooms,
+        doors,
+        door_connections,
+        map_diag,
+        last_move=None,
+        visited_room_indices=None,
+        possible_locations=None,
+        target_seen=False,
+        true_target=None,
+        prior_is_visited=None,
+        visible_locations=None,
+    ):
         """Pick best target from belief: minimize (room_swaps, dist_norm), then maximize local density
         count_norm (fraction of belief within BELIEF_RADIUS of the candidate). Uses heuristic path
         distance through rooms/doors. Room constraint: if robot's room has >5%
@@ -683,6 +703,10 @@ class Nav2DRoomsEnv(gym.Env):
         prior_is_visited: optional length-n list/array, True if that belief particle was already
         observed; those indices are skipped and density uses only non-visited particles.
 
+        visible_locations: optional list/array of K goal positions; belief column 2 is a color
+        index in 0..K-1. When set, the return value is the **visible goal location** for the
+        winning particle's color, not the particle's (x, y) hypothesis.
+
         Eligibility: belief particles must be within POSSIBLE_LOC_THRESHOLD of an anchor.
         - When target_seen and true_target provided: use true_target as anchor (candidates around true target).
         - When possible_locations provided (target not seen): use possible_locations as anchors.
@@ -690,7 +714,14 @@ class Nav2DRoomsEnv(gym.Env):
         if belief is None or len(belief) == 0:
             return None
         belief = np.asarray(belief, dtype=np.float64)
-        robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()
+        if belief.ndim == 1:
+            belief = belief.reshape(1, -1)
+        belief_xy = belief[:, :2]
+        if belief.shape[1] < 3:
+            belief_color_idxs = None
+        else:
+            belief_color_idxs = belief[:, 2]
+        robot_pos = np.asarray(robot_pos, dtype=np.float64).flatten()[:2]
         n = len(belief)
         if map_diag < 1e-8:
             map_diag = 1.0
@@ -705,7 +736,7 @@ class Nav2DRoomsEnv(gym.Env):
         particles_in_robot_room = None
         if robot_room_idx is not None and rooms:
             particles_in_robot_room = [
-                i for i in range(n) if _rect_contains_point(rooms[robot_room_idx], belief[i])
+                i for i in range(n) if _rect_contains_point(rooms[robot_room_idx], belief_xy[i])
             ]
         frac_in_robot_room = len(particles_in_robot_room) / n if particles_in_robot_room else 0.0
         must_stay_in_room = frac_in_robot_room > 0.01
@@ -720,7 +751,8 @@ class Nav2DRoomsEnv(gym.Env):
         unvisited_rooms = None
         if restrict_to_unvisited:
             unvisited_rooms = set(range(len(rooms))) - set(visited_room_indices)
-        true_target_room_idx = room_of(true_target) if true_target is not None else None
+        true_target_xy = np.asarray(true_target, dtype=np.float64).flatten()[:2] if true_target is not None else None
+        true_target_room_idx = room_of(true_target_xy) if true_target_xy is not None else None
 
         last_move = np.asarray(last_move, dtype=np.float64).flatten() if last_move is not None else np.zeros(2)
         n_last = np.linalg.norm(last_move) + 1e-9
@@ -731,11 +763,11 @@ class Nav2DRoomsEnv(gym.Env):
             return _heuristic_dist_rooms(robot_pos, targ, rooms, doors, door_connections)
 
         # Eligibility anchors: when target_seen use true_target; else use possible_locations
-        if target_seen and true_target is not None:
-            elig_arr = np.array([true_target], dtype=np.float64)
+        if target_seen and true_target_xy is not None:
+            elig_arr = np.array([true_target_xy], dtype=np.float64)
             has_elig = True
         else:
-            elig_arr = np.array(possible_locations, dtype=np.float64) if possible_locations else None
+            elig_arr = np.array(possible_locations, dtype=np.float64)[:, :2] if possible_locations else None
             has_elig = elig_arr is not None and len(elig_arr) > 0
 
         candidates = []
@@ -747,32 +779,32 @@ class Nav2DRoomsEnv(gym.Env):
             if prior_vis is not None and prior_vis[i]:
                 continue
             if has_elig:
-                min_d = np.min(np.linalg.norm(elig_arr - belief[i], axis=1))
+                min_d = np.min(np.linalg.norm(elig_arr - belief_xy[i], axis=1))
                 if min_d > POSSIBLE_LOC_THRESHOLD:
                     continue
             if must_stay_in_room and robot_room_idx is not None:
-                if not _rect_contains_point(rooms[robot_room_idx], belief[i]):
+                if not _rect_contains_point(rooms[robot_room_idx], belief_xy[i]):
                     continue
-            targ_room_idx = room_of(belief[i])
+            targ_room_idx = room_of(belief_xy[i])
             if restrict_to_unvisited and unvisited_rooms is not None and targ_room_idx not in unvisited_rooms:
                 # Exception: if true target is in this visited room, allow candidates (we know target is there)
                 # Add constraint: only allow hit here if the target has been seen 
                 if true_target_room_idx != targ_room_idx or not target_seen:
                     continue
             room_swaps = _room_hop_distance(robot_room_idx, targ_room_idx, door_connections)
-            dist_to_robot = heuristic_dist_to_robot(belief[i])
+            dist_to_robot = heuristic_dist_to_robot(belief_xy[i])
             dist_norm = dist_to_robot / map_diag
             if prior_vis is not None:
                 nv_mask = ~prior_vis
                 n_nv = int(np.sum(nv_mask))
                 if n_nv > 0:
-                    belief_nv = belief[nv_mask]
-                    dists = np.linalg.norm(belief_nv - belief[i], axis=1)
+                    belief_nv = belief_xy[nv_mask]
+                    dists = np.linalg.norm(belief_nv - belief_xy[i], axis=1)
                     count_norm = np.sum(dists <= BELIEF_RADIUS / 4) / n_nv
                 else:
                     count_norm = 0.0
             else:
-                dists = np.linalg.norm(belief - belief[i], axis=1)
+                dists = np.linalg.norm(belief_xy - belief_xy[i], axis=1)
                 count_norm = np.sum(dists <= BELIEF_RADIUS / 4) / n
             candidates.append((room_swaps, dist_norm - count_norm, i))
         if not candidates:
@@ -782,12 +814,20 @@ class Nav2DRoomsEnv(gym.Env):
             if prior_vis is not None:
                 for i in range(n):
                     if not prior_vis[i]:
-                        return belief[i].copy()
-            return belief[0].copy()
+                        return belief_xy[i].copy()
+            return belief_xy[0].copy()
         # Prefer fewer door hops, shorter heuristic path, then higher local belief density
         candidates.sort(key=lambda x: (x[0], x[1]))
         best_idx = candidates[0][2]
-        return belief[best_idx].copy()
+        if (
+            visible_locations is not None
+            and len(visible_locations) > 0
+            and belief_color_idxs is not None
+        ):
+            cidx = int(np.round(belief_color_idxs[best_idx])) % int(len(visible_locations))
+            breakpoint()
+            return np.concatenate([belief_xy[best_idx].copy(), np.asarray(visible_locations[cidx], dtype=np.float64).flatten()[:2].copy()])
+        return belief_xy[best_idx].copy()
 
     def __init__(
         self,
@@ -879,6 +919,10 @@ class Nav2DRoomsEnv(gym.Env):
         self._obstacle_positions = None  # list of (x,y) when num_obstacles > 0
         self._holding_obstacle_idx = None  # which obstacle held, or None
         self._possible_locations = None  # list of (x,y) when unseen_targ
+        self._visible_locations = None  # three colored goal locations for unseen nav
+        self._visible_location_colors = None  # RGB tuples matching visible locations
+        self._target_color_idx = None  # which visible color the hidden target reveals
+        self._true_visible_target = None  # visible location matching _target_color_idx
         self._arm_angle = 0.0
         self._elbow_angle = 0.0
         self._gripper_angle = 0.0
@@ -910,8 +954,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._prior_brush_cache = {}
         self._full_room_overlay_cache = {}
         # Prior: 1000 particles, draw all for rendering
-        self._prior_particles = None  # (1000, 2) when unseen_targ
-        self._prior_draw_sample = None  # (n_prior, 2) copy for drawing (all particles)
+        self._prior_particles = None  # (1000, 3) when unseen_targ: x, y, color_idx
+        self._prior_draw_sample = None  # (n_prior, 2) copy for drawing
         # Waypoint search path: built at episode start only when waypoint_reward (nav mode)
         self._waypoint_search_path = None  # list of (x,y) waypoints
         self._waypoint_path_tail = None  # tail distances for reward / optimal-step metric
@@ -984,6 +1028,103 @@ class Nav2DRoomsEnv(gym.Env):
                 return possible
         return [tuple(self._sample_valid_position()) for _ in range(n_possible)]
 
+    def _sample_visible_location_colors(self):
+        """Pick three high-contrast non-orange colors for final visible goals."""
+        palette = [
+            (50, 120, 255),   # blue
+            (70, 210, 120),   # green
+            (185, 80, 235),   # purple
+            (40, 210, 210),   # cyan
+            (225, 70, 170),   # magenta
+        ]
+        idx = self._np_random.choice(len(palette), size=NUM_VISIBLE_COLOR_LOCATIONS, replace=False)
+        return [palette[int(i)] for i in idx]
+
+    def _sample_visible_locations(self, avoid_positions):
+        """Sample the three visible colored goal locations away from target beliefs and obstacles."""
+        visible = []
+        avoid = [np.asarray(p, dtype=np.float64).flatten()[:2] for p in avoid_positions]
+        for _ in range(NUM_VISIBLE_COLOR_LOCATIONS):
+            for _attempt in range(300):
+                p = self._sample_valid_position_avoiding(
+                    avoid + visible,
+                    min_dist=VISIBLE_LOCATION_WARN_RADIUS,
+                )
+                far_from_avoid = all(
+                    float(np.linalg.norm(p - np.asarray(a, dtype=np.float64)))
+                    >= VISIBLE_LOCATION_WARN_RADIUS
+                    for a in avoid + visible
+                )
+                if far_from_avoid and self._far_from_obstacles(p) and self._far_from_door_vantages(
+                    p, VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE
+                ):
+                    visible.append(p.copy())
+                    break
+            else:
+                found = None
+                for _fallback_attempt in range(2000):
+                    q = self._sample_valid_position()
+                    far_from_avoid = all(
+                        float(np.linalg.norm(q - np.asarray(a, dtype=np.float64))) >= VISIBLE_LOCATION_WARN_RADIUS
+                        for a in avoid + visible
+                    )
+                    if far_from_avoid and self._far_from_obstacles(q) and self._far_from_door_vantages(
+                        q, VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE
+                    ):
+                        found = q
+                        break
+                if found is None:
+                    raise RuntimeError(
+                        "could not sample visible location away from door vantages; "
+                        "check room geometry and clearance"
+                    )
+                visible.append(found.copy())
+        return visible
+
+    def _door_vantage_points_for_door(self, door):
+        """Two points 1.0 from door center each side, matching the planning formalism."""
+        (d0, d1) = door
+        (dx0, dy0), (dx1, dy1) = d0, d1
+        cx = (dx0 + dx1) / 2.0
+        cy = (dy0 + dy1) / 2.0
+        half = 1.0
+        if abs(dx1 - dx0) < 1e-8:
+            return (np.array([cx + half, cy]), np.array([cx - half, cy]))
+        return (np.array([cx, cy + half]), np.array([cx, cy - half]))
+
+    def _far_from_door_vantages(self, pt, min_dist):
+        """True if pt is at least min_dist from all symbolic door vantage points."""
+        if not self.doors:
+            return True
+        pt = np.asarray(pt, dtype=np.float64).flatten()[:2]
+        md = float(min_dist)
+        for door in self.doors:
+            for vp in self._door_vantage_points_for_door(door):
+                if float(np.linalg.norm(pt - vp)) < md:
+                    return False
+        return True
+
+    def _color_goal_task_enabled(self):
+        return (
+            not self.is_manipulation
+            and self.unseen_targ
+            and self._visible_locations is not None
+            and self._true_visible_target is not None
+        )
+
+    def _active_nav_reward_target(self):
+        if self._color_goal_task_enabled() and self._target_seen_this_episode:
+            return self._true_visible_target
+        return self._target
+
+    def _visible_location_hit(self):
+        if not self._color_goal_task_enabled():
+            return None, float("inf")
+        locs = np.asarray(self._visible_locations, dtype=np.float64)
+        dists = np.linalg.norm(locs - self._state, axis=1)
+        idx = int(np.argmin(dists))
+        return idx, float(dists[idx])
+
     def _sample_valid_position_avoiding(
         self,
         avoid_positions,
@@ -1044,8 +1185,11 @@ class Nav2DRoomsEnv(gym.Env):
         return 0
 
     def _sample_prior_particles_in_rooms(self, possible, n_particles=1000, sigma=0.25):
-        """Sample n_particles from possible locations, resampling only from particles inside each room.
-        For each mean in possible: sample around it, keep only those in that room, then resample from the pool."""
+        """Sample n_particles from possible locations.
+
+        First two components are sampled as before; the third component is an
+        independent color index in {0, 1, 2}.
+        """
         means = np.array(possible, dtype=np.float64)
         all_in_room = []
         n_per_mean = n_particles // len(means) # oversample to get enough in-room
@@ -1069,10 +1213,13 @@ class Nav2DRoomsEnv(gym.Env):
             particles[:, 1] = np.clip(
                 particles[:, 1], self.low_bound[1] + 0.05, self.high_bound[1] - 0.05
             )
-            return particles
+            colors = self._np_random.integers(0, NUM_VISIBLE_COLOR_LOCATIONS, size=(n_particles, 1))
+            return np.concatenate([particles, colors.astype(np.float64)], axis=1)
         all_in_room = np.array(all_in_room)
         idx = self._np_random.integers(0, len(all_in_room), size=n_particles)
-        return all_in_room[idx].copy()
+        particles_xy = all_in_room[idx].copy()
+        colors = self._np_random.integers(0, NUM_VISIBLE_COLOR_LOCATIONS, size=(n_particles, 1))
+        return np.concatenate([particles_xy, colors.astype(np.float64)], axis=1)
 
     def _build_prior_draw_sample(self, locations):
         """Build draw sample: use locations directly when provided, else 50 farthest-apart particles."""
@@ -1085,7 +1232,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self._prior_particles is None or len(self._prior_particles) == 0:
             return None
         n_select = min(50, len(self._prior_particles))
-        pts = np.asarray(self._prior_particles, dtype=np.float64)
+        pts = np.asarray(self._prior_particles, dtype=np.float64)[:, :2]
         # Greedy farthest-point sampling: start with random, then add point farthest from selected
         idx = self._np_random.integers(0, len(pts))
         selected = [idx]
@@ -1180,6 +1327,8 @@ class Nav2DRoomsEnv(gym.Env):
 
     def _in_same_room(self, p1, p2):
         """Check if two points are in the same room (or connected via doors)."""
+        p1 = np.asarray(p1, dtype=np.float64).flatten()[:2]
+        p2 = np.asarray(p2, dtype=np.float64).flatten()[:2]
         for room in self.rooms:
             if _rect_contains_point(room, p1) and _rect_contains_point(room, p2):
                 return True
@@ -1189,14 +1338,18 @@ class Nav2DRoomsEnv(gym.Env):
     def _heuristic_dist_to_target(self, pos, target):
         """Heuristic distance from pos to target, accounting for doors and room geometry."""
         return _heuristic_dist_rooms(
-            pos, target, self.rooms, self.doors, self.door_connections
+            np.asarray(pos, dtype=np.float64).flatten()[:2],
+            np.asarray(target, dtype=np.float64).flatten()[:2],
+            self.rooms, self.doors, self.door_connections
         )
 
     def _point_in_view_from(self, point, viewpoint):
         """True if point is within view_range of viewpoint AND in same room (walls block vision)."""
-        if not self._in_same_room(np.asarray(point), np.asarray(viewpoint)):
+        point_xy = np.asarray(point, dtype=np.float64).flatten()[:2]
+        viewpoint_xy = np.asarray(viewpoint, dtype=np.float64).flatten()[:2]
+        if not self._in_same_room(point_xy, viewpoint_xy):
             return False
-        return float(np.linalg.norm(np.asarray(point) - np.asarray(viewpoint))) <= self.view_range
+        return float(np.linalg.norm(point_xy - viewpoint_xy)) <= self.view_range
 
     def _build_waypoint_search_path(self):
         """Build belief-based waypoint path when waypoint_reward is enabled (reward, get_next_waypoint, metrics).
@@ -1219,8 +1372,9 @@ class Nav2DRoomsEnv(gym.Env):
 
         def _particle_visible(i):
             """Particle i is visible from viewpoint: same room and within view_range."""
-            return (self._in_same_room(self._prior_particles[i], viewpoint) and
-                    np.sum((self._prior_particles[i] - viewpoint) ** 2) < view_range_sq)
+            p_xy = self._prior_particles[i, :2]
+            return (self._in_same_room(p_xy, viewpoint) and
+                    np.sum((p_xy - viewpoint) ** 2) < view_range_sq)
 
         # Belief = particles not in view through the path (unseen)
         seen_mask = np.zeros(n_particles, dtype=bool)
@@ -1250,7 +1404,7 @@ class Nav2DRoomsEnv(gym.Env):
         if self._prior_is_visited is not None and len(self._prior_is_visited) == n_particles:
             for i, p in enumerate(self._prior_particles):
                 if self._prior_is_visited[i]:
-                    ri = _room_of(p)
+                    ri = _room_of(p[:2])
                     if ri is not None:
                         visited_room_indices.add(ri)
 
@@ -1271,11 +1425,13 @@ class Nav2DRoomsEnv(gym.Env):
             if len(unseen_idx) == 0:
                 break
             belief = self._prior_particles[unseen_idx]
+            vloc = self._visible_locations if self._color_goal_task_enabled() else None
             next_wp = Nav2DRoomsEnv.ml_targ_from_belief(
                 belief, viewpoint, self.rooms, self.doors, self.door_connections,
                 map_diag, last_move,
                 visited_room_indices=visited_room_indices if self._prior_is_visited is not None else None,
                 possible_locations=self._possible_locations,
+                visible_locations=vloc,
             )
             if next_wp is None:
                 break
@@ -1291,7 +1447,8 @@ class Nav2DRoomsEnv(gym.Env):
             last_move = next_wp - viewpoint
             viewpoint = next_wp.copy()
             for i in range(n_particles):
-                if self._in_same_room(self._prior_particles[i], viewpoint) and np.sum((self._prior_particles[i] - viewpoint) ** 2) < view_range_sq:
+                p_xy = self._prior_particles[i, :2]
+                if self._in_same_room(p_xy, viewpoint) and np.sum((p_xy - viewpoint) ** 2) < view_range_sq:
                     seen_mask[i] = True
 
         if len(path) == 0 or np.linalg.norm(path[-1] - self._target) > 1e-6:
@@ -1384,6 +1541,10 @@ class Nav2DRoomsEnv(gym.Env):
             self._state = spawn.copy()
 
         use_procgen = self.procgen_map_maxnum is not None and self.procgen_map_maxnum > 0
+        self._visible_locations = None
+        self._visible_location_colors = None
+        self._target_color_idx = None
+        self._true_visible_target = None
 
         if self.is_manipulation:
             # Object to pick, target = drop-off (always visible)
@@ -1410,9 +1571,10 @@ class Nav2DRoomsEnv(gym.Env):
                 self._clear_render_caches()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
-                diff = self._prior_particles - self._state
+                prior_xy = self._prior_particles[:, :2]
+                diff = prior_xy - self._state
                 dist_sq = np.sum(diff ** 2, axis=1)
-                same_room = np.array([self._in_same_room(p, self._state) for p in self._prior_particles])
+                same_room = np.array([self._in_same_room(p, self._state) for p in prior_xy])
                 self._prior_is_visited = [(d < view_range_sq and sr) for d, sr in zip(dist_sq, same_room)]
                 self._target_seen_this_episode = False
             else:
@@ -1484,6 +1646,11 @@ class Nav2DRoomsEnv(gym.Env):
                             break
                 target_idx = int(self._np_random.integers(0, len(possible)))
                 self._target = np.array(possible[target_idx], dtype=np.float64)
+                visible_avoid = [self._state] + [np.asarray(p, dtype=np.float64) for p in possible]
+                self._visible_locations = self._sample_visible_locations(visible_avoid)
+                self._visible_location_colors = self._sample_visible_location_colors()
+                self._target_color_idx = int(self._np_random.integers(0, NUM_VISIBLE_COLOR_LOCATIONS))
+                self._true_visible_target = self._visible_locations[self._target_color_idx].copy()
                 self._possible_locations = possible
                 self._prior_particles = self._sample_prior_particles_in_rooms(
                     possible, n_particles=1000, sigma=0.25
@@ -1492,9 +1659,10 @@ class Nav2DRoomsEnv(gym.Env):
                 self._clear_render_caches()
                 n_prior = len(self._prior_particles)
                 view_range_sq = self.view_range ** 2
-                diff = self._prior_particles - self._state
+                prior_xy = self._prior_particles[:, :2]
+                diff = prior_xy - self._state
                 dist_sq = np.sum(diff ** 2, axis=1)
-                same_room = np.array([self._in_same_room(p, self._state) for p in self._prior_particles])
+                same_room = np.array([self._in_same_room(p, self._state) for p in prior_xy])
                 self._prior_is_visited = [(d < view_range_sq and sr) for d, sr in zip(dist_sq, same_room)]
                 self._target_seen_this_episode = False
             else:
@@ -1694,13 +1862,6 @@ class Nav2DRoomsEnv(gym.Env):
             if not success:
                 reward -= 2.0 / self.max_steps
         else:
-            curr_dist_heuristic = self._heuristic_dist_to_target(self._state, self._target)
-            self._cached_heuristic_dist = curr_dist_heuristic
-            curr_dist = np.linalg.norm(self._target - self._state)  # Euclidean for success/metrics
-            at_target = curr_dist < self.success_threshold
-            success = at_target
-            if self.wall_avoid:
-                success = success and not self._ever_hit_wall
             reward = wall_penalty_this_step
             # Prior particle visibility: update is_visited, set _target_seen_this_episode before reward
             # Target and particles only visible when in same room (walls block vision)
@@ -1711,8 +1872,9 @@ class Nav2DRoomsEnv(gym.Env):
                 view_range_sq = self.view_range ** 2
                 unseen_idx = [i for i in range(len(self._prior_is_visited)) if not self._prior_is_visited[i]]
                 for i in unseen_idx:
-                    if self._in_same_room(self._prior_particles[i], self._state):
-                        d = self._prior_particles[i] - self._state
+                    p_xy = self._prior_particles[i, :2]
+                    if self._in_same_room(p_xy, self._state):
+                        d = p_xy - self._state
                         if d[0] * d[0] + d[1] * d[1] < view_range_sq:
                             self._prior_is_visited[i] = True
                             reward += 5/ len(self._prior_particles)
@@ -1723,12 +1885,48 @@ class Nav2DRoomsEnv(gym.Env):
                     reward += 5/ len(self._prior_particles) * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
+
+            reward_target = self._active_nav_reward_target()
+            curr_dist_heuristic = self._heuristic_dist_to_target(self._state, reward_target)
+            self._cached_heuristic_dist = curr_dist_heuristic
+            curr_dist = np.linalg.norm(np.asarray(reward_target, dtype=np.float64) - self._state)
+
+            visible_hit_idx, visible_hit_dist = self._visible_location_hit()
+            color_goal_task = self._color_goal_task_enabled()
+            at_visible_location = (
+                color_goal_task
+                and visible_hit_dist <= VISIBLE_LOCATION_TERMINATION_RADIUS
+            )
+            if color_goal_task:
+                at_target = at_visible_location
+                success = (
+                    at_visible_location
+                    and self._target_seen_this_episode
+                    and visible_hit_idx == self._target_color_idx
+                )
+                if visible_hit_dist <= VISIBLE_LOCATION_WARN_RADIUS:
+                    reward += VISIBLE_LOCATION_WARN_PENALTY / self.max_steps
+                if at_visible_location and not success:
+                    reward += VISIBLE_LOCATION_WARN_PENALTY
+            else:
+                at_target = curr_dist < self.success_threshold
+                success = at_target
+            if self.wall_avoid:
+                success = success and not self._ever_hit_wall
+
             # Distance reward: waypoint progression potential or heuristic distance to target
-            if prev_waypoint_potential is not None:
+            if (
+                prev_waypoint_potential is not None
+                and not (color_goal_task and self._target_seen_this_episode)
+            ):
                 curr_waypoint_potential = self._compute_waypoint_potential(self._state, advance=True)
                 reward += prev_waypoint_potential - curr_waypoint_potential
             else:
-                reward += prev_dist - curr_dist_heuristic
+                if color_goal_task and self._target_seen_this_episode:
+                    prev_dist_for_reward = self._heuristic_dist_to_target(self._prev_state, reward_target)
+                else:
+                    prev_dist_for_reward = prev_dist
+                reward += prev_dist_for_reward - curr_dist_heuristic
             if success and not self._success_bonus_given:
                 reward += SUCCESS_BONUS
                 self._success_bonus_given = True
@@ -1790,7 +1988,12 @@ class Nav2DRoomsEnv(gym.Env):
         if self.is_manipulation:
             pose = np.concatenate([self._state, self._object_pos, self._target])
         else:
-            pose = np.concatenate([self._state, self._target])
+            planner_visible_target = (
+                self._true_visible_target
+                if self._true_visible_target is not None
+                else self._target
+            )
+            pose = np.concatenate([self._state, self._target, planner_visible_target])
         n_rooms = len(self.rooms)
         n_doors = len(self.doors)
         rooms_flat = np.array(
@@ -1814,6 +2017,18 @@ class Nav2DRoomsEnv(gym.Env):
             n_possible = len(self._possible_locations)
             possible_flat = np.array(self._possible_locations, dtype=np.float64).flatten()
             out.append(np.concatenate([[float(n_possible)], possible_flat]))
+        if self._visible_locations is not None and self._target_color_idx is not None:
+            n_visible = len(self._visible_locations)
+            visible_flat = np.array(self._visible_locations, dtype=np.float64).flatten()
+            out.append(
+                np.concatenate(
+                    [
+                        [float(n_visible)],
+                        visible_flat,
+                        [float(self._target_color_idx)],
+                    ]
+                )
+            )
         if not self.is_manipulation and self.num_obstacles > 0 and self._obstacle_positions:
             n_obs = len(self._obstacle_positions)
             obs_flat = np.concatenate([p.reshape(2) for p in self._obstacle_positions])
@@ -1985,6 +2200,8 @@ class Nav2DRoomsEnv(gym.Env):
         def _at_target():
             if self.is_manipulation:
                 return float(np.linalg.norm(self._target - self._object_pos)) < thresh
+            if self._color_goal_task_enabled() and self._target_seen_this_episode:
+                return float(np.linalg.norm(self._true_visible_target - self._state)) < thresh
             return float(np.linalg.norm(self._target - self._state)) < thresh
 
         def _in_other_room(prev_state):
@@ -2020,18 +2237,41 @@ class Nav2DRoomsEnv(gym.Env):
                 "post": lambda prev_hl_param, prev_state, hl_param, task_object=None: _no_wall_collision() and _displacement_matches_proposed(prev_hl_param, prev_state, hl_param),
             },
             "nav_to_certain_targ": {
-                "pre": lambda hl_param, task_object=None: self._target_seen_this_episode and self._in_same_room(self._state, self._target),
+                "pre": lambda hl_param, task_object=None: self._target_seen_this_episode
+                and self._in_same_room(
+                    self._state,
+                    self._true_visible_target if self._color_goal_task_enabled() else self._target,
+                ),
                 "post": lambda prev_hl_param, prev_state, hl_param, task_object=None: _no_wall_collision() and _at_target(),
             },
         }
         self.reset_wall_change_since_task_change()
         return cond
 
+    @staticmethod
+    def _nav_state_has_visible_target_pose(state):
+        """Detect nav state layout [robot, hidden_target, visible_target, map...]."""
+        state = np.asarray(state, dtype=np.float64)
+        if len(state) < 8:
+            return False
+        n_rooms = state[6]
+        n_doors = state[7]
+        if abs(n_rooms - round(n_rooms)) > 1e-6 or abs(n_doors - round(n_doors)) > 1e-6:
+            return False
+        n_rooms = int(round(n_rooms))
+        n_doors = int(round(n_doors))
+        if n_rooms <= 0 or n_rooms > 50 or n_doors < 0 or n_doors > 100:
+            return False
+        return len(state) >= 8 + n_rooms * 4 + n_doors * 4
+
     def reset_to_state(self, state):
         """Reset to a specific state. If state includes map (rooms, doors), restores map too.
         Accepts short state [robot, object?, target] or full state with map appended."""
         state = np.asarray(state, dtype=np.float64)
-        pose_len = 6 if self.is_manipulation else 4
+        if self.is_manipulation:
+            pose_len = 6
+        else:
+            pose_len = 6 if self._nav_state_has_visible_target_pose(state) else 4
         pose = state[:pose_len]
         self._state = pose[:2].copy()
         if self.is_manipulation:
@@ -2039,6 +2279,8 @@ class Nav2DRoomsEnv(gym.Env):
             self._target = pose[4:6].copy()
         else:
             self._target = pose[2:4].copy()
+            if pose_len >= 6:
+                self._true_visible_target = pose[4:6].copy()
         self._prev_state = self._state.copy()
         self._step_count = 0
         self._ever_succeeded = False
@@ -2061,6 +2303,11 @@ class Nav2DRoomsEnv(gym.Env):
             self._holding_obstacle_idx = None
             self._obstacle_positions = []
         self._possible_locations = None
+        self._visible_locations = None
+        self._visible_location_colors = None
+        self._target_color_idx = None
+        if pose_len < 6:
+            self._true_visible_target = None
 
         map_end = pose_len
         if len(state) >= pose_len + 2:
@@ -2100,21 +2347,53 @@ class Nav2DRoomsEnv(gym.Env):
                 self._screen_full = None
                 self._clear_render_caches()
 
-            # Prior particles and is_visited (unseen_targ mode; from get_state)
+            # Prior particles and is_visited (unseen_targ mode; from get_state).
+            # New episodes store x,y,color_idx; accept older x,y states as well.
             prior_end = map_end
             if self.unseen_targ and len(state) >= map_end + 1:
                 n_prior = int(state[map_end])
-                prior_len = 1 + n_prior * 2 + n_prior
-                if n_prior > 0 and len(state) >= map_end + prior_len:
-                    prior_flat = state[map_end + 1 : map_end + 1 + n_prior * 2]
-                    is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
-                    self._prior_particles = prior_flat.reshape(n_prior, 2).copy()
+                for particle_dim in (3, 2):
+                    prior_len = 1 + n_prior * particle_dim + n_prior
+                    if n_prior <= 0 or len(state) < map_end + prior_len:
+                        continue
+                    candidate_end = map_end + prior_len
+                    plausible_suffix = True
+                    if len(state) >= candidate_end + 1:
+                        n_possible_candidate = int(state[candidate_end])
+                        possible_len = 1 + n_possible_candidate * 2
+                        plausible_suffix = (
+                            n_possible_candidate >= 0
+                            and len(state) >= candidate_end + possible_len
+                        )
+                    if not plausible_suffix:
+                        continue
+                    prior_flat = state[
+                        map_end + 1 : map_end + 1 + n_prior * particle_dim
+                    ]
+                    is_visited_flat = state[
+                        map_end + 1 + n_prior * particle_dim : map_end + prior_len
+                    ]
+                    if not np.all(
+                        (is_visited_flat >= -1e-6) & (is_visited_flat <= 1.0 + 1e-6)
+                    ):
+                        continue
+                    self._prior_particles = prior_flat.reshape(n_prior, particle_dim).copy()
+                    if particle_dim == 2:
+                        if self._np_random is None:
+                            self._np_random = np.random.default_rng()
+                        colors = self._np_random.integers(
+                            0, NUM_VISIBLE_COLOR_LOCATIONS, size=(n_prior, 1)
+                        )
+                        self._prior_particles = np.concatenate(
+                            [self._prior_particles, colors.astype(np.float64)], axis=1
+                        )
                     self._prior_is_visited = [bool(v > 0.5) for v in is_visited_flat]
                     self._target_seen_this_episode = all(self._prior_is_visited)
                     self._clear_render_caches()
-                    prior_end = map_end + prior_len
+                    prior_end = candidate_end
+                    break
             # Possible locations (when target unseen; from get_state)
-            if self.unseen_targ and len(state) >= prior_end + 1:
+            if (not self.is_manipulation) and self.unseen_targ and len(state) >= prior_end + 1:
                 n_possible = int(state[prior_end])
                 possible_len = 1 + n_possible * 2
                 if n_possible > 0 and len(state) >= prior_end + possible_len:
@@ -2122,6 +2401,27 @@ class Nav2DRoomsEnv(gym.Env):
                     self._possible_locations = [
                         tuple(possible_flat[i * 2 : (i + 1) * 2]) for i in range(n_possible)
                     ]
+                    prior_end = prior_end + possible_len
+            # Visible colored locations: [n_visible, xy..., target_color_idx].
+            if self.unseen_targ and len(state) >= prior_end + 1:
+                n_visible = int(state[prior_end])
+                visible_len = 1 + n_visible * 2 + 1
+                if n_visible > 0 and len(state) >= prior_end + visible_len:
+                    visible_flat = state[prior_end + 1 : prior_end + 1 + n_visible * 2]
+                    self._visible_locations = [
+                        np.array(
+                            [visible_flat[i * 2], visible_flat[i * 2 + 1]],
+                            dtype=np.float64,
+                        )
+                        for i in range(n_visible)
+                    ]
+                    self._target_color_idx = int(state[prior_end + 1 + n_visible * 2])
+                    if 0 <= self._target_color_idx < len(self._visible_locations):
+                        self._true_visible_target = self._visible_locations[self._target_color_idx].copy()
+                    if self._np_random is None:
+                        self._np_random = np.random.default_rng()
+                    self._visible_location_colors = self._sample_visible_location_colors()
+                    prior_end = prior_end + visible_len
             # Obstacles (manipulation only, after map; when prior not present)
             elif self.is_manipulation and len(state) >= map_end + 1:
                 n_obs = int(state[map_end])
@@ -2155,7 +2455,7 @@ class Nav2DRoomsEnv(gym.Env):
     def nav_obstacle_positions_from_state_vector(state, unseen_targ):
         """Parse immovable nav obstacle positions from suffix of get_state (after map / optional belief)."""
         state = np.asarray(state, dtype=np.float64)
-        pose_len = 4
+        pose_len = 6 if Nav2DRoomsEnv._nav_state_has_visible_target_pose(state) else 4
         if len(state) < pose_len + 2:
             return []
         n_rooms = int(state[pose_len])
@@ -2167,14 +2467,30 @@ class Nav2DRoomsEnv(gym.Env):
         if unseen_targ:
             if len(state) >= map_end + 1:
                 n_prior = int(state[map_end])
-                prior_len = 1 + n_prior * 2 + n_prior
-                if len(state) >= map_end + prior_len:
-                    layout_end = map_end + prior_len
+                for particle_dim in (3, 2):
+                    prior_len = 1 + n_prior * particle_dim + n_prior
+                    if len(state) >= map_end + prior_len:
+                        is_visited_start = map_end + 1 + n_prior * particle_dim
+                        is_visited_flat = state[is_visited_start : map_end + prior_len]
+                        if not np.all(
+                            (is_visited_flat >= -1e-6)
+                            & (is_visited_flat <= 1.0 + 1e-6)
+                        ):
+                            continue
+                        layout_end = map_end + prior_len
+                        break
             if len(state) >= layout_end + 1:
                 n_possible = int(state[layout_end])
                 possible_len = 1 + n_possible * 2
                 if len(state) >= layout_end + possible_len:
                     layout_end = layout_end + possible_len
+            if len(state) >= layout_end + 1:
+                n_visible = int(state[layout_end])
+                visible_len = 1 + n_visible * 2 + 1
+                if n_visible > 0 and len(state) >= layout_end + visible_len:
+                    color_idx = int(state[layout_end + 1 + n_visible * 2])
+                    if 0 <= color_idx < n_visible:
+                        layout_end = layout_end + visible_len
         if len(state) <= layout_end:
             return []
         n_obs = int(state[layout_end])
@@ -2334,6 +2650,32 @@ class Nav2DRoomsEnv(gym.Env):
             cx, cy = int(center[0]), int(center[1])
             screen.blit(brush, (cx - r - 1, cy - r - 1))
 
+    def _target_render_color(self):
+        if (
+            self._visible_location_colors is not None
+            and self._target_color_idx is not None
+            and 0 <= self._target_color_idx < len(self._visible_location_colors)
+        ):
+            return self._visible_location_colors[self._target_color_idx]
+        return (200, 40, 40)
+
+    def _draw_visible_locations_on_surface(self, screen, world_to_pixel_fn, size=None, view_bounds=None):
+        """Draw the final colored goal locations, independent of hidden-target particles."""
+        import pygame
+        if not self._visible_locations or not self._visible_location_colors:
+            return
+        r = max(3, (size if size is not None else self.img_size) // 16)
+        for loc, color in zip(self._visible_locations, self._visible_location_colors):
+            pos = np.asarray(loc, dtype=np.float64).flatten()[:2]
+            if view_bounds is not None:
+                (vx_lo, vy_lo), (vx_hi, vy_hi) = view_bounds
+                if not (vx_lo <= pos[0] <= vx_hi and vy_lo <= pos[1] <= vy_hi):
+                    continue
+            pt = world_to_pixel_fn(pos)
+            pygame.draw.circle(screen, (35, 35, 40), (pt[0] + 1, pt[1] + 1), r + 1)
+            pygame.draw.circle(screen, color, pt, r)
+            pygame.draw.circle(screen, (255, 255, 255), pt, max(2, r * 2 // 3), 1)
+
     def _build_ego_static_surface(self, sx, room):
         """Build static layer for ego map (rooms, walls, prior). Cached per (sx, room_idx)."""
         _ensure_pygame()
@@ -2422,6 +2764,8 @@ class Nav2DRoomsEnv(gym.Env):
             self._ego_static_cache[cache_key] = self._build_ego_static_surface(sx, room)
         screen.blit(self._ego_static_cache[cache_key], (0, 0))
 
+        self._draw_visible_locations_on_surface(screen, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
+
         # Target (only when in same room and within view_range - walls block vision)
         r = max(3, sx // 16)
         if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
@@ -2431,9 +2775,10 @@ class Nav2DRoomsEnv(gym.Env):
                 pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
                 pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
             else:
-                pygame.draw.circle(screen, (200, 40, 40), pt, r)
+                target_color = self._target_render_color()
+                pygame.draw.circle(screen, target_color, pt, r)
                 pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
+                pygame.draw.circle(screen, target_color, pt, max(1, r // 3))
 
         # Robot position in room (agent moves within fixed room view)
         pr = ego_pixel(self._state)
@@ -2656,16 +3001,18 @@ class Nav2DRoomsEnv(gym.Env):
         view_hi = (MAP_CENTER + half_extent, MAP_CENTER + half_extent)
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(screen, full_pixel, size=sx, view_bounds=None)
-        if not self.unseen_targ and self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
+        self._draw_visible_locations_on_surface(screen, full_pixel, size=sx, view_bounds=None)
+        if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
             pt = full_pixel(self._target)
             if self.is_manipulation:
                 pygame.draw.circle(screen, (40, 180, 40), pt, r)
                 pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
                 pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
             else:
-                pygame.draw.circle(screen, (200, 40, 40), pt, r)
+                target_color = self._target_render_color()
+                pygame.draw.circle(screen, target_color, pt, r)
                 pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-                pygame.draw.circle(screen, (255, 0, 0), pt, max(1, r // 3))
+                pygame.draw.circle(screen, target_color, pt, max(1, r // 3))
 
         return _surface_to_array(screen)
 
