@@ -833,7 +833,7 @@ class Nav2DRoomsEnv(gym.Env):
         procgen_map_minnum=None,
         procgen_map_maxnum=None,
         procgen_guarantee_room_count=False,
-        max_steps=300,
+        max_steps=250,
         view_range=2.0,
         img_size=128,
         obs_size=128,
@@ -1946,16 +1946,20 @@ class Nav2DRoomsEnv(gym.Env):
                 and visible_hit_dist <= VISIBLE_LOCATION_TERMINATION_RADIUS
             )
             if color_goal_task:
-                at_target = at_visible_location
+                at_target = (
+                    at_visible_location
+                    and visible_hit_idx == self._target_color_idx
+                )
                 success = (
                     at_visible_location
                     and self._target_seen_this_episode
                     and visible_hit_idx == self._target_color_idx
                 )
-                if visible_hit_dist <= VISIBLE_LOCATION_WARN_RADIUS:
-                    reward += VISIBLE_LOCATION_WARN_PENALTY / self.max_steps
-                if at_visible_location and not success:
-                    reward += VISIBLE_LOCATION_WARN_PENALTY
+                if visible_hit_idx == self._target_color_idx:
+                    if visible_hit_dist <= VISIBLE_LOCATION_WARN_RADIUS:
+                        reward += VISIBLE_LOCATION_WARN_PENALTY / self.max_steps
+                    if at_visible_location and not success:
+                        reward += VISIBLE_LOCATION_WARN_PENALTY
             else:
                 at_target = curr_dist < self.success_threshold
                 success = at_target
@@ -3123,7 +3127,7 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             movement_step_size=0.3,
             wall_avoid=True,
             img_size=128,
-            max_steps=150,
+            max_steps=250,
             **kwargs,
         )
 
@@ -3158,7 +3162,7 @@ class Nav2DRoomsEnv3To6Room4ObsWallAvoid(Nav2DRoomsEnv):
             wall_avoid=True,
             num_obstacles=2,
             img_size=128,
-            max_steps=150,
+            max_steps=250,
             **kwargs,
         )
 
