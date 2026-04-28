@@ -15,10 +15,10 @@ import numpy as np
 from opentamp.minimal_tamp.belief_domain_logic_pop import logic_pop_belief_domain
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 
-DEBUG = False
-MAX_REFINE_STEPS = 10
-MAX_SAMPLES_SINGLE_ACTION = 10
-MAX_SAMPLES_BEFORE_BACKTRACK = 5
+DEBUG = True
+MAX_SAMPLES_SINGLE_ACTION = 2
+MAX_SAMPLES_BEFORE_BACKTRACK = 2
+MAX_REPLAN_ATTEMPTS = 5
 
 class Node:
     def __init__(self, plan, abstract_state, pln_ctx, custom_plan_logic, alpha = 0.0, beta = 0.0, epsilon = 1, start_act=0):
@@ -306,7 +306,7 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
     queue = []  # Priority queue
     heapq.heappush(queue, (root_node.heuristic, root_node))
     num_refine_steps = 0
-    while queue and num_refine_steps < MAX_REFINE_STEPS:
+    while queue and num_refine_steps < MAX_REPLAN_ATTEMPTS:
         node = heapq.heappop(queue)[1]
         outcome = node.next_outcome()
         if outcome is None:
@@ -318,6 +318,8 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
                 print('Plan solved!')
             return plan, pln_ctx
         else:
+            if DEBUG:
+                print('Failed to refine action!')
             node.record_failure(fail_step, failure_info)
             heapq.heappush(queue, (node.heuristic, node))
             new_abstract_state = update_state_with_failure(failure_info)
@@ -341,7 +343,8 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
                     heapq.heappush(queue, (child_node.heuristic, child_node))
         num_refine_steps += 1
     print('No plan found')
-    breakpoint()
+    if DEBUG:
+        breakpoint()
     return None, pln_ctx
 
 def read_plan_from_files(meta_file_path, acts_file_path, problem_file_path, custom_plan_logic, pln_ctx):
