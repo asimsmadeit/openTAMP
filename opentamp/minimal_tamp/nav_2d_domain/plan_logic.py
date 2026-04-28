@@ -3,7 +3,7 @@ Planning domain elements for the 2D navigation environment (nav_2d_rooms).
 """
 import numpy as np
 
-from opentamp.envs.nav_2d_rooms_env import _compute_walls_and_door_connections
+from opentamp.envs.nav_2d_rooms_env import Nav2DRoomsEnv, _compute_walls_and_door_connections
 from opentamp.minimal_tamp.custom_plan_logic import AbstractCustomPlanLogic
 
 
@@ -26,6 +26,8 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     """Create TestSpenPlnCtx from env state."""
     x0 = env.get_state()
     pln_ctx = TestSpenPlnCtx(x0)
+    pln_ctx.unseen_targ = getattr(env, "unseen_targ", False)
+    pln_ctx._doors_blocked = getattr(env, "_doors_blocked", set())
     if acts is not None:
         pln_ctx.acts = acts
     env.pln_ctx = pln_ctx
@@ -39,13 +41,21 @@ def _parse_rooms_doors_from_state(state):
     Returns (pose_len, rooms, doors, door_connections).
     """
     state = np.asarray(state, dtype=np.float64)
-    # Infer pose_len: nav=4, manipulation=6
-    pose_len = 4
-    if len(state) >= 8:
-        n_at_4 = int(state[4])
-        n_at_6 = int(state[6]) if len(state) >= 8 else -1
-        if 0 <= n_at_6 <= 50 and (n_at_4 < 0 or n_at_4 > 50):
-            pose_len = 6
+    def _valid_layout(candidate_pose_len):
+        if len(state) < candidate_pose_len + 2:
+            return False
+        n_rooms_f = state[candidate_pose_len]
+        n_doors_f = state[candidate_pose_len + 1]
+        if abs(n_rooms_f - round(n_rooms_f)) > 1e-6 or abs(n_doors_f - round(n_doors_f)) > 1e-6:
+            return False
+        n_rooms_i = int(round(n_rooms_f))
+        n_doors_i = int(round(n_doors_f))
+        if n_rooms_i <= 0 or n_rooms_i > 50 or n_doors_i < 0 or n_doors_i > 100:
+            return False
+        return len(state) >= candidate_pose_len + 2 + n_rooms_i * 4 + n_doors_i * 4
+
+    # Infer pose_len: nav legacy=4, nav color task/manipulation=6.
+    pose_len = 6 if _valid_layout(6) else 4
     if len(state) < pose_len + 2:
         return pose_len, [], [], []
 
@@ -88,6 +98,55 @@ def _point_to_room_name(point, rooms):
     return None
 
 
+def door_blocked_name_if_room_change_not_completed(env, plan, a_num):
+    """If rollout failed on navigate_to_other_room and robot never entered the other room, return door param name."""
+    if env is None or a_num >= len(plan.actions):
+        return None
+    act = plan.actions[a_num]
+    if act.name != "navigate_to_other_room":
+        return None
+    _, rooms, _, _ = _parse_rooms_doors_from_state(env.get_state())
+    if not rooms:
+        return None
+    robot = np.asarray(env._state, dtype=np.float64).flatten()[:2]
+    rname = _point_to_room_name(robot, rooms)
+    start_room = act.params[1].name
+    other_room = act.params[2].name
+    door = act.params[3]
+    if rname == start_room and rname != other_room:
+        return door.name
+    return None
+
+
+def apply_door_blocked_on_nav_failure(fail_info, pln_ctx, plan, a_num, env):
+    """Add DoorIsBlocked to symbolic failure state when a room-change attempt never left the start room."""
+    dn = door_blocked_name_if_room_change_not_completed(env, plan, a_num)
+    if dn is None:
+        return fail_info
+    if not hasattr(env, "_doors_blocked"):
+        env._doors_blocked = set()
+    env._doors_blocked.add(dn)
+    pln_ctx._doors_blocked = env._doors_blocked
+    schema = plan.domain.pred_schemas.get("DoorIsBlocked")
+    if schema is None or dn not in plan.params:
+        return fail_info
+    pred = schema.pred_class(
+        name="door_blocked_state",
+        params=[plan.params[dn]],
+        expected_param_types=schema.expected_params,
+        env=pln_ctx,
+    )
+    fail_info.append(
+        {
+            "pred": pred,
+            "negated": False,
+            "active_timesteps": (a_num, a_num),
+            "hl_info": "hl_state",
+        }
+    )
+    return fail_info
+
+
 class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
     """Custom plan logic for nav_2d: uses defaults except populate_problem_file for rooms/doors."""
 
@@ -118,12 +177,22 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
 
         # Remove existing Room, Door, VantagePoint, RobotInRoom, TargetInRoom, DoorConnectsRooms, DoorConnectsVantages, VantageInRoom
         init_objs = problem_file.setdefault("init_objs", [])
-        init_objs[:] = [o for o in init_objs if o.get("type") not in ("Room", "Door", "VantagePoint")]
+        init_objs[:] = [
+            o for o in init_objs if o.get("type") not in ("Room", "Door", "VantagePoint", "Obstacle")
+        ]
         preds = problem_file.setdefault("init_preds", [])
         preds[:] = [
             p
             for p in preds
-            if p.get("type") not in ("DoorConnectsRooms", "DoorConnectsVantages", "RobotInRoom", "TargetInRoom", "VantageInRoom")
+            if p.get("type")
+            not in (
+                "DoorConnectsRooms",
+                "DoorConnectsVantages",
+                "RobotInRoom",
+                "TargetInRoom",
+                "VantageInRoom",
+                "DoorIsBlocked",
+            )
         ]
 
         # Add Room objects: room1, room2, ...
@@ -187,6 +256,8 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
                 v_rb = vp_b_name if room_a == ra else vp_a_name
                 preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_ra, v_rb]})
                 preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_rb, v_ra]})
+            if door_name in getattr(pln_ctx, "_doors_blocked", set()):
+                preds.append({"type": "DoorIsBlocked", "args": [door_name]})
 
         # Add RobotInRoom and TargetInRoom from initial state
         rob_pos = state[:2]
@@ -197,6 +268,21 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
             preds.append({"type": "RobotInRoom", "args": ["rob", rob_room]})
         if targ_room:
             preds.append({"type": "TargetInRoom", "args": ["ml_targ", targ_room]})
+
+        obs_positions = Nav2DRoomsEnv.nav_obstacle_positions_from_state_vector(
+            state, unseen_targ=getattr(pln_ctx, "unseen_targ", False)
+        )
+        for i, op in enumerate(obs_positions):
+            init_objs.append(
+                {
+                    "name": f"obs_{i + 1}",
+                    "type": "Obstacle",
+                    "value": op.tolist(),
+                }
+            )
+
+    def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num, env=None):
+        return apply_door_blocked_on_nav_failure(fail_info, pln_ctx, plan, a_num, env)
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
         """Convert planned pose trajectory to low-level [dx, dy] actions for nav_2d env.

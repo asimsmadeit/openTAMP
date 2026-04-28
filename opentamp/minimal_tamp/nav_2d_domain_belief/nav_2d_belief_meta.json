@@ -9,6 +9,7 @@
   "types": [
     "Robot",
     "Target",
+    "Obstacle",
     "Room",
     "Door",
     "VantagePoint"
@@ -18,6 +19,10 @@
       "pose": "Vector2d"
     },
     "Target": {
+      "value": "Vector2d",
+      "color_loc": "Vector2d"
+    },
+    "Obstacle": {
       "value": "Vector2d"
     },
     "Room": {
@@ -36,6 +41,10 @@
     "IsMP": [
       "Robot"
     ],
+    "RobotClearOfObstacle": [
+      "Robot",
+      "Obstacle"
+    ],
     "RobotAtTarget": [
       "Robot",
       "Target"
@@ -45,6 +54,10 @@
       "Room"
     ],
     "TargetInRoom": [
+      "Target",
+      "Room"
+    ],
+    "TargetColorLocInRoom": [
       "Target",
       "Room"
     ],
@@ -66,6 +79,13 @@
       "Robot",
       "VantagePoint"
     ],
+    "RobotAtVantageApprox": [
+      "Robot",
+      "VantagePoint"
+    ],
+    "DoorIsBlocked": [
+      "Door"
+    ],
     "RobotNearVantage": [
       "Robot",
       "VantagePoint",
@@ -78,7 +98,14 @@
     "CertainTargLoc": [
       "Target"
     ],
+    "TargetColorKnown": [
+      "Target"
+    ],
     "RobotAtCertainTarget": [
+      "Robot",
+      "Target"
+    ],
+    "RobotAtCertainColorLoc": [
       "Robot",
       "Target"
     ]

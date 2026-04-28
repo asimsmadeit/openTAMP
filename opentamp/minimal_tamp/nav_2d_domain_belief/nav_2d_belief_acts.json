@@ -13,7 +13,16 @@
     "eff": [
       {"type": "RobotAtTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
       {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]},
-      {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [19, 18]}
+      {
+        "forall": ["?obs", "Obstacle"],
+        "pred": {
+          "type": "RobotClearOfObstacle",
+          "args": ["?robot", "?obs"],
+          "active_timesteps": [0, 18]
+        }
+      },
+      {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [19, 18]},
+      {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [19, 18]}
     ],
     "param_groups": [
       {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
@@ -28,8 +37,9 @@
     "horizon": 20,
     "pre": [
       {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [0, 0]},
+      {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [0, 0]},
       {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0]},
-      {"type": "TargetInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0]}
+      {"type": "TargetColorLocInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0]}
     ],
     "eff": [
       {"type": "RobotAtCertainTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
@@ -46,7 +56,8 @@
       ["?other_room", "Room"],
       ["?door", "Door"],
       ["?vantage_room", "VantagePoint"],
-      ["?vantage_other", "VantagePoint"]
+      ["?vantage_other", "VantagePoint"],
+      ["?target", "Target"]
     ],
     "horizon": 20,
     "pre": [
@@ -63,8 +74,16 @@
       {"type": "~RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [15, 19]},
       {"type": "RobotInRoom", "args": ["?robot", "?other_room"], "active_timesteps": [15, 19]},
       {"type": "~RobotNearVantage", "args": ["?robot", "?vantage_room", "?vantage_other"], "active_timesteps": [19, 19]},
-      {"type": "RobotAtVantage", "args": ["?robot", "?vantage_other"], "active_timesteps": [19, 19]},
-      {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
+      {"type": "RobotAtVantageApprox", "args": ["?robot", "?vantage_other"], "active_timesteps": [19, 19]},
+      {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]},
+      {
+        "forall": ["?obs", "Obstacle"],
+        "pred": {
+          "type": "RobotClearOfObstacle",
+          "args": ["?robot", "?obs"],
+          "active_timesteps": [0, 18]
+        }
+      }
     ],
     "param_groups": [
       {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}

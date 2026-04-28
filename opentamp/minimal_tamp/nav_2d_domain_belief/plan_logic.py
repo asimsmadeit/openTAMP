@@ -10,10 +10,12 @@ from opentamp.minimal_tamp.nav_2d_domain.plan_logic import (
     Nav2DCustomPlanLogic,
     _parse_rooms_doors_from_state,
     _point_to_room_name,
+    apply_door_blocked_on_nav_failure,
 )
 
 # Match Nav2DRoomsEnv default view_range for same-room + radius visibility.
 VIEW_RANGE = 2.0
+CERTAINTY_GRID_SIZE = 0.25
 
 
 def _in_same_room_points(p1, p2, rooms):
@@ -82,6 +84,156 @@ def _map_diagonal_from_state(state):
     return float(np.linalg.norm(np.array(all_hi) - np.array(all_lo)))
 
 
+def _prior_layout_from_state(state):
+    """Return (map_end, n_prior, particle_dim, prior_end) for 2D or 3D particle state."""
+    state = np.asarray(state, dtype=np.float64)
+    pose_len, rooms, _, _ = _parse_rooms_doors_from_state(state)
+    if len(state) < pose_len + 2 or not rooms:
+        return None
+    n_rooms = int(state[pose_len])
+    n_doors = int(state[pose_len + 1])
+    map_end = pose_len + 2 + n_rooms * 4 + n_doors * 4
+    if len(state) < map_end + 1:
+        return None
+    n_prior = int(state[map_end])
+    if n_prior <= 0:
+        return None
+
+    for particle_dim in (3, 2):
+        prior_len = 1 + n_prior * particle_dim + n_prior
+        prior_end = map_end + prior_len
+        if len(state) < prior_end:
+            continue
+        is_visited_start = map_end + 1 + n_prior * particle_dim
+        is_visited_flat = state[is_visited_start:prior_end]
+        if len(is_visited_flat) != n_prior:
+            continue
+        if not np.all((is_visited_flat >= -1e-6) & (is_visited_flat <= 1.0 + 1e-6)):
+            continue
+        return map_end, n_prior, particle_dim, prior_end
+    return None
+
+
+def _possible_layout_from_state(state):
+    """Return (possible_start, n_possible, possible_end) after the prior block."""
+    state = np.asarray(state, dtype=np.float64)
+    prior_layout = _prior_layout_from_state(state)
+    if prior_layout is None:
+        return None
+    possible_start = prior_layout[3]
+    if len(state) < possible_start + 1:
+        return None
+    n_possible = int(state[possible_start])
+    possible_len = 1 + n_possible * 2
+    possible_end = possible_start + possible_len
+    if n_possible <= 0 or len(state) < possible_end:
+        return None
+    return possible_start, n_possible, possible_end
+
+
+def _visible_layout_from_state(state):
+    """Return (visible_start, n_visible, visible_end) for colored visible locations."""
+    state = np.asarray(state, dtype=np.float64)
+    possible_layout = _possible_layout_from_state(state)
+    if possible_layout is None:
+        return None
+    visible_start = possible_layout[2]
+    if len(state) < visible_start + 1:
+        return None
+    n_visible = int(state[visible_start])
+    visible_len = 1 + n_visible * 2 + 1
+    visible_end = visible_start + visible_len
+    if n_visible <= 0 or len(state) < visible_end:
+        return None
+    color_idx = int(state[visible_start + 1 + n_visible * 2])
+    if not (0 <= color_idx < n_visible):
+        return None
+    return visible_start, n_visible, visible_end
+
+
+def _extract_visible_locations_from_state(state):
+    """Extract colored visible target locations as a list of (x, y)."""
+    state = np.asarray(state, dtype=np.float64)
+    layout = _visible_layout_from_state(state)
+    if layout is None:
+        return None
+    visible_start, n_visible, _ = layout
+    visible_flat = state[visible_start + 1 : visible_start + 1 + n_visible * 2]
+    return [
+        np.array([visible_flat[i * 2], visible_flat[i * 2 + 1]], dtype=np.float64)
+        for i in range(n_visible)
+    ]
+
+
+def _extract_target_color_idx_from_state(state):
+    """Extract the hidden target's color index, if serialized by the Gym env."""
+    state = np.asarray(state, dtype=np.float64)
+    layout = _visible_layout_from_state(state)
+    if layout is None:
+        return None
+    visible_start, n_visible, _ = layout
+    return int(state[visible_start + 1 + n_visible * 2])
+
+
+def _hidden_target_from_state(state):
+    """Hidden target coordinate used for exploration."""
+    state = np.asarray(state, dtype=np.float64)
+    return state[2:4].copy() if len(state) >= 4 else None
+
+
+def _true_visible_target_from_state(state):
+    """The visible location matching the hidden target's color."""
+    state = np.asarray(state, dtype=np.float64)
+    pose_len, _, _, _ = _parse_rooms_doors_from_state(state)
+    if pose_len >= 6 and len(state) >= 6:
+        return state[4:6].copy()
+    visible_locations = _extract_visible_locations_from_state(state)
+    color_idx = _extract_target_color_idx_from_state(state)
+    if visible_locations is None or color_idx is None:
+        return None
+    if 0 <= color_idx < len(visible_locations):
+        return visible_locations[color_idx].copy()
+    return None
+
+
+def _set_plan_target_value(plan, value):
+    """Set the single symbolic Target object's numeric value across its full horizon."""
+    if plan is None or "ml_targ" not in plan.params or value is None:
+        return
+    value = np.asarray(value, dtype=np.float64).flatten()[:2]
+    targ = plan.params["ml_targ"]
+    if not hasattr(targ, "value") or not hasattr(targ, "color_loc"):
+        return
+    if targ.value.ndim == 1:
+        targ.value[:] = value
+    else:
+        targ.value[:, :] = value.reshape(2, 1)
+    
+def _set_plan_target_color_loc_value(plan, value):
+    """Set the single symbolic Target object's numeric color location across its full horizon."""
+    if plan is None or "ml_targ" not in plan.params or value is None:
+        return
+    value = np.asarray(value, dtype=np.float64).flatten()[:2]
+    targ = plan.params["ml_targ"]
+    if not hasattr(targ, "color_loc") or targ.color_loc.ndim == 1:
+        return
+    if targ.color_loc.ndim == 1:
+        targ.color_loc[:] = value
+    else:
+        targ.color_loc[:, :] = value.reshape(2, 1)
+
+
+def _belief_is_certain(belief):
+    """True when the belief has collapsed enough to reveal the target color."""
+    if belief is None or len(belief) == 0:
+        return False
+    belief = np.asarray(belief, dtype=np.float64)
+    return (
+        float(np.max(belief[:, 0]) - np.min(belief[:, 0])) <= CERTAINTY_GRID_SIZE
+        and float(np.max(belief[:, 1]) - np.min(belief[:, 1])) <= CERTAINTY_GRID_SIZE
+    )
+
+
 def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     """Call Nav2DRoomsEnv.ml_targ_from_belief with parsed state. Plan_logic entry point."""
     _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
@@ -90,13 +242,19 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     is_visited = _extract_prior_is_visited_from_state(state)
     visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
     possible_locations = _extract_possible_locations_from_state(state)
-    target_seen = is_visited is not None and len(is_visited) > 0 and all(is_visited)
+    target_seen = (
+        (is_visited is not None and len(is_visited) > 0 and all(is_visited))
+        or _belief_is_certain(belief)
+    )
+    true_visible_target = _true_visible_target_from_state(state)
+   
     if target_seen:
         possible_locations = None
     true_target = state[2:4].copy() if len(state) >= 4 else None
     prior_is_visited = None
     if is_visited is not None and belief is not None and len(is_visited) == len(belief):
         prior_is_visited = is_visited
+    visible_locs = _extract_visible_locations_from_state(state)
     return Nav2DRoomsEnv.ml_targ_from_belief(
         belief, robot_pos, rooms, doors, door_connections, map_diag, last_move,
         visited_room_indices=visited_room_indices,
@@ -104,47 +262,33 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
         target_seen=target_seen,
         true_target=true_target,
         prior_is_visited=prior_is_visited,
+        visible_locations=visible_locs,
     )
 
 
 def _extract_belief_from_state(state):
     """Extract prior particles (belief) from full nav_2d state."""
     state = np.asarray(state, dtype=np.float64)
-    pose_len = 4
-    if len(state) < pose_len + 2:
-        return None
-    _, rooms, doors, _ = _parse_rooms_doors_from_state(state)
+    _, rooms, _, _ = _parse_rooms_doors_from_state(state)
     if not rooms:
         return None
-    map_start = pose_len + 2
-    n_rooms = int(state[pose_len])
-    n_doors = int(state[pose_len + 1])
-    map_end = map_start + n_rooms * 4 + n_doors * 4
-    if len(state) < map_end + 1:
+    prior_layout = _prior_layout_from_state(state)
+    if prior_layout is None:
         return None
-    n_prior = int(state[map_end])
-    if n_prior <= 0 or len(state) < map_end + 1 + n_prior * 2:
-        return None
-    prior_flat = state[map_end + 1 : map_end + 1 + n_prior * 2]
-    return prior_flat.reshape(n_prior, 2).copy()
+    map_end, n_prior, particle_dim, _ = prior_layout
+    prior_flat = state[map_end + 1 : map_end + 1 + n_prior * particle_dim]
+    return prior_flat.reshape(n_prior, particle_dim).copy()
 
 
 def _extract_prior_is_visited_from_state(state):
     """Extract is_visited flags for prior particles from full nav_2d state.
     Returns list of bool (True=visited) or None if not present."""
     state = np.asarray(state, dtype=np.float64)
-    pose_len = 4
-    if len(state) < pose_len + 2:
+    prior_layout = _prior_layout_from_state(state)
+    if prior_layout is None:
         return None
-    map_start = pose_len + 2
-    n_rooms = int(state[pose_len])
-    n_doors = int(state[pose_len + 1])
-    map_end = map_start + n_rooms * 4 + n_doors * 4
-    n_prior = int(state[map_end]) if len(state) > map_end else 0
-    prior_len = 1 + n_prior * 2 + n_prior
-    if n_prior <= 0 or len(state) < map_end + prior_len:
-        return None
-    is_visited_flat = state[map_end + 1 + n_prior * 2 : map_end + prior_len]
+    map_end, n_prior, particle_dim, prior_end = prior_layout
+    is_visited_flat = state[map_end + 1 + n_prior * particle_dim : prior_end]
     return [bool(v > 0.5) for v in is_visited_flat]
 
 
@@ -155,20 +299,11 @@ def _extract_possible_locations_from_state(state):
     pose_len, rooms, _, _ = _parse_rooms_doors_from_state(state)
     if len(state) < pose_len + 2 or not rooms:
         return None
-    map_start = pose_len + 2
-    n_rooms = int(state[pose_len])
-    n_doors = int(state[pose_len + 1])
-    map_end = map_start + n_rooms * 4 + n_doors * 4
-    n_prior = int(state[map_end]) if len(state) > map_end else 0
-    prior_len = 1 + n_prior * 2 + n_prior
-    prior_end = map_end + prior_len
-    if len(state) < prior_end + 1:
+    possible_layout = _possible_layout_from_state(state)
+    if possible_layout is None:
         return None
-    n_possible = int(state[prior_end])
-    possible_len = 1 + n_possible * 2
-    if n_possible <= 0 or len(state) < prior_end + possible_len:
-        return None
-    possible_flat = state[prior_end + 1 : prior_end + possible_len]
+    possible_start, n_possible, _ = possible_layout
+    possible_flat = state[possible_start + 1 : possible_start + 1 + n_possible * 2]
     return [(float(possible_flat[i * 2]), float(possible_flat[i * 2 + 1])) for i in range(n_possible)]
 
 
@@ -181,17 +316,22 @@ class Nav2DBeliefPlnCtx:
         if self.belief is None and len(self.state) >= 4:
             self.belief = np.array([self.state[2:4]], dtype=np.float64)
         self.true_target = self.state[2:4].copy() if len(self.state) >= 4 else None
+        self.visible_locations = _extract_visible_locations_from_state(self.state)
+        self.target_color_idx = _extract_target_color_idx_from_state(self.state)
+        self.true_visible_target = _true_visible_target_from_state(self.state)
+        # (n, 2): world xy of the visible goal for each belief row's color index; set in get_plan_ctx.
+        self.belief_visible_loc_xy = None
 
     def get_state_inds(self):
         return {
             ("rob", "pose"): np.arange(2),
             ("ml_targ", "value"): np.arange(2, 4),
+            ("ml_targ", "color_loc"): np.arange(4, 6),
         }
 
 
-def _update_belief(belief, robot_pos, target_pos, rng=None, rooms=None, view_range=None):
-    """Update belief: collapse to true target only if observable (same room + within view_range, like env).
-    Else resample from particles not currently visible from the robot (same rule as env is_visited)."""
+def _update_belief(belief, robot_pos, target_pos, rng=None, rooms=None, view_range=None, visible_target_pos=None):
+    """Update belief; when observed, collapse to (true target, true visible target) if available."""
     if belief is None or len(belief) == 0:
         return belief
     rng = rng or np.random.default_rng()
@@ -202,12 +342,17 @@ def _update_belief(belief, robot_pos, target_pos, rng=None, rooms=None, view_ran
 
     if _target_observable_from_robot(robot_pos, target_pos, rooms or [], vr):
         n = len(belief)
-        new_belief = np.tile(target_pos, (n, 1)).astype(np.float64)
+        if visible_target_pos is not None:
+            visible_target_pos = np.asarray(visible_target_pos, dtype=np.float64).flatten()[:2]
+            collapse_value = np.concatenate([target_pos[:2], visible_target_pos])
+        else:
+            collapse_value = target_pos[:2]
+        new_belief = np.tile(collapse_value, (n, 1)).astype(np.float64)
     else:
         # Match env step: particle visible iff same room and dist_sq < view_range_sq
         view_range_sq = vr * vr
         same = _same_room_mask_robot_particles(robot_pos, belief, rooms or [])
-        dists_sq = np.sum((belief - robot_pos) ** 2, axis=1)
+        dists_sq = np.sum((belief[:, :2] - robot_pos) ** 2, axis=1)
         visible = same & (dists_sq < view_range_sq)
         far_mask = ~visible
         far_particles = belief[far_mask]
@@ -223,7 +368,27 @@ def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=N
     """Create Nav2DBeliefPlnCtx from env state with belief from prior particles."""
     state = env.get_state()
     belief = _extract_belief_from_state(state)
+    visible_locs = _extract_visible_locations_from_state(state)
+    belief_visible_loc_xy = None
+    if (
+        belief is not None
+        and len(belief) > 0
+        and belief.ndim == 2
+        and belief.shape[1] >= 3
+        and visible_locs
+    ):
+        k = len(visible_locs)
+        cidx = (np.rint(belief[:, 2].astype(np.float64)).astype(int) % k)
+        belief_visible_loc_xy = np.stack(
+            [np.asarray(visible_locs[j], dtype=np.float64).reshape(-1)[:2] for j in cidx],
+            axis=0,
+        )
+        belief = np.concatenate([belief[:, :2], belief_visible_loc_xy], axis=1) if belief_visible_loc_xy is not None else belief
     pln_ctx = Nav2DBeliefPlnCtx(state, belief)
+    if belief_visible_loc_xy is not None:
+        pln_ctx.belief_visible_loc_xy = belief_visible_loc_xy
+    pln_ctx.unseen_targ = getattr(env, "unseen_targ", False)
+    pln_ctx._doors_blocked = getattr(env, "_doors_blocked", set())
     if acts is not None:
         pln_ctx.acts = acts
     env.pln_ctx = pln_ctx
@@ -242,7 +407,6 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
 
     def populate_problem_file(self, problem_file, pln_ctx):
         """Set rob pose, ml_targ from belief (best guess or 0th particle for RobotAtCertainTarget), rooms/doors, predicates.
-        If robot starts close to true target, update belief to collapse so agent sees target initially.
         Belief is subsampled from unseen particles only when building PlnCtx from state."""
         state = np.asarray(pln_ctx.state, dtype=np.float64)
         if len(state) < 4:
@@ -261,35 +425,31 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                     idx = self._rng.integers(0, len(unseen_particles), size=n)
                     pln_ctx.belief = unseen_particles[idx].copy()
 
-        # Update belief with respect to true target at init: if robot can see target, collapse belief
-        robot_pos = state[:2]
-        true_target = state[2:4]
-        if (
-            hasattr(pln_ctx, "belief")
-            and pln_ctx.belief is not None
-            and len(pln_ctx.belief) > 0
-            and _target_observable_from_robot(robot_pos, true_target, rooms, VIEW_RANGE)
-        ):
-            pln_ctx.belief = _update_belief(
-                pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
-            )
-            pln_ctx.state = pln_ctx.state.copy()
-            pln_ctx.state[2:4] = true_target
-            state = pln_ctx.state
-
         goals = problem_file.get("goals", [])
         use_0th_particle = any(g.get("type") == "RobotAtCertainTarget" for g in goals)
         ml_targ_val = _ml_targ_from_belief_via_env(pln_ctx.belief, state[:2], state)
         if ml_targ_val is None:
             ml_targ_val = state[2:4].copy()
-
+        mv = np.asarray(ml_targ_val, dtype=np.float64).ravel()
+        if mv.size >= 4:
+            val_xy, color_xy = mv[:2], mv[2:4]
+        else:
+            val_xy = mv[:2]
+            color_xy = (
+                state[4:6] if len(state) >= 6 else _true_visible_target_from_state(state)
+            )
+            if color_xy is not None:
+                color_xy = np.asarray(color_xy, dtype=np.float64).ravel()[:2]
+            else:
+                color_xy = val_xy
         plan_attrs = {
             ("rob", "pose"): state[:2].tolist(),
-            ("ml_targ", "value"): ml_targ_val.tolist(),
+            ("ml_targ", "value"): val_xy.tolist(),
+            ("ml_targ", "color_loc"): color_xy.tolist(),
         }
 
         for obj in problem_file.get("init_objs", []):
-            for attr in ("pose", "value"):
+            for attr in ("pose", "value", "color_loc"):
                 key = (obj["name"], attr)
                 if key in plan_attrs:
                     obj[attr] = plan_attrs[key]
@@ -299,13 +459,25 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return
 
         init_objs = problem_file.setdefault("init_objs", [])
-        init_objs[:] = [o for o in init_objs if o.get("type") not in ("Room", "Door", "VantagePoint")]
+        init_objs[:] = [
+            o
+            for o in init_objs
+            if o.get("type") not in ("Room", "Door", "VantagePoint", "Obstacle")
+        ]
         preds = problem_file.setdefault("init_preds", [])
         preds[:] = [
             p
             for p in preds
             if p.get("type")
-            not in ("DoorConnectsRooms", "DoorConnectsVantages", "RobotInRoom", "TargetInRoom", "VantageInRoom")
+            not in (
+                "DoorConnectsRooms",
+                "DoorConnectsVantages",
+                "RobotInRoom",
+                "TargetInRoom",
+                "TargetColorLocInRoom",
+                "VantageInRoom",
+                "DoorIsBlocked",
+            )
         ]
 
         for i, room in enumerate(rooms):
@@ -361,14 +533,40 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 v_rb = vp_b_name if room_a == ra else vp_a_name
                 preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_ra, v_rb]})
                 preds.append({"type": "DoorConnectsVantages", "args": [door_name, v_rb, v_ra]})
+            if door_name in getattr(pln_ctx, "_doors_blocked", set()):
+                preds.append({"type": "DoorIsBlocked", "args": [door_name]})
+
+        obs_positions = Nav2DRoomsEnv.nav_obstacle_positions_from_state_vector(
+            state, unseen_targ=getattr(pln_ctx, "unseen_targ", False)
+        )
+        visible_positions = _extract_visible_locations_from_state(state) or []
+        if visible_positions:
+            obs_positions = list(obs_positions) + [
+                np.asarray(vp, dtype=np.float64).flatten()[:2]
+                for vp in visible_positions
+            ]
+        for i, op in enumerate(obs_positions):
+            init_objs.append(
+                {
+                    "name": f"obs_{i + 1}",
+                    "type": "Obstacle",
+                    "value": op.tolist(),
+                }
+            )
 
         rob_pos = state[:2]
-        targ_room = _point_to_room_name(ml_targ_val, rooms)
+        hidden_targ = _hidden_target_from_state(state)
+        hidden_targ_room = _point_to_room_name(hidden_targ, rooms) if hidden_targ is not None else None
+        final_targ = _true_visible_target_from_state(state)
+        final_targ_room = _point_to_room_name(final_targ, rooms) if final_targ is not None else None
         rob_room = _point_to_room_name(rob_pos, rooms)
         if rob_room:
             preds.append({"type": "RobotInRoom", "args": ["rob", rob_room]})
-        if targ_room:
-            preds.append({"type": "TargetInRoom", "args": ["ml_targ", targ_room]})
+        if hidden_targ_room:
+            preds.append({"type": "TargetInRoom", "args": ["ml_targ", hidden_targ_room]})
+        if final_targ_room:
+            preds.append({"type": "TargetColorLocInRoom", "args": ["ml_targ", final_targ_room]})
+
 
     def env_step(self, pln_ctx, plan, a_num):
         """Update belief after refinement step using true target in pln_ctx.state (matches env visibility)."""
@@ -385,18 +583,41 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         robot_pos = rob.pose[:, ts[1]].flatten()
         true_target = state_vec[2:4]
         _, rooms, _, _ = _parse_rooms_doors_from_state(pln_ctx.state)
+        target_observed = _target_observable_from_robot(robot_pos, true_target, rooms, VIEW_RANGE)
+        visible_target = _true_visible_target_from_state(pln_ctx.state)
         pln_ctx.belief = _update_belief(
-            pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
+            pln_ctx.belief,
+            robot_pos,
+            true_target,
+            self._rng,
+            rooms=rooms,
+            view_range=VIEW_RANGE,
+            visible_target_pos=visible_target,
         )
+        if target_observed:
+            pln_ctx.target_color_idx = _extract_target_color_idx_from_state(pln_ctx.state)
+            pln_ctx.true_visible_target = (
+                np.asarray(visible_target, dtype=np.float64).flatten()[:2]
+                if visible_target is not None
+                else np.asarray(true_target, dtype=np.float64).flatten()[:2]
+            )
+            pln_ctx.visible_locations = _extract_visible_locations_from_state(pln_ctx.state)
         new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, robot_pos, pln_ctx.state)
-        pln_ctx
+        pln_ctx.state = np.asarray(pln_ctx.state, dtype=np.float64).copy()
+        pln_ctx.state[:2] = robot_pos
         if new_ml_targ is not None:
-            pln_ctx.state = pln_ctx.state.copy()
+            t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
+            pln_ctx.state[2:4] = t_flat[:2]
+            _set_plan_target_value(plan, t_flat[:2])
+            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
+                pln_ctx.state[4:6] = t_flat[2:4]
+                _set_plan_target_color_loc_value(plan, t_flat[2:4])
         return pln_ctx
 
-    def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited):
-        """Update belief after rollout step; use true target from visited states.
-        If the target was observable at any step (same room and within view range), use that pose for collapse."""
+    def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited, env=None):
+        """Update belief after rollout; sync full state (map, obstacles, belief tail) and doors_blocked from env."""
+        if env is not None:
+            pln_ctx._doors_blocked = getattr(env, "_doors_blocked", set())
         if not states_visited or not hasattr(pln_ctx, "belief") or pln_ctx.belief is None:
             return pln_ctx
         last_state = np.asarray(states_visited[-1], dtype=np.float64)
@@ -404,7 +625,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return pln_ctx
         robot_pos = last_state[:2]
         true_target = last_state[2:4]
-        _, rooms, _, _ = _parse_rooms_doors_from_state(pln_ctx.state)
+        true_visible_target = last_state[4:6]
+        _, rooms, _, _ = _parse_rooms_doors_from_state(last_state)
         # If target was observable at any step (same room + view range), use that pose for collapse
         for state in states_visited:
             s = np.asarray(state, dtype=np.float64)
@@ -413,22 +635,39 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 if _target_observable_from_robot(rp, tt, rooms, VIEW_RANGE):
                     robot_pos, true_target = rp, tt
                     break
+        target_observed = _target_observable_from_robot(robot_pos, true_target, rooms, VIEW_RANGE)
         pln_ctx.belief = _update_belief(
-            pln_ctx.belief, robot_pos, true_target, self._rng, rooms=rooms, view_range=VIEW_RANGE
+            pln_ctx.belief,
+            robot_pos,
+            true_target,
+            self._rng,
+            rooms=rooms,
+            view_range=VIEW_RANGE,
+            visible_target_pos=true_visible_target,
         )
         last_move = (
             (last_state[:2] - np.asarray(states_visited[-2][:2], dtype=np.float64))
             if len(states_visited) >= 2
             else np.zeros(2)
         )
-        new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, robot_pos, pln_ctx.state, last_move=last_move)
+        new_ml_targ = _ml_targ_from_belief_via_env(
+            pln_ctx.belief, robot_pos, last_state, last_move=last_move
+        )
+        pln_ctx.state = last_state.copy()
         if new_ml_targ is not None:
-            pln_ctx.state = states_visited[-1].copy()
+            t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
+            pln_ctx.state[2:4] = t_flat[:2]
+            _set_plan_target_value(plan, t_flat[:2])
+            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
+                pln_ctx.state[4:6] = t_flat[2:4]
+                _set_plan_target_color_loc_value(plan, t_flat[2:4])
         return pln_ctx
 
-    def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num):
-        """Reset ml_targ from belief for replanning; update symbolic state (TargetInRoom) via fail_info.
-        Removes all TargetInRoom predicates, then adds the correct one back."""
+    def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num, env=None):
+        """Reset ml_targ from belief for replanning; update symbolic state (TargetInRoom, TargetColorLocInRoom) via fail_info.
+        Removes those room predicates, then adds the correct ones back."""
+        if env is not None:
+            fail_info = apply_door_blocked_on_nav_failure(fail_info, pln_ctx, plan, a_num, env)
         if not hasattr(pln_ctx, "belief") or pln_ctx.belief is None:
             return fail_info
         rob = plan.params.get("rob")
@@ -443,22 +682,25 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return fail_info
 
         pln_ctx.state = pln_ctx.state.copy()
-        pln_ctx.state[2:4] = new_ml_targ
-        plan.params["ml_targ"].value[:, 0] = new_ml_targ
-
+        t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
+        pln_ctx.state[2:4] = t_flat[:2]
+        _set_plan_target_value(plan, t_flat[:2])
+        if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
+            pln_ctx.state[4:6] = t_flat[2:4]
+            _set_plan_target_color_loc_value(plan, t_flat[2:4])
         _, rooms, _, _ = _parse_rooms_doors_from_state(pln_ctx.state)
         if not rooms:
             return fail_info
 
         # Remove all TargetInRoom predicates from fail_info
-        fail_info[:] = [p for p in fail_info if p["pred"].get_type() != "TargetInRoom"]
+        fail_info[:] = [p for p in fail_info if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom"]]
 
         # Add the correct TargetInRoom back
         target_schema = plan.domain.pred_schemas.get("TargetInRoom")
         if target_schema is None or "ml_targ" not in plan.params:
             return fail_info
 
-        new_targ_room = _point_to_room_name(new_ml_targ, rooms)
+        new_targ_room = _point_to_room_name(t_flat[:2], rooms)
         if new_targ_room and new_targ_room in plan.params:
             pred = target_schema.pred_class(
                 name="mtarg_room",
@@ -472,6 +714,32 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "active_timesteps": (a_num, a_num),
                 "hl_info": "hl_state",
             })
+
+        colorloc_schema = plan.domain.pred_schemas.get("TargetColorLocInRoom")
+        if colorloc_schema is not None and "ml_targ" in plan.params:
+            if len(pln_ctx.state) >= 6:
+                color_xy = pln_ctx.state[4:6]
+            else:
+                color_xy = _true_visible_target_from_state(pln_ctx.state)
+            if color_xy is not None and len(np.asarray(color_xy, dtype=np.float64).ravel()) >= 2:
+                new_color_room = _point_to_room_name(
+                    np.asarray(color_xy, dtype=np.float64).ravel()[:2], rooms
+                )
+            else:
+                new_color_room = None
+            if new_color_room and new_color_room in plan.params:
+                pred_c = colorloc_schema.pred_class(
+                    name="mtarg_colorloc_room",
+                    params=[plan.params["ml_targ"], plan.params[new_color_room]],
+                    expected_param_types=colorloc_schema.expected_params,
+                    env=pln_ctx,
+                )
+                fail_info.append({
+                    "pred": pred_c,
+                    "negated": False,
+                    "active_timesteps": (a_num, a_num),
+                    "hl_info": "hl_state",
+                })
 
         return fail_info
 

@@ -15,7 +15,7 @@ import time
 import traceback
 import torch
 
-dmove = 1.0
+dmove = 2.0
 
 class IsMP(ExprPredicate):
 
@@ -35,8 +35,8 @@ class IsMP(ExprPredicate):
        super(IsMP, self).__init__(name, e, attr_inds, params, expected_param_types, active_range=(0,1), priority=-2, tol=1e-2)
 
 
-# Minimum squared distance between robot pose and obstacle center (nav_2d immovable obstacles).
-NAV_OBSTACLE_CLEARANCE = 1.0
+# Minimum distance between robot pose and obstacle center for nav_2d obstacle avoidance.
+NAV_OBSTACLE_CLEARANCE = 0.5
 NAV_OBSTACLE_CLEARANCE_SQ = NAV_OBSTACLE_CLEARANCE ** 2
 
 
@@ -61,7 +61,7 @@ class RobotClearOfObstacle(ExprPredicate):
             params,
             expected_param_types,
             active_range=(0, 0),
-            priority=-2,
+            priority=-1,
             tol=1e-2,
         )
 
@@ -80,6 +80,65 @@ class RobotClearOfObstacle(ExprPredicate):
 
     def grad_f(self, x):
         return RobotClearOfObstacle.grad_f_calc(x)
+
+
+class RobotAtCertainColorLoc(ExprPredicate):
+    """Robot is at the target color location stored in the target's current value."""
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot, self.target) = params
+        attr_inds = OrderedDict(
+            [
+                (self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
+                (self.target, [("color_loc", np.array([0, 1], dtype=np.int_))]),
+            ]
+        )
+        A = np.array([[1.0, 0.0, -1.0, 0.0], [0.0, 1.0, 0.0, -1.0]])
+        b = np.zeros((2, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((2, 1)))
+        super(RobotAtCertainColorLoc, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+
+class TargetColorLocInRoom(ExprPredicate):
+    """Symbolic room membership for the target's current color-location value."""
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target, self.room) = params
+        attr_inds = OrderedDict(
+            [
+                (self.target, [("color_loc", np.array([0, 1], dtype=np.int_))]),
+                (
+                    self.room,
+                    [
+                        ("low_bound", np.array([0, 1], dtype=np.int_)),
+                        ("high_bound", np.array([0, 1], dtype=np.int_)),
+                    ],
+                ),
+            ]
+        )
+        A = np.zeros((4, 6))
+        b = np.zeros((4, 1))
+        e = LEqExpr(AffExpr(A, b), np.zeros((4, 1)))
+        super(TargetColorLocInRoom, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+
+
 
 class RobotAtMidpoint(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
@@ -140,7 +199,7 @@ class RobotAtCertainTarget(ExprPredicate):
         (self.robot, self.location) = params
         attr_inds = OrderedDict(
             [(self.robot, [("pose", np.array([0, 1], dtype=np.int_))]),
-            (self.location, [("value", np.array([0, 1], dtype=np.int_))])]
+            (self.location, [("color_loc", np.array([0, 1], dtype=np.int_))])]
         )
         A = np.array([[1., 0., -1., 0.], [0., 1., 0., -1.]])
         b = np.zeros((2, 1))
@@ -167,7 +226,7 @@ class RobotAtCertainTarget(ExprPredicate):
                 result = False
             else:
                 rob_pos = self.robot.pose[:, time].flatten()
-                targ_pos = belief[0].flatten()
+                targ_pos = belief[0, 2:].flatten()
                 dist = np.linalg.norm(rob_pos - targ_pos)
                 result = dist <= NEAR_TOL
         if negated:
@@ -802,6 +861,44 @@ class CertainTargLoc(ExprPredicate):
                 x_range = np.max(belief[:, 0]) - np.min(belief[:, 0])
                 y_range = np.max(belief[:, 1]) - np.min(belief[:, 1])
                 result = x_range <= self.CERTAINTY_GRID_SIZE and y_range <= self.CERTAINTY_GRID_SIZE
+        if negated:
+            return not result
+        return result
+
+
+class TargetColorKnown(ExprPredicate):
+    """Target color is known once target observation has collapsed the belief."""
+    CERTAINTY_GRID_SIZE = 0.25
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target,) = params
+        attr_inds = OrderedDict(
+            [(self.target, [("color_loc", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1, 2))
+        b = np.zeros((1, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((1, 1)))
+        super(TargetColorKnown, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+    def test(self, time, negated=False, tol=None):
+        if self.env is None or not hasattr(self.env, "belief"):
+            result = False
+        else:
+            belief = np.asarray(self.env.belief, dtype=np.float64)
+            if belief is None or len(belief) == 0:
+                result = False
+            else:
+                x_range = np.max(belief[:, 0]) - np.min(belief[:, 0])
+                y_range = np.max(belief[:, 1]) - np.min(belief[:, 1])
+                result = x_range <= self.CERTAINTY_GRID_SIZE and y_range <= self.CERTAINTY_GRID_SIZE and np.linalg.norm(belief[:, 2:] - self.target.color_loc.flatten(), axis=1).mean() <= self.CERTAINTY_GRID_SIZE
         if negated:
             return not result
         return result
