@@ -704,7 +704,11 @@ class FDSolver(FFSolver):
                     "--sas-file",
                     sas_path,
                     "--overall-memory-limit",
-                     "512M"] + FDSolver.FD_ARGS
+                     "128M", 
+                     "--translate-memory-limit",
+                     "128M",
+                     "--search-memory-limit",
+                     "128M"] + FDSolver.FD_ARGS
 
         pddl_files = ["%sdom.pddl"%(fprefix), 
                       "%sprob.pddl"%(fprefix)]
@@ -762,7 +766,7 @@ class FDSolver(FFSolver):
             if cache_key in FDSolver._planning_cache:
                 # refresh existing
                 FDSolver._planning_cache.pop(cache_key)
-            elif len(FDSolver._planning_cache) >= 100:
+            elif len(FDSolver._planning_cache) >= 10:
                 # evict oldest
                 FDSolver._planning_cache.popitem(last=False)
             FDSolver._planning_cache[cache_key] = plan
