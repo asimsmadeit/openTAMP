@@ -1,6 +1,7 @@
 {
   "attribute_imports": {
     "opentamp.core.util_classes.matrix": [
+      "Vector1d",
       "Vector2d"
     ]
   },
@@ -16,7 +17,8 @@
   ],
   "type_attrs": {
     "Robot": {
-      "pose": "Vector2d"
+      "pose": "Vector2d",
+      "guess_act": "Vector1d"
     },
     "Target": {
       "value": "Vector2d",
@@ -108,6 +110,12 @@
     "RobotAtCertainColorLoc": [
       "Robot",
       "Target"
+    ],
+    "GuessActZero": [
+      "Robot"
+    ],
+    "GuessActOne": [
+      "Robot"
     ]
   }
 }

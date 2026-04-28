@@ -234,6 +234,46 @@ class RobotAtCertainTarget(ExprPredicate):
         return result
 
 
+class GuessActZero(ExprPredicate):
+    """Keep the one-dimensional visible-goal commit signal at 0."""
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("guess_act", np.array([0], dtype=np.int_))])]
+        )
+        e = EqExpr(AffExpr(np.array([[1.0]]), np.zeros((1, 1))), np.zeros((1, 1)))
+        super(GuessActZero, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+
+class GuessActOne(ExprPredicate):
+    """Set the one-dimensional visible-goal commit signal to 1."""
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.robot,) = params
+        attr_inds = OrderedDict(
+            [(self.robot, [("guess_act", np.array([0], dtype=np.int_))])]
+        )
+        e = EqExpr(AffExpr(np.array([[1.0]]), np.zeros((1, 1))), np.ones((1, 1)))
+        super(GuessActOne, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+
 class IsStationary(ExprPredicate):
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
         (self.robot,) = params

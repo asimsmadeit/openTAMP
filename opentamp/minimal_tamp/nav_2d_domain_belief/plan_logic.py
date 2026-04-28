@@ -444,12 +444,13 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 color_xy = val_xy
         plan_attrs = {
             ("rob", "pose"): state[:2].tolist(),
+            ("rob", "guess_act"): [0.0],
             ("ml_targ", "value"): val_xy.tolist(),
             ("ml_targ", "color_loc"): color_xy.tolist(),
         }
 
         for obj in problem_file.get("init_objs", []):
-            for attr in ("pose", "value", "color_loc"):
+            for attr in ("pose", "guess_act", "value", "color_loc"):
                 key = (obj["name"], attr)
                 if key in plan_attrs:
                     obj[attr] = plan_attrs[key]
@@ -540,11 +541,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             state, unseen_targ=getattr(pln_ctx, "unseen_targ", False)
         )
         visible_positions = _extract_visible_locations_from_state(state) or []
-        if visible_positions:
-            obs_positions = list(obs_positions) + [
-                np.asarray(vp, dtype=np.float64).flatten()[:2]
-                for vp in visible_positions
-            ]
+        # if visible_positions:
+        #     obs_positions = list(obs_positions) + [
+        #         np.asarray(vp, dtype=np.float64).flatten()[:2]
+        #         for vp in visible_positions
+        #     ]
         for i, op in enumerate(obs_positions):
             init_objs.append(
                 {
@@ -744,6 +745,5 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         return fail_info
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
-        """Reuse nav_2d retimed controls. After nav_to_certain_targ, append 3 no-op steps."""
-        controls = super().get_controls_from_action(plan, act_idx, custom_rollout_logic)
-        return controls
+        """Use the base nav retiming, including the appended action-level commit."""
+        return super().get_controls_from_action(plan, act_idx, custom_rollout_logic)

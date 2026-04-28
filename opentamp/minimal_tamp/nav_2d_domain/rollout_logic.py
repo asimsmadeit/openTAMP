@@ -92,7 +92,8 @@ class Nav2DCustomRolloutLogic(FullobsNavCustomRolloutLogic):
         """Displacement from t to t+1, scaled for env (matches plan_logic retiming)."""
         rob = plan.params["rob"]
         disp = rob.pose[:, t + 1] - rob.pose[:, t]
-        return np.asarray(disp * (1.0 / 0.3), dtype=np.float32)  # plan_logic uses /0.3
+        commit = float(rob.guess_act[0, t + 1]) if hasattr(rob, "guess_act") else 0.0
+        return np.asarray([disp[0] / 0.3, disp[1] / 0.3, commit], dtype=np.float32)
 
     def build_sample_entries(self, acts, obs_hist, task_idx, task_param, action, task_object_select, timesteps):
         """

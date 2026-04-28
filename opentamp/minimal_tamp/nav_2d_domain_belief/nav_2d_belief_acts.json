@@ -22,7 +22,8 @@
         }
       },
       {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [19, 18]},
-      {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [19, 18]}
+      {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [19, 18]},
+      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 19]}
     ],
     "param_groups": [
       {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
@@ -43,6 +44,8 @@
     ],
     "eff": [
       {"type": "RobotAtCertainTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
+      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 14]},
+      {"type": "GuessActOne", "args": ["?robot"], "active_timesteps": [19, 19]},
       {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
     ],
     "param_groups": [
@@ -76,6 +79,7 @@
       {"type": "~RobotNearVantage", "args": ["?robot", "?vantage_room", "?vantage_other"], "active_timesteps": [19, 19]},
       {"type": "RobotAtVantageApprox", "args": ["?robot", "?vantage_other"], "active_timesteps": [19, 19]},
       {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]},
+      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 19]},
       {
         "forall": ["?obs", "Obstacle"],
         "pred": {
