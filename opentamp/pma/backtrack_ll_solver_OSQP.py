@@ -18,9 +18,9 @@ from .ll_solver_OSQP import LLParamOSQP, LLSolverOSQP
 
 MAX_PRIORITY = 3
 BASE_MOVE_COEFF = 1.0
-TRAJOPT_COEFF = 1e2
+TRAJOPT_COEFF = 1e0
 TRANSFER_COEFF = 1e-1
-FIXED_COEFF = 1e2
+FIXED_COEFF = 1e0
 INIT_TRAJ_COEFF = 0 # 1e-2
 RS_COEFF = 1e2  # 1e2
 COL_COEFF = 0
@@ -30,12 +30,12 @@ OSQP_EPS_ABS = 1e-06
 OSQP_EPS_REL = 1e-09
 OSQP_MAX_ITER = int(1e05)
 OSQP_SIGMA = 1e-5
-INIT_TRUST_REGION_SIZE = 1e-2
-INIT_PENALTY_COEFF = 1
+INIT_TRUST_REGION_SIZE = 1e-0
+INIT_PENALTY_COEFF = 100
 ADAPTIVE_RHO = True
 MAX_MERIT_INCR = 5
 RESAMPLE_ALL = False
-DEBUG = False
+DEBUG = True
 
 # INIT_TRAJ_COEFF = 3e-1
 # TRAJOPT_COEFF = 1e2
@@ -1525,7 +1525,24 @@ class BacktrackLLSolverOSQP(LLSolverOSQP):
         horizon = active_ts[1] - active_ts[0] + 1
         self._param_to_ll = {}
         self.ll_start = active_ts[0]
+        # Include params referenced only in preds (e.g. forall-expanded Obstacle for RobotClearOfObstacle).
+        _params_for_ll = []
+        _seen_pid = set()
         for param in action.params:
+            pid = id(param)
+            if pid not in _seen_pid:
+                _seen_pid.add(pid)
+                _params_for_ll.append(param)
+        for pred_dict in getattr(action, "preds", []) or []:
+            pred = pred_dict.get("pred")
+            if pred is None:
+                continue
+            for param in getattr(pred, "params", []) or []:
+                pid = id(param)
+                if pid not in _seen_pid:
+                    _seen_pid.add(pid)
+                    _params_for_ll.append(param)
+        for param in _params_for_ll:
             ll_param = LLParamOSQP(param, horizon, active_ts)
             ll_param.create_osqp_vars()
             self._param_to_ll[param] = ll_param
