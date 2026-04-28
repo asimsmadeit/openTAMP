@@ -711,20 +711,17 @@ class FDSolver(FFSolver):
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
-                    preexec_fn=lambda: _limit_mem(0.25 * 1024 ** 3)  # 4 GB cap
+                    preexec_fn= _limit_mem(0.25 * 1024 ** 3)  # 4 GB cap
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
                 print('Error: FD solve timed out!')
             finally:
                 # Ensure any spawned processes are properly terminated
-                try:
-                    # Kill any remaining subprocess if it's still running
-                    if 'proc' in locals() and proc.poll() is None:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                        proc.wait(timeout=5)  # Give it 5 seconds to terminate gracefully
-                except:
-                    pass
+                # Kill any remaining subprocess if it's still running
+                if 'proc' in locals() and proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait(timeout=5)  # Give it 5 seconds to terminate gracefully
 
         soln_path = output_path + ".1"
         if os.path.exists(soln_path):
@@ -759,7 +756,7 @@ class FDSolver(FFSolver):
             if cache_key in FDSolver._planning_cache:
                 # refresh existing
                 FDSolver._planning_cache.pop(cache_key)
-            elif len(FDSolver._planning_cache) >= 10:
+            elif len(FDSolver._planning_cache) >= 100:
                 # evict oldest
                 FDSolver._planning_cache.popitem(last=False)
             FDSolver._planning_cache[cache_key] = plan
