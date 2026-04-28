@@ -31,7 +31,7 @@ def _limit_mem(max_bytes: int = 1024**3):
             resource.setrlimit(resource.RLIMIT_AS, (max_bytes, max_bytes))
         except Exception:
             pass
-        return _setter
+    return _setter
 
     def _translate_domain(self, domain_config):
         """
@@ -711,7 +711,7 @@ class FDSolver(FFSolver):
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
-                    preexec_fn= _limit_mem(0.25 * 1024 ** 3)  # 4 GB cap
+                    preexec_fn= _limit_mem(0.25 * 1024 ** 3)  # 1 MB cap
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
