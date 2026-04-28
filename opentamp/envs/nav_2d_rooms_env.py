@@ -34,7 +34,10 @@ NUM_VISIBLE_COLOR_LOCATIONS = 3
 VISIBLE_LOCATION_TERMINATION_RADIUS = 0.5
 VISIBLE_LOCATION_WARN_RADIUS = 1.0
 VISIBLE_LOCATION_WARN_PENALTY = -5.0
+VISIBLE_LOCATION_INCORRECT_TARGET_PENALTY = -10.0
 VISIBLE_LOCATION_DOOR_VANTAGE_CLEARANCE = 1.0
+# Third action dimension (commit) must exceed this to register at a visible goal.
+VISIBLE_GOAL_COMMIT_THRESHOLD = 0.5
 PRIOR_PARTICLE_COUNT = 5000
 
 
@@ -902,11 +905,12 @@ class Nav2DRoomsEnv(gym.Env):
             self.arm_len_lower = 0.35
             self.object_radius = 0.12  # bigger object, slightly smaller than robot (0.15)
         else:
-            # Action in [-1,1]; displacement = action * action_scale * movement_step_size
+            # [dx, dy] in [-1,1], commit in [0,1]: must exceed VISIBLE_GOAL_COMMIT_THRESHOLD at a
+            # visible goal to count success / penalties / episode end (color-goal task).
             self.action_space = spaces.Box(
-                low=np.array([-1.0, -1.0]),
-                high=np.array([1.0, 1.0]),
-                shape=(2,),
+                low=np.array([-1.0, -1.0, 0.0]),
+                high=np.array([1.0, 1.0, 1.0]),
+                shape=(3,),
                 dtype=np.float32,
             )
 
@@ -920,6 +924,8 @@ class Nav2DRoomsEnv(gym.Env):
         self._visible_location_colors = None  # RGB tuples matching visible locations
         self._target_color_idx = None  # which visible color the hidden target reveals
         self._true_visible_target = None  # visible location matching _target_color_idx
+        # Wrong visible goal: VISIBLE_LOCATION_INCORRECT_TARGET_PENALTY at most once per index per episode.
+        self._incorrect_visible_penalty_indices = set()
         self._arm_angle = 0.0
         self._elbow_angle = 0.0
         self._gripper_angle = 0.0
@@ -1589,6 +1595,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._visible_location_colors = None
         self._target_color_idx = None
         self._true_visible_target = None
+        self._incorrect_visible_penalty_indices = set()
 
         if self.is_manipulation:
             # Object to pick, target = drop-off (always visible)
@@ -1788,14 +1795,23 @@ class Nav2DRoomsEnv(gym.Env):
 
         self._prev_state = self._state.copy()
         action = np.asarray(action, dtype=np.float64)
+        color_goal_task = False
+        visible_commit = False
+        commit_trigger = False
         if self.is_manipulation:
             action = np.clip(action, [-1, -1, -1, -1, -1, 0], [1, 1, 1, 1, 1, 1])
             dx, dy = action[:2] * self.action_scale * self.movement_step_size
             d_arm, d_elbow, d_gripper = action[2:5] * 0.15
             suction = action[5]  # 1 = suction on (hold to carry), 0 = release
         else:
-            action = np.clip(action[:2], -1.0, 1.0)
-            dx, dy = action * self.action_scale * self.movement_step_size
+            flat = action.flatten()
+            if flat.shape[0] >= 3:
+                commit_raw = float(np.clip(flat[2], 0.0, 1.0))
+            else:
+                commit_raw = 0.0
+            commit_trigger = commit_raw > VISIBLE_GOAL_COMMIT_THRESHOLD
+            motor = np.clip(flat[:2], -1.0, 1.0)
+            dx, dy = motor * self.action_scale * self.movement_step_size
 
         new_pos = self._state + np.array([dx, dy])
 
@@ -1946,20 +1962,17 @@ class Nav2DRoomsEnv(gym.Env):
                 and visible_hit_dist <= VISIBLE_LOCATION_TERMINATION_RADIUS
             )
             if color_goal_task:
+                visible_commit = at_visible_location and commit_trigger
                 at_target = (
-                    at_visible_location
+                    visible_commit
                     and visible_hit_idx == self._target_color_idx
                 )
                 success = (
-                    at_visible_location
-                    and self._target_seen_this_episode
+                    visible_commit
                     and visible_hit_idx == self._target_color_idx
                 )
-                if visible_hit_idx == self._target_color_idx:
-                    if visible_hit_dist <= VISIBLE_LOCATION_WARN_RADIUS:
-                        reward += VISIBLE_LOCATION_WARN_PENALTY / self.max_steps
-                    if at_visible_location and not success:
-                        reward += VISIBLE_LOCATION_WARN_PENALTY
+                if visible_commit and visible_hit_idx != self._target_color_idx:
+                    reward += VISIBLE_LOCATION_INCORRECT_TARGET_PENALTY
             else:
                 at_target = curr_dist < self.success_threshold
                 success = at_target
@@ -1989,8 +2002,14 @@ class Nav2DRoomsEnv(gym.Env):
         self._step_count += 1
         if success:
             self._ever_succeeded = True
+        if self.is_manipulation:
+            goal_done = at_target
+        else:
+            goal_done = visible_commit if color_goal_task else at_target
         # End episode when the goal is reached even if wall_avoid disallows counting as success.
-        terminated = (at_target or (self._step_count >= self.max_steps)) or (self._ever_hit_wall and self.wall_avoid)
+        terminated = (goal_done or (self._step_count >= self.max_steps)) or (
+            self._ever_hit_wall and self.wall_avoid
+        )
         truncated = False
         if terminated:
             self._last_episode_success = self._ever_succeeded
@@ -2358,6 +2377,7 @@ class Nav2DRoomsEnv(gym.Env):
         self._visible_locations = None
         self._visible_location_colors = None
         self._target_color_idx = None
+        self._incorrect_visible_penalty_indices = set()
         if pose_len < 6:
             self._true_visible_target = None
 
