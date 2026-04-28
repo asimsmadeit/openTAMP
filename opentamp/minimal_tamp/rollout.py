@@ -4,7 +4,7 @@ import numpy as np
 import copy
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
-BUFFER_SIZE = 150  # full length of plan (match env / policy timestep cap)
+BUFFER_SIZE = 250  # full length of plan (match env / policy timestep cap)
 ADD_NOOP = False
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
@@ -189,7 +189,9 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
                 current_obs, hist_arr_dict, frame_hist_arr,
                 record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
             )
-            pln_ctx = custom_plan_logic.env_step_rollout(copy.deepcopy(pln_ctx), plan, act_idx, states_attained)
+            pln_ctx = custom_plan_logic.env_step_rollout(
+                copy.deepcopy(pln_ctx), plan, act_idx, states_attained, env=env
+            )
             if act_idx == len(plan.actions) - 1:
                 plan_success = True
 
@@ -204,7 +206,9 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
             return None, env, sample_dict, frame_hist_arr
 
         fail_info = gather_failure_state_at_anum(plan, act_idx)
-        fail_info = custom_plan_logic.modify_preds_from_failure(fail_info, pln_ctx, plan, act_idx)
+        fail_info = custom_plan_logic.modify_preds_from_failure(
+            fail_info, pln_ctx, plan, act_idx, env=env
+        )
         new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx, fail_info=fail_info)
         start_act = act_idx
         if DEBUG:
