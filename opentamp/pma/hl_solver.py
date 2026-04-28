@@ -711,7 +711,7 @@ class FDSolver(FFSolver):
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
-                    preexec_fn=lambda: _limit_mem(4 * 1024 ** 3)  # 4 GB cap
+                    preexec_fn=lambda: _limit_mem(0.25 * 1024 ** 3)  # 4 GB cap
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
