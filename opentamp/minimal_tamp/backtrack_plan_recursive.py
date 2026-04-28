@@ -15,7 +15,7 @@ import numpy as np
 from opentamp.minimal_tamp.belief_domain_logic_pop import logic_pop_belief_domain
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 
-DEBUG = True
+DEBUG = False
 MAX_SAMPLES_SINGLE_ACTION = 2
 MAX_SAMPLES_BEFORE_BACKTRACK = 2
 MAX_REPLAN_ATTEMPTS = 5
