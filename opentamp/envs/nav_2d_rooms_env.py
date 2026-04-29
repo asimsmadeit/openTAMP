@@ -716,6 +716,7 @@ class Nav2DRoomsEnv(gym.Env):
         - When target_seen and true_target provided: use true_target as anchor (candidates around true target).
         - When possible_locations provided (target not seen): use possible_locations as anchors.
         - Otherwise: all particles eligible."""
+
         if belief is None or len(belief) == 0:
             return None
         belief = np.asarray(belief, dtype=np.float64)
@@ -849,6 +850,7 @@ class Nav2DRoomsEnv(gym.Env):
         is_manipulation=False,
         num_obstacles=0,
         waypoint_reward=False,
+        no_search_reward=False,
         wall_avoid=False,
         wall_warn_distance=0.5,
         seed=None,
@@ -859,6 +861,7 @@ class Nav2DRoomsEnv(gym.Env):
         self.procgen_guarantee_room_count = bool(procgen_guarantee_room_count)
         self.unseen_targ = unseen_targ
         self.waypoint_reward = waypoint_reward
+        self.no_search_reward = bool(no_search_reward)
         self.wall_avoid = wall_avoid
         # Penalty when robot center is within this distance of any wall segment (warning), not only on collision.
         self.wall_warn_distance = float(wall_warn_distance)
@@ -1156,6 +1159,11 @@ class Nav2DRoomsEnv(gym.Env):
         if self._color_goal_task_enabled() and self._target_seen_this_episode:
             return self._true_visible_target
         return self._target
+
+    def _nav_distance_reward_target(self):
+        if self.no_search_reward and self._color_goal_task_enabled():
+            return self._true_visible_target
+        return self._active_nav_reward_target()
 
     def _visible_location_hit(self):
         if not self._color_goal_task_enabled():
@@ -1749,7 +1757,10 @@ class Nav2DRoomsEnv(gym.Env):
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._object_pos))
         else:
             self._curr_dist_to_target = float(np.linalg.norm(self._target - self._state))
-            self._cached_heuristic_dist = self._heuristic_dist_to_target(self._state, self._target)
+            self._cached_heuristic_dist = self._heuristic_dist_to_target(
+                self._state,
+                self._nav_distance_reward_target(),
+            )
         self._min_dist_to_target = self._curr_dist_to_target
 
         if not self.is_manipulation:
@@ -1787,7 +1798,8 @@ class Nav2DRoomsEnv(gym.Env):
             prev_dist = self._cached_heuristic_dist
         prev_waypoint_potential = None
         if (
-            self.waypoint_reward
+            not self.no_search_reward
+            and self.waypoint_reward
             and not self.is_manipulation
             and self._waypoint_search_path is not None
         ):
@@ -1941,16 +1953,18 @@ class Nav2DRoomsEnv(gym.Env):
                         d = p_xy - self._state
                         if d[0] * d[0] + d[1] * d[1] < view_range_sq:
                             self._prior_is_visited[i] = True
-                            reward += 5/ len(self._prior_particles)
+                            if not self.no_search_reward:
+                                reward += 5 / len(self._prior_particles)
                 targ_in_view = self._point_in_view_from(self._target, self._state)
                 if targ_in_view and not self._target_seen_this_episode:
                     self._target_seen_this_episode = True
                     num_unseen = sum(1 for v in self._prior_is_visited if not v)
-                    reward += 5/ len(self._prior_particles) * num_unseen
+                    if not self.no_search_reward:
+                        reward += 5 / len(self._prior_particles) * num_unseen
                     for i in range(len(self._prior_is_visited)):
                         self._prior_is_visited[i] = True
 
-            reward_target = self._active_nav_reward_target()
+            reward_target = self._nav_distance_reward_target()
             curr_dist_heuristic = self._heuristic_dist_to_target(self._state, reward_target)
             self._cached_heuristic_dist = curr_dist_heuristic
             curr_dist = np.linalg.norm(np.asarray(reward_target, dtype=np.float64) - self._state)
@@ -2022,6 +2036,7 @@ class Nav2DRoomsEnv(gym.Env):
             if self._episode_start_state is not None:
                 if (
                     self.waypoint_reward
+                    and not self.no_search_reward
                     and self._waypoint_search_path is not None
                     and len(self._waypoint_search_path) > 0
                     and self._waypoint_path_tail is not None
@@ -2130,6 +2145,7 @@ class Nav2DRoomsEnv(gym.Env):
             )
             if (
                 self.waypoint_reward
+                and not self.no_search_reward
                 and self._waypoint_search_path is not None
                 and len(self._waypoint_search_path) > 0
                 and self._waypoint_path_tail is not None
@@ -3148,6 +3164,25 @@ class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid(Nav2DRoomsEnv):
             wall_avoid=True,
             img_size=128,
             max_steps=150,
+            **kwargs,
+        )
+
+
+class Nav2DRoomsEnv3To6RoomProcUnseenWallAvoidNoSearch(Nav2DRoomsEnv):
+    """Pure navigation, unseen target, 0.3 step size, 3-6 procedurally generated rooms, wall avoidance."""
+
+    def __init__(self, **kwargs):
+        super().__init__(
+            procgen_map_minnum=3,
+            procgen_map_maxnum=6,
+            procgen_guarantee_room_count=True,
+            unseen_targ=True,
+            is_manipulation=False,
+            movement_step_size=0.3,
+            wall_avoid=True,
+            img_size=128,
+            max_steps=150,
+            no_search_reward=True,
             **kwargs,
         )
 
