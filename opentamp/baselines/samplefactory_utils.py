@@ -617,7 +617,7 @@ def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentPar
         obs_scale=255.0,
         obs_subtract_mean=0.0,
         reward_scale=1.0,
-        train_for_env_steps=100_000_000,
+        train_for_env_steps=20_000_000,
         save_every_sec=60,
         experiment_summaries_interval=60,
     )
