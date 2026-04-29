@@ -1,8 +1,15 @@
 import re
 import subprocess
 import os
+import time
 import opentamp
 import resource
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
 from collections import OrderedDict
 from opentamp.core.internal_repr.action import Action
 from opentamp.core.internal_repr.param_group import ParameterGroup
@@ -11,14 +18,26 @@ import signal
 
 PATCH = False
 
-class HLSolver(object):
+def _parent_ram_mib():
     """
-    HLSolver provides an interface to the chosen task planner.
+    RSS (and VMS when available) for the current Python process in MiB.
+    Used to correlate parent memory with each FD subprocess invocation.
     """
-    def __init__(self, meta_config=None, act_config=None, abs_domain=None, cleanup_files=True):
-        # self.cleanup_files = cleanup_files
-        self.cleanup_files = True
-        self.abs_domain = abs_domain if abs_domain else self._translate_domain(meta_config, act_config, first_ts_pre=True)
+    if psutil is not None:
+        try:
+            mi = psutil.Process(os.getpid()).memory_info()
+            return mi.rss / (1024.0 * 1024.0), mi.vms / (1024.0 * 1024.0)
+        except Exception:
+            pass
+    try:
+        with open("/proc/self/status", "r") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    kb = int(line.split()[1])
+                    return kb / 1024.0, None
+    except (OSError, ValueError, IndexError):
+        pass
+    return None, None
 
 
 def _limit_mem(max_bytes: int = 1024**3):
@@ -31,15 +50,118 @@ def _limit_mem(max_bytes: int = 1024**3):
             resource.setrlimit(resource.RLIMIT_AS, (max_bytes, max_bytes))
         except Exception:
             pass
-        try:
-            resource.setrlimit(resource.RLIMIT_DATA, (max_bytes, max_bytes))
-        except Exception:
-            pass
-        try:
-            resource.setrlimit(resource.RLIMIT_RSS, (max_bytes, max_bytes))
-        except Exception:
-            pass
     return _setter
+
+
+def _terminate_fd_subtree(proc, term_grace_sec=2.0, final_wait_sec=8.0):
+    """
+    Tear down a Fast Downward tree started with start_new_session=True.
+
+    Order: SIGTERM to the whole process group and wait briefly so the driver
+    can reap translator/search children; then kill any survivors with psutil
+    (deepest descendants first); then SIGKILL the group; finally reap *proc*.
+    """
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            try:
+                proc.wait(timeout=0)
+            except Exception:
+                pass
+            return
+    except Exception:
+        return
+
+    pid = proc.pid
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except (ProcessLookupError, ChildProcessError, OSError):
+        pass
+
+    deadline = time.monotonic() + float(term_grace_sec)
+    while time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            proc.wait(timeout=min(0.2, max(0.01, remaining)))
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+    if proc.poll() is not None:
+        try:
+            proc.wait(timeout=0.5)
+        except Exception:
+            pass
+        return
+
+    if psutil is not None:
+        try:
+            root = psutil.Process(pid)
+
+            def _depth_from_root(p, root_pid):
+                d = 0
+                cur = p
+                while cur.pid != root_pid:
+                    try:
+                        cur = cur.parent()
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        return d
+                    d += 1
+                    if d > 1000:
+                        return d
+                return d
+
+            try:
+                desc = root.children(recursive=True)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                desc = []
+            victims = list(desc) + [root]
+            victims.sort(
+                key=lambda p: _depth_from_root(p, root.pid), reverse=True
+            )
+            for p in victims:
+                try:
+                    if p.is_running():
+                        p.kill()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            try:
+                _, alive = psutil.wait_procs(victims, timeout=2)
+                for p in alive:
+                    try:
+                        if p.is_running():
+                            p.kill()
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        pass
+            except Exception:
+                pass
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, ChildProcessError, OSError):
+        pass
+
+    try:
+        proc.wait(timeout=float(final_wait_sec))
+    except subprocess.TimeoutExpired:
+        pass
+
+
+class HLSolver(object):
+    """
+    HLSolver provides an interface to the chosen task planner.
+    """
+    def __init__(self, meta_config=None, act_config=None, abs_domain=None, cleanup_files=True):
+        # self.cleanup_files = cleanup_files
+        self.cleanup_files = True
+        self.abs_domain = abs_domain if abs_domain else self._translate_domain(meta_config, act_config, first_ts_pre=True)
+
+
 
     def _translate_domain(self, domain_config):
         """
@@ -704,30 +826,48 @@ class FDSolver(FFSolver):
                     "--sas-file",
                     sas_path,
                     "--overall-memory-limit",
-                     "512M"] + FDSolver.FD_ARGS
+                     "128M", 
+                     "--translate-memory-limit",
+                     "128M",
+                     "--search-memory-limit",
+                     "128M"] + FDSolver.FD_ARGS
 
         pddl_files = ["%sdom.pddl"%(fprefix), 
                       "%sprob.pddl"%(fprefix)]
 
+        rss0, vms0 = _parent_ram_mib()
+        vms0_s = f"{vms0:.1f}" if vms0 is not None else "n/a"
+        rss0_s = f"{rss0:.1f}" if rss0 is not None else "n/a"
+        # print(
+        #     f"[FD RAM] pid={os.getpid()} start rss={rss0_s} MiB vms={vms0_s} MiB "
+        #     f"(label={label!r})"
+        # )
+
         with open(log_file, "w+") as f:
+            proc = None
             try:
                 proc = subprocess.Popen(
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
+                    preexec_fn=_limit_mem(0.25 * 1024 ** 3)  # 256 MiB cap for FD child
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
                 print('Error: FD solve timed out!')
             finally:
-                # Ensure any spawned processes are properly terminated
-                try:
-                    # Kill any remaining subprocess if it's still running
-                    if 'proc' in locals() and proc.poll() is None:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                        proc.wait(timeout=5)  # Give it 5 seconds to terminate gracefully
-                except:
-                    pass
+                # SIGTERM group, psutil tree kill, SIGKILL group, reap FD subtree
+                _terminate_fd_subtree(proc)
+                rss1, vms1 = _parent_ram_mib()
+                vms1_s = f"{vms1:.1f}" if vms1 is not None else "n/a"
+                rss1_s = f"{rss1:.1f}" if rss1 is not None else "n/a"
+                dr = rss1 - rss0 if rss0 is not None and rss1 is not None else None
+                dr_s = f"{dr:+.1f}" if dr is not None else "n/a"
+                exit_code = proc.returncode if proc is not None else None
+                # print(
+                #     f"[FD RAM] pid={os.getpid()} end rss={rss1_s} MiB vms={vms1_s} MiB "
+                #     f"delta_rss={dr_s} MiB exit={exit_code} (label={label!r}, fprefix={fprefix!r})"
+                # )
 
         soln_path = output_path + ".1"
         if os.path.exists(soln_path):

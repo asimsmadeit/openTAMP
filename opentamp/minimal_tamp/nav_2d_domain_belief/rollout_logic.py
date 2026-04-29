@@ -167,7 +167,8 @@ class Nav2DBeliefCustomRolloutLogic(FullobsNavCustomRolloutLogic):
     def get_action_from_plan_act_at_t(self, plan, act_num, t):
         rob = plan.params["rob"]
         disp = rob.pose[:, t + 1] - rob.pose[:, t]
-        return np.asarray(disp * (1.0 / 0.3), dtype=np.float32)
+        commit = float(rob.guess_act[0, t + 1]) if hasattr(rob, "guess_act") else 0.0
+        return np.asarray([disp[0] / 0.3, disp[1] / 0.3, commit], dtype=np.float32)
 
     @staticmethod
     def _task_object_to_index(obj, default=0):

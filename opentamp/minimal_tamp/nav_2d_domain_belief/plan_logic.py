@@ -234,6 +234,45 @@ def _belief_is_certain(belief):
     )
 
 
+def _belief_color_locs_for_possible_targ(belief, pln_ctx=None):
+    """Return per-particle color-location xy when the belief encodes it."""
+    belief = np.asarray(belief, dtype=np.float64)
+    if belief.ndim == 1:
+        belief = belief.reshape(1, -1)
+    if belief.shape[1] >= 4:
+        return belief[:, 2:4]
+    if pln_ctx is not None and getattr(pln_ctx, "belief_visible_loc_xy", None) is not None:
+        color_locs = np.asarray(pln_ctx.belief_visible_loc_xy, dtype=np.float64)
+        if color_locs.ndim == 2 and len(color_locs) == len(belief) and color_locs.shape[1] >= 2:
+            return color_locs[:, :2]
+    visible_locations = getattr(pln_ctx, "visible_locations", None) if pln_ctx is not None else None
+    if belief.shape[1] >= 3 and visible_locations:
+        locs = np.asarray(visible_locations, dtype=np.float64)
+        if locs.ndim == 2 and len(locs) > 0 and locs.shape[1] >= 2:
+            idxs = np.rint(belief[:, 2]).astype(int) % len(locs)
+            return locs[idxs, :2]
+    return None
+
+
+def _possible_targ_from_belief(belief, target_xy, color_xy, pln_ctx=None, radius=0.5, min_frac=0.01):
+    """True if enough belief mass supports both ml_targ xy and color-location xy."""
+    if belief is None or len(belief) == 0:
+        return False
+    belief = np.asarray(belief, dtype=np.float64)
+    if belief.ndim == 1:
+        belief = belief.reshape(1, -1)
+    if belief.shape[1] < 2:
+        return False
+    color_locs = _belief_color_locs_for_possible_targ(belief, pln_ctx)
+    if color_locs is None:
+        return False
+    target_xy = np.asarray(target_xy, dtype=np.float64).ravel()[:2]
+    color_xy = np.asarray(color_xy, dtype=np.float64).ravel()[:2]
+    loc_close = np.linalg.norm(belief[:, :2] - target_xy, axis=1) <= radius
+    color_close = np.linalg.norm(color_locs - color_xy, axis=1) <= radius
+    return (float(np.sum(loc_close & color_close)) / float(len(belief))) >= min_frac
+
+
 def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     """Call Nav2DRoomsEnv.ml_targ_from_belief with parsed state. Plan_logic entry point."""
     _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
@@ -435,21 +474,16 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             val_xy, color_xy = mv[:2], mv[2:4]
         else:
             val_xy = mv[:2]
-            color_xy = (
-                state[4:6] if len(state) >= 6 else _true_visible_target_from_state(state)
-            )
-            if color_xy is not None:
-                color_xy = np.asarray(color_xy, dtype=np.float64).ravel()[:2]
-            else:
-                color_xy = val_xy
+            color_xy = val_xy
         plan_attrs = {
             ("rob", "pose"): state[:2].tolist(),
+            ("rob", "guess_act"): [0.0],
             ("ml_targ", "value"): val_xy.tolist(),
             ("ml_targ", "color_loc"): color_xy.tolist(),
         }
 
         for obj in problem_file.get("init_objs", []):
-            for attr in ("pose", "value", "color_loc"):
+            for attr in ("pose", "guess_act", "value", "color_loc"):
                 key = (obj["name"], attr)
                 if key in plan_attrs:
                     obj[attr] = plan_attrs[key]
@@ -475,6 +509,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "RobotInRoom",
                 "TargetInRoom",
                 "TargetColorLocInRoom",
+                "PossibleTarg",
                 "VantageInRoom",
                 "DoorIsBlocked",
             )
@@ -540,11 +575,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             state, unseen_targ=getattr(pln_ctx, "unseen_targ", False)
         )
         visible_positions = _extract_visible_locations_from_state(state) or []
-        if visible_positions:
-            obs_positions = list(obs_positions) + [
-                np.asarray(vp, dtype=np.float64).flatten()[:2]
-                for vp in visible_positions
-            ]
+        # if visible_positions:
+        #     obs_positions = list(obs_positions) + [
+        #         np.asarray(vp, dtype=np.float64).flatten()[:2]
+        #         for vp in visible_positions
+        #     ]
         for i, op in enumerate(obs_positions):
             init_objs.append(
                 {
@@ -555,17 +590,17 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             )
 
         rob_pos = state[:2]
-        hidden_targ = _hidden_target_from_state(state)
-        hidden_targ_room = _point_to_room_name(hidden_targ, rooms) if hidden_targ is not None else None
-        final_targ = _true_visible_target_from_state(state)
-        final_targ_room = _point_to_room_name(final_targ, rooms) if final_targ is not None else None
+        ml_targ_room = _point_to_room_name(val_xy, rooms)
+        ml_targ_color_room = _point_to_room_name(color_xy, rooms)
         rob_room = _point_to_room_name(rob_pos, rooms)
         if rob_room:
             preds.append({"type": "RobotInRoom", "args": ["rob", rob_room]})
-        if hidden_targ_room:
-            preds.append({"type": "TargetInRoom", "args": ["ml_targ", hidden_targ_room]})
-        if final_targ_room:
-            preds.append({"type": "TargetColorLocInRoom", "args": ["ml_targ", final_targ_room]})
+        if ml_targ_room:
+            preds.append({"type": "TargetInRoom", "args": ["ml_targ", ml_targ_room]})
+        if ml_targ_color_room:
+            preds.append({"type": "TargetColorLocInRoom", "args": ["ml_targ", ml_targ_color_room]})
+        if _possible_targ_from_belief(pln_ctx.belief, val_xy, color_xy, pln_ctx):
+            preds.append({"type": "PossibleTarg", "args": ["ml_targ"]})
 
 
     def env_step(self, pln_ctx, plan, a_num):
@@ -607,11 +642,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         pln_ctx.state[:2] = robot_pos
         if new_ml_targ is not None:
             t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
-            pln_ctx.state[2:4] = t_flat[:2]
-            _set_plan_target_value(plan, t_flat[:2])
-            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
-                pln_ctx.state[4:6] = t_flat[2:4]
-                _set_plan_target_color_loc_value(plan, t_flat[2:4])
+            pln_ctx.state[2:4] = plan.params["ml_targ"].value[:, 0]
+            pln_ctx.state[4:6] = plan.params["ml_targ"].color_loc[:, 0]
         return pln_ctx
 
     def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited, env=None):
@@ -656,11 +688,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         pln_ctx.state = last_state.copy()
         if new_ml_targ is not None:
             t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
-            pln_ctx.state[2:4] = t_flat[:2]
-            _set_plan_target_value(plan, t_flat[:2])
-            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
-                pln_ctx.state[4:6] = t_flat[2:4]
-                _set_plan_target_color_loc_value(plan, t_flat[2:4])
+            pln_ctx.state[2:4] = plan.params["ml_targ"].value[:, 0]
+            pln_ctx.state[4:6] = plan.params["ml_targ"].color_loc[:, 0]
         return pln_ctx
 
     def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num, env=None):
@@ -693,7 +722,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return fail_info
 
         # Remove all TargetInRoom predicates from fail_info
-        fail_info[:] = [p for p in fail_info if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom"]]
+        fail_info[:] = [
+            p
+            for p in fail_info
+            if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom"]
+        ]
 
         # Add the correct TargetInRoom back
         target_schema = plan.domain.pred_schemas.get("TargetInRoom")
@@ -717,16 +750,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
 
         colorloc_schema = plan.domain.pred_schemas.get("TargetColorLocInRoom")
         if colorloc_schema is not None and "ml_targ" in plan.params:
-            if len(pln_ctx.state) >= 6:
-                color_xy = pln_ctx.state[4:6]
-            else:
-                color_xy = _true_visible_target_from_state(pln_ctx.state)
-            if color_xy is not None and len(np.asarray(color_xy, dtype=np.float64).ravel()) >= 2:
-                new_color_room = _point_to_room_name(
-                    np.asarray(color_xy, dtype=np.float64).ravel()[:2], rooms
-                )
-            else:
-                new_color_room = None
+            color_xy = t_flat[2:4] if t_flat.size >= 4 else t_flat[:2]
+            new_color_room = _point_to_room_name(color_xy, rooms)
             if new_color_room and new_color_room in plan.params:
                 pred_c = colorloc_schema.pred_class(
                     name="mtarg_colorloc_room",
@@ -741,9 +766,28 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                     "hl_info": "hl_state",
                 })
 
+        possible_schema = plan.domain.pred_schemas.get("PossibleTarg")
+        color_xy = t_flat[2:4] if t_flat.size >= 4 else t_flat[:2]
+        if (
+            possible_schema is not None
+            and "ml_targ" in plan.params
+            and _possible_targ_from_belief(pln_ctx.belief, t_flat[:2], color_xy, pln_ctx)
+        ):
+            pred_p = possible_schema.pred_class(
+                name="mtarg_possible",
+                params=[plan.params["ml_targ"]],
+                expected_param_types=possible_schema.expected_params,
+                env=pln_ctx,
+            )
+            fail_info.append({
+                "pred": pred_p,
+                "negated": False,
+                "active_timesteps": (a_num, a_num),
+                "hl_info": "hl_state",
+            })
+
         return fail_info
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
-        """Reuse nav_2d retimed controls. After nav_to_certain_targ, append 3 no-op steps."""
-        controls = super().get_controls_from_action(plan, act_idx, custom_rollout_logic)
-        return controls
+        """Use the base nav retiming, including the appended action-level commit."""
+        return super().get_controls_from_action(plan, act_idx, custom_rollout_logic)

@@ -2,12 +2,131 @@ from opentamp.minimal_tamp.backtrack_plan_recursive import read_plan_from_files,
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum
 import numpy as np
 import copy
+import os
+import tempfile
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
-BUFFER_SIZE = 150  # full length of plan (match env / policy timestep cap)
+BUFFER_SIZE = 250  # max rollout rows per episode (mmap cap; extra appends are dropped silently)
 ADD_NOOP = False
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
+
+
+class _MmapSeqBuffer:
+    """
+    Append-only 2D sequence stored on a memory-mapped file (one row per timestep).
+    List-like: append, __len__, __getitem__ (int and slice), truthiness when non-empty.
+    np.asarray(buf) / np.array(buf) use __array__ and materialize the written prefix.
+
+    Once ``max_rows`` rows are stored, further ``append`` calls are ignored (silent cap);
+    callers that append every stream each timestep (as rollout does) keep buffers aligned
+    and retain the earliest ``max_rows`` rows only.
+    """
+
+    def __init__(self, max_rows, dtype, name="buf"):
+        self.max_rows = int(max_rows)
+        self.dtype = np.dtype(dtype)
+        self.name = name
+        self._n_cols = None
+        self._w = 0
+        self._path = None
+        self._mm = None
+
+    def _ensure_alloc(self, n_cols):
+        if self._mm is not None:
+            return
+        self._n_cols = int(n_cols)
+        fd, self._path = tempfile.mkstemp(prefix="roll_hist_%s_" % (self.name,), suffix=".mmap")
+        os.close(fd)
+        shape = (self.max_rows, self._n_cols)
+        nbytes = int(np.prod(shape)) * int(self.dtype.itemsize)
+        with open(self._path, "wb") as f:
+            f.seek(nbytes - 1)
+            f.write(b"\x00")
+        self._mm = np.memmap(self._path, dtype=self.dtype, mode="r+", shape=shape)
+
+    def append(self, row):
+        row = np.asarray(row, dtype=self.dtype).reshape(-1)
+        if self._mm is None:
+            self._ensure_alloc(row.size)
+        elif row.size != self._n_cols:
+            raise ValueError(
+                "%s: row width %s != expected %s" % (self.name, row.size, self._n_cols)
+            )
+        if self._w >= self.max_rows:
+            return
+        self._mm[self._w] = row
+        self._w += 1
+        self._mm.flush()
+
+    def __len__(self):
+        return self._w
+
+    def __bool__(self):
+        return self._w > 0
+
+    def __getitem__(self, key):
+        if self._w == 0:
+            raise IndexError("empty mmap buffer (%s)" % self.name)
+        prefix = self._mm[: self._w]
+        if isinstance(key, slice):
+            return np.asarray(prefix[key], dtype=self.dtype)
+        i = int(key)
+        if i < 0:
+            i += self._w
+        if i < 0 or i >= self._w:
+            raise IndexError(i)
+        row = np.asarray(prefix[i], dtype=self.dtype)
+        # task_hist rows are scalar indices; int(task_idx[k]) requires a 0-d array, not shape (1,)
+        if self.dtype.kind in "iu" and row.size == 1:
+            return row.reshape(())
+        return row
+
+    def __array__(self, dtype=None):
+        dt = dtype or self.dtype
+        if self._mm is None:
+            return np.empty((0, 0), dtype=dt)
+        if self._w == 0:
+            return np.empty((0, self._n_cols), dtype=dt)
+        return np.asarray(self._mm[: self._w], dtype=dt)
+
+    def close(self):
+        mm = self._mm
+        self._mm = None
+        if mm is not None:
+            try:
+                mm.flush()
+            except Exception:
+                pass
+            del mm
+        if self._path and os.path.isfile(self._path):
+            try:
+                os.remove(self._path)
+            except OSError:
+                pass
+        self._path = None
+        self._n_cols = None
+        self._w = 0
+
+
+def _create_mmap_hist_dict(max_rows=None):
+    mr = BUFFER_SIZE if max_rows is None else int(max_rows)
+    return {
+        "obs_hist": _MmapSeqBuffer(mr, np.float32, "obs"),
+        "task_hist": _MmapSeqBuffer(mr, np.int32, "task"),
+        "task_object_select_hist": _MmapSeqBuffer(mr, np.float32, "tobj"),
+        "task_param_hist": _MmapSeqBuffer(mr, np.float32, "tpar"),
+        "actions_hist": _MmapSeqBuffer(mr, np.float32, "act"),
+    }
+
+
+def _close_mmap_hist_dict(hist_arr_dict):
+    if hist_arr_dict is None:
+        return
+    for v in hist_arr_dict.values():
+        if isinstance(v, _MmapSeqBuffer):
+            v.close()
+
 
 ## TODO move retiming as part of the "generate trajectory" signature TODO 
 # def retime_trajectory(plan, custom_rollout_logic, act_idx):
@@ -160,59 +279,60 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
             {act: [] for act in acts + ['hl'] + ['hl_param_' + a for a in acts]}
             if separate_hl_param else {act: [] for act in acts + ['hl', 'hl_param']}
         )
-        hist_arr_dict = {
-            'obs_hist': [],
-            'task_hist': [],
-            'task_object_select_hist': [],
-            'task_param_hist': [],
-            'actions_hist': [],
-        }
+        hist_arr_dict = _create_mmap_hist_dict()
     else:
         sample_dict = {}
         hist_arr_dict = None
 
     frame_hist_arr = [] if save_frames else None
 
-    while True:
-        plan_success = False
-        for act_idx in range(start_act, len(plan.actions)):
-            act = plan.actions[act_idx]
-            for pred in act.preds:
-                pred['pred'].env = pln_ctx
-            if len(act.get_failed_preds(priority=4)) > 0:
-                if DEBUG:
-                    print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
-                break
+    try:
+        while True:
+            plan_success = False
+            for act_idx in range(start_act, len(plan.actions)):
+                act = plan.actions[act_idx]
+                for pred in act.preds:
+                    pred['pred'].env = pln_ctx
+                if len(act.get_failed_preds(priority=4)) > 0:
+                    if DEBUG:
+                        print('Rollout failure at action: ', act.name, 'with preds: ', act.get_failed_preds(priority=4))
+                    break
 
-            current_obs, states_attained = rollout_action(
-                plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx,
-                current_obs, hist_arr_dict, frame_hist_arr,
-                record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
+                current_obs, states_attained = rollout_action(
+                    plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, acts, act_idx,
+                    current_obs, hist_arr_dict, frame_hist_arr,
+                    record_data=record_data, separate_hl_param=separate_hl_param, save_frames=save_frames
+                )
+                pln_ctx = custom_plan_logic.env_step_rollout(
+                    copy.deepcopy(pln_ctx), plan, act_idx, states_attained, env=env
+                )
+                if act_idx == len(plan.actions) - 1:
+                    plan_success = True
+
+            if plan_success:
+                print('Execution monitoring rolled out successfully! (plan time: %.3fs)' % (_plan_elapsed,))
+                if record_data:
+                    print(len(hist_arr_dict['obs_hist']), len(hist_arr_dict['task_hist']), len(hist_arr_dict['task_param_hist']), len(hist_arr_dict['actions_hist']), len(hist_arr_dict['task_object_select_hist']))
+                    custom_rollout_logic.sample_pop_hook(plan, env, act_idx, acts, hist_arr_dict, sample_dict)
+                return plan, env, sample_dict, frame_hist_arr
+
+            if replan_attempts >= MAX_REPLAN_ATTEMPTS:
+                return None, env, sample_dict, frame_hist_arr
+
+            fail_info = gather_failure_state_at_anum(plan, act_idx)
+            fail_info = custom_plan_logic.modify_preds_from_failure(
+                fail_info, pln_ctx, plan, act_idx, env=env
             )
-            pln_ctx = custom_plan_logic.env_step_rollout(copy.deepcopy(pln_ctx), plan, act_idx, states_attained)
-            if act_idx == len(plan.actions) - 1:
-                plan_success = True
-
-        if plan_success:
-            print('Execution monitoring rolled out successfully! (plan time: %.3fs)' % (_plan_elapsed,))
-            if record_data:
-                print(len(hist_arr_dict['obs_hist']), len(hist_arr_dict['task_hist']), len(hist_arr_dict['task_param_hist']), len(hist_arr_dict['actions_hist']), len(hist_arr_dict['task_object_select_hist']))
-                custom_rollout_logic.sample_pop_hook(plan, env, act_idx, acts, hist_arr_dict, sample_dict)
-            return plan, env, sample_dict, frame_hist_arr
-
-        if replan_attempts >= MAX_REPLAN_ATTEMPTS:
-            return None, env, sample_dict, frame_hist_arr
-
-        fail_info = gather_failure_state_at_anum(plan, act_idx)
-        fail_info = custom_plan_logic.modify_preds_from_failure(fail_info, pln_ctx, plan, act_idx)
-        new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx, fail_info=fail_info)
-        start_act = act_idx
-        if DEBUG:
-            print('Replanning from failure point in execution monitoring: ', new_abstract_state)
-        plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock)
-        if plan is None:
-            return None, env, sample_dict, frame_hist_arr
-        replan_attempts += 1
+            new_abstract_state = update_ot_objs_from_execution_failure(ot_objs, plan, act_idx, fail_info=fail_info)
+            start_act = act_idx
+            if DEBUG:
+                print('Replanning from failure point in execution monitoring: ', new_abstract_state)
+            plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock)
+            if plan is None:
+                return None, env, sample_dict, frame_hist_arr
+            replan_attempts += 1
+    finally:
+        _close_mmap_hist_dict(hist_arr_dict)
 
 def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=None):
     """

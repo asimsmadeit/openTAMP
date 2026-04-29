@@ -160,12 +160,13 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
             return
         plan_attrs = {
             ("rob", "pose"): state[:2].tolist(),
+            ("rob", "guess_act"): [0.0],
             ("ml_targ", "value"): state[2:4].tolist(),
         }
 
         # Update existing init_objs with plan attrs (legacy NavEnv pattern)
         for obj in problem_file.get("init_objs", []):
-            for attr in ("pose", "value"):
+            for attr in ("pose", "guess_act", "value"):
                 key = (obj["name"], attr)
                 if key in plan_attrs:
                     obj[attr] = plan_attrs[key]
@@ -285,15 +286,13 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
         return apply_door_blocked_on_nav_failure(fail_info, pln_ctx, plan, a_num, env)
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
-        """Convert planned pose trajectory to low-level [dx, dy] actions for nav_2d env.
-        Retimes the path so each step has magnitude 0.3, following the original path exactly.
-        Each control is the displacement between interpolated positions on the path (convex
-        combination of waypoints), avoiding corner-cutting that could cause wall collisions."""
+        """Retimed XY controls with the action-level commit appended as the third env action dim."""
         action = plan.actions[act_idx]
         ts = action.active_timesteps
         rob = plan.params["rob"]
         pose = rob.pose[:, ts[0] : ts[1] + 1]  # (2, T+1)
         step_magnitude = 0.3
+        commit = float(rob.guess_act[0, ts[1]]) if hasattr(rob, "guess_act") else 0.0
 
         # Build cumulative arc-length along path
         seg_lengths = []
@@ -304,7 +303,7 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
         total_length = cum_lengths[-1]
 
         if total_length < 1e-8:
-            return [np.array([0.0, 0.0], dtype=np.float32)]
+            return [np.array([0.0, 0.0, commit], dtype=np.float32)]
 
         def _pos_at_arc_length(s_val):
             """Interpolate position on path at arc-length s_val (convex combination of waypoints)."""
@@ -328,4 +327,8 @@ class Nav2DCustomPlanLogic(AbstractCustomPlanLogic):
             act = (pos_end - pos_start).astype(np.float32)
             controls.append(act)
             s += step
-        return [control / 0.3 for control in controls] if controls else [[np.array([0.0, 0.0], dtype=np.float32)]]
+        base_controls = [control / 0.3 for control in controls] if controls else [np.array([0.0, 0.0], dtype=np.float32)]
+        return [
+            np.concatenate([np.asarray(control, dtype=np.float32).flatten()[:2], np.array([commit], dtype=np.float32)])
+            for control in base_controls
+        ]
