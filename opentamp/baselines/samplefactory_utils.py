@@ -119,12 +119,24 @@ class Nav2DSampleFactoryWrapper(gym.Wrapper):
 class HierarchicalNav2DWrapper(Nav2DSampleFactoryWrapper):
     def __init__(self, env, cfg=None, env_config=None):
         super().__init__(env, cfg=cfg, env_config=env_config)
+
+        # Inherit the underlying env's nav action space and append send_flag in [0, 1].
+        base_act = env.action_space
+        if not isinstance(base_act, spaces.Box) or base_act.shape is None or len(base_act.shape) != 1:
+            raise ValueError(
+                f"HierarchicalNav2DWrapper expects a 1D Box action space from the base env, "
+                f"got {base_act}"
+            )
+        self._nav_action_dim = int(base_act.shape[0])
+
+        low = np.concatenate([np.asarray(base_act.low, dtype=np.float32),
+                              np.array([0.0], dtype=np.float32)])
+        high = np.concatenate([np.asarray(base_act.high, dtype=np.float32),
+                               np.array([1.0], dtype=np.float32)])
         self.action_space = spaces.Box(
-            low=np.array([-1.0, -1.0, 0.0]),
-            high=np.array([1.0, 1.0, 1.0]),
-            shape=(3,),
-            dtype=np.float32,
+            low=low, high=high, shape=(self._nav_action_dim + 1,), dtype=np.float32
         )
+
         orig_obs_size = env.observation_space.shape[0]
         self.observation_space = spaces.Box(
             low=0.0, high=1.0,
@@ -137,8 +149,11 @@ class HierarchicalNav2DWrapper(Nav2DSampleFactoryWrapper):
         return np.append(obs, 0.0).astype(np.float32), info
 
     def step(self, action):
-        obs, reward, terminated, truncated, info = super().step(action[:2])
-        return np.append(obs, action[2]).astype(np.float32), reward, terminated, truncated, info
+        action = np.asarray(action, dtype=np.float32)
+        nav_action = action[: self._nav_action_dim]
+        send_flag = float(action[self._nav_action_dim])
+        obs, reward, terminated, truncated, info = super().step(nav_action)
+        return np.append(obs, send_flag).astype(np.float32), reward, terminated, truncated, info
 
 def _infer_img_side_from_obs_space(obs_space: ObsSpace, extra_tail: int = 0) -> int:
     """Infer square image side H from flat ``obs`` length ``2 * 3 * H * H + extra_tail``."""
@@ -527,7 +542,7 @@ def add_nav2d_sf_args(_env: Optional[str], parser: argparse.ArgumentParser, eval
     p.add_argument(
         "--nav2d_env_class",
         type=str,
-        default="opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid",
+        default="opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6Room4ObsWallAvoid",
         help="Dotted path to Nav2D Gymnasium env class.",
     )
     p.add_argument("--nav2d_obs_size", type=int, default=128, help="Square render size for observations (CHW flatten).")
@@ -602,7 +617,7 @@ def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentPar
         obs_scale=255.0,
         obs_subtract_mean=0.0,
         reward_scale=1.0,
-        train_for_env_steps=10_000_000,
+        train_for_env_steps=100_000_000,
         save_every_sec=60,
         experiment_summaries_interval=60,
     )

@@ -32,7 +32,7 @@ exec python -m opentamp.baselines.samplefactory_utils \
   --experiment="${TRIAL_NAME}" \
   --train_dir="${TRAIN_DIR}" \
   --env="${NAV2D_SF_ENV:-nav2d_rooms_sf_v1}" \
-  --nav2d_env_class="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv8RoomProcUnseen}" \
+  --nav2d_env_class="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid}" \
   --hierarchical_lstm=True \
   --hierarchical_bottom_hidden="${BOTTOM_HIDDEN}" \
   --hierarchical_top_hidden="${TOP_HIDDEN}" \
