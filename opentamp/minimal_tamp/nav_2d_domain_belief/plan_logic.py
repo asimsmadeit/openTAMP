@@ -642,11 +642,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         pln_ctx.state[:2] = robot_pos
         if new_ml_targ is not None:
             t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
-            pln_ctx.state[2:4] = t_flat[:2]
-            _set_plan_target_value(plan, t_flat[:2])
-            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
-                pln_ctx.state[4:6] = t_flat[2:4]
-                _set_plan_target_color_loc_value(plan, t_flat[2:4])
+            pln_ctx.state[2:4] = plan.params["ml_targ"].value[:, 0]
+            pln_ctx.state[4:6] = plan.params["ml_targ"].color_loc[:, 0]
         return pln_ctx
 
     def env_step_rollout(self, pln_ctx, plan, act_idx, states_visited, env=None):
@@ -691,11 +688,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         pln_ctx.state = last_state.copy()
         if new_ml_targ is not None:
             t_flat = np.asarray(new_ml_targ, dtype=np.float64).ravel()
-            pln_ctx.state[2:4] = t_flat[:2]
-            _set_plan_target_value(plan, t_flat[:2])
-            if t_flat.size >= 4 and len(pln_ctx.state) >= 6:
-                pln_ctx.state[4:6] = t_flat[2:4]
-                _set_plan_target_color_loc_value(plan, t_flat[2:4])
+            pln_ctx.state[2:4] = plan.params["ml_targ"].value[:, 0]
+            pln_ctx.state[4:6] = plan.params["ml_targ"].color_loc[:, 0]
         return pln_ctx
 
     def modify_preds_from_failure(self, fail_info, pln_ctx, plan, a_num, env=None):
@@ -731,7 +725,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         fail_info[:] = [
             p
             for p in fail_info
-            if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom", "PossibleTarg"]
+            if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom"]
         ]
 
         # Add the correct TargetInRoom back
@@ -791,6 +785,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "active_timesteps": (a_num, a_num),
                 "hl_info": "hl_state",
             })
+
+        breakpoint()
 
         return fail_info
 

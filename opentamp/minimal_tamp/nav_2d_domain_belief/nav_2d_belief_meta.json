@@ -66,6 +66,9 @@
     "PossibleTarg": [
       "Target"
     ],
+    "SuccessfulObserve": [
+      "Target"
+    ],
     "DoorConnectsRooms": [
       "Door",
       "Room",

@@ -29,6 +29,24 @@
       {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
     ]
   },
+  "validate_observe": {
+    "params": [
+      ["?target", "Target"],
+      ["?robot", "Robot"]
+    ],
+    "horizon": 2,
+    "pre": [
+      {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [0, 0]},
+      {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [0, 0]}
+    ],
+    "eff": [
+      {"type": "SuccessfulObserve", "args": ["?target"], "active_timesteps": [1, 1]},
+      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 1]}
+    ],
+    "param_groups": [
+      {"group_name": "robot_pose_group", "params": ["?robot"], "sampler": "nav_2d_pose_sampler", "prereqs": []}
+    ]
+  },
   "nav_to_certain_targ": {
     "params": [
       ["?robot", "Robot"],
@@ -39,13 +57,14 @@
     "pre": [
       {"type": "CertainTargLoc", "args": ["?target"], "active_timesteps": [0, 0]},
       {"type": "TargetColorKnown", "args": ["?target"], "active_timesteps": [0, 0]},
+      {"type": "SuccessfulObserve", "args": ["?target"], "active_timesteps": [0, 0]},
       {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 0]},
       {"type": "TargetColorLocInRoom", "args": ["?target", "?room"], "active_timesteps": [0, 0]}
     ],
     "eff": [
       {"type": "RobotAtCertainTarget", "args": ["?robot", "?target"], "active_timesteps": [19, 19]},
-      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 14]},
-      {"type": "GuessActOne", "args": ["?robot"], "active_timesteps": [19, 19]},
+      {"type": "GuessActZero", "args": ["?robot"], "active_timesteps": [0, 5]},
+      {"type": "GuessActOne", "args": ["?robot"], "active_timesteps": [6, 19]},
       {"type": "IsMP", "args": ["?robot"], "active_timesteps": [0, 18]}
     ],
     "param_groups": [
@@ -69,12 +88,11 @@
       {"type": "DoorConnectsRooms", "args": ["?door", "?room", "?other_room"], "active_timesteps": [0, 0]},
       {"type": "DoorConnectsVantages", "args": ["?door", "?vantage_room", "?vantage_other"], "active_timesteps": [0, 0]},
       {"type": "VantageInRoom", "args": ["?vantage_room", "?room"], "active_timesteps": [0, 0]},
-      {"type": "VantageInRoom", "args": ["?vantage_other", "?other_room"], "active_timesteps": [0, 0]},
-      {"type": "PossibleTarg", "args": ["?target"], "active_timesteps": [0, 0]}
+      {"type": "VantageInRoom", "args": ["?vantage_other", "?other_room"], "active_timesteps": [0, 0]}
     ],
     "eff": [
-      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 12]},
-      {"type": "RobotNearVantage", "args": ["?robot", "?vantage_room", "?vantage_other"], "active_timesteps": [12, 12]},
+      {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 10]},
+      {"type": "RobotNearVantage", "args": ["?robot", "?vantage_room", "?vantage_other"], "active_timesteps": [10, 10]},
       {"type": "~RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [15, 19]},
       {"type": "RobotInRoom", "args": ["?robot", "?other_room"], "active_timesteps": [15, 19]},
       {"type": "~RobotNearVantage", "args": ["?robot", "?vantage_room", "?vantage_other"], "active_timesteps": [19, 19]},

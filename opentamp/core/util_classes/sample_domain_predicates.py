@@ -1054,6 +1054,27 @@ class DoorConnectsVantages(ExprPredicate):
             priority=-1
         )
 
+class SuccessfulObserve(ExprPredicate):
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target,) = params
+        attr_inds = OrderedDict(
+            [(self.target, [("value", np.array([0, 1], dtype=np.int_))])]
+        )
+        A = np.zeros((1, 2))
+        b = np.zeros((1, 1))
+        dummy_expr = AffExpr(A, b)
+        val = np.zeros((1, 1))
+        e = EqExpr(dummy_expr, val)
+        super(SuccessfulObserve, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1
+        )
+    
 
 class CertainTargPosition(ExprPredicate):
     """
