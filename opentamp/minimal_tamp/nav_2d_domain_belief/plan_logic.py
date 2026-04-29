@@ -786,8 +786,6 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "hl_info": "hl_state",
             })
 
-        breakpoint()
-
         return fail_info
 
     def get_controls_from_action(self, plan, act_idx, custom_rollout_logic=None):
