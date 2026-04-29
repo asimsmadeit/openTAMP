@@ -439,7 +439,7 @@ class ImageVecLSTMNetCrossEntropy(nn.Module):
             nn.ReLU(),
         )
         self.lstm_input_dim = cnn_latent_dim + vec_dim
-        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(self.lstm_input_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
         self.lstm_input_norm = nn.LayerNorm(self.lstm_input_dim)
         self.output_norm = nn.LayerNorm(lstm_hidden_dim + cnn_latent_dim + vec_dim)
         # Apply dropout to LSTM input for regularization
@@ -1758,7 +1758,7 @@ class ImagePairVecMLPNetMSE(nn.Module):
         return nn.functional.mse_loss(output, target)
 
 class ImagePairVecLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=128, lstm_hidden_dim=128, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, cnn_channel_dropout_p: float = 0.0, lstm_tl_dropout_p: float = 0.0):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2023,7 +2023,7 @@ class PairCNNBackboneDualPool(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetMSE(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=256, num_layers=1, max_seq_len=20, lstm_tl_dropout_p: float = 0.0, vec_dropout_p: float = 0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2499,7 +2499,7 @@ class ImagePairVecFusionMLPNetMSE(nn.Module):
 
 
 class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
-    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=1, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
+    def __init__(self, img_shape, vec_dim, output_dim, cnn_latent_dim=256, lstm_hidden_dim=512, num_layers=2, max_seq_len=20, lstm_tl_dropout_p=0.0, vec_dropout_p=0.0, action_count=None, param_count=None, task_change_dim: int = 1, use_spatial_softmax: bool = False):
         super().__init__()
         self.img_shape = img_shape
         self.vec_dim = vec_dim
@@ -2522,7 +2522,7 @@ class ImagePairVecFusionLSTMNetCrossEntropy(nn.Module):
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
         )
 
-        self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.low_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         # High-level input includes provided fused+vec and current low hidden
         self.high_lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim + lstm_hidden_dim, lstm_hidden_dim, num_layers=1, batch_first=True)
         obs_hl_in_dim = self.high_lstm.input_size - self.low_lstm.hidden_size
@@ -3092,7 +3092,7 @@ class ImagePairVecFusionLSTMNetFlatMSE(nn.Module):
             nn.LayerNorm(2 * cnn_latent_dim, elementwise_affine=True)
         )
 
-        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.2 if num_layers > 1 else 0)
+        self.lstm = nn.LSTM(2 * cnn_latent_dim + vec_dim, lstm_hidden_dim, num_layers=num_layers, batch_first=True, dropout=0.3 if num_layers > 1 else 0)
         self.lstm_hidden_norm = nn.LayerNorm(lstm_hidden_dim)
         self.lstm_input_dropout = TimeLockedDropout(lstm_tl_dropout_p)
 
