@@ -63,6 +63,9 @@
       "Target",
       "Room"
     ],
+    "PossibleTarg": [
+      "Target"
+    ],
     "DoorConnectsRooms": [
       "Door",
       "Room",

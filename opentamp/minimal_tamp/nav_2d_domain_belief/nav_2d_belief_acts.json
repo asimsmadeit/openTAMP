@@ -69,7 +69,8 @@
       {"type": "DoorConnectsRooms", "args": ["?door", "?room", "?other_room"], "active_timesteps": [0, 0]},
       {"type": "DoorConnectsVantages", "args": ["?door", "?vantage_room", "?vantage_other"], "active_timesteps": [0, 0]},
       {"type": "VantageInRoom", "args": ["?vantage_room", "?room"], "active_timesteps": [0, 0]},
-      {"type": "VantageInRoom", "args": ["?vantage_other", "?other_room"], "active_timesteps": [0, 0]}
+      {"type": "VantageInRoom", "args": ["?vantage_other", "?other_room"], "active_timesteps": [0, 0]},
+      {"type": "PossibleTarg", "args": ["?target"], "active_timesteps": [0, 0]}
     ],
     "eff": [
       {"type": "RobotInRoom", "args": ["?robot", "?room"], "active_timesteps": [0, 12]},

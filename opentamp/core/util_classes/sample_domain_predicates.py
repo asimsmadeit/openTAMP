@@ -944,6 +944,92 @@ class TargetColorKnown(ExprPredicate):
         return result
 
 
+class PossibleTarg(ExprPredicate):
+    """At least 1% of belief supports the target's location and color location."""
+    SUPPORT_RADIUS = 0.5
+    MIN_SUPPORT_FRAC = 0.01
+
+    def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
+        (self.target,) = params
+        attr_inds = OrderedDict(
+            [
+                (
+                    self.target,
+                    [
+                        ("value", np.array([0, 1], dtype=np.int_)),
+                        ("color_loc", np.array([0, 1], dtype=np.int_)),
+                    ],
+                )
+            ]
+        )
+        A = np.zeros((1, 4))
+        b = np.zeros((1, 1))
+        e = EqExpr(AffExpr(A, b), np.zeros((1, 1)))
+        super(PossibleTarg, self).__init__(
+            name,
+            e,
+            attr_inds,
+            params,
+            expected_param_types,
+            debug=debug,
+            priority=-1,
+        )
+
+    @staticmethod
+    def _param_xy(param, attr, t):
+        value = np.asarray(getattr(param, attr), dtype=np.float64)
+        if value.ndim == 1:
+            return value.flatten()[:2]
+        col = min(int(t), value.shape[1] - 1)
+        return value[:, col].flatten()[:2]
+
+    @staticmethod
+    def _belief_color_locs(env, belief):
+        if belief.shape[1] >= 4:
+            return belief[:, 2:4]
+        if env is not None and hasattr(env, "belief_visible_loc_xy"):
+            color_locs = np.asarray(env.belief_visible_loc_xy, dtype=np.float64)
+            if color_locs.ndim == 2 and len(color_locs) == len(belief) and color_locs.shape[1] >= 2:
+                return color_locs[:, :2]
+        if belief.shape[1] >= 3 and env is not None and hasattr(env, "visible_locations"):
+            visible_locations = getattr(env, "visible_locations")
+            if visible_locations:
+                locs = np.asarray(visible_locations, dtype=np.float64)
+                if locs.ndim == 2 and len(locs) > 0 and locs.shape[1] >= 2:
+                    idxs = np.rint(belief[:, 2]).astype(int) % len(locs)
+                    return locs[idxs, :2]
+        return None
+
+    def test(self, time, negated=False, tol=None):
+        t = time if isinstance(time, int) else time[1]
+        if self.env is None or not hasattr(self.env, "belief"):
+            result = False
+        else:
+            belief_raw = getattr(self.env, "belief", None)
+            if belief_raw is None:
+                result = False
+            else:
+                belief = np.asarray(belief_raw, dtype=np.float64)
+                if belief.ndim == 1:
+                    belief = belief.reshape(1, -1)
+                if len(belief) == 0 or belief.shape[1] < 2:
+                    result = False
+                else:
+                    target_xy = self._param_xy(self.target, "value", t)
+                    target_color_xy = self._param_xy(self.target, "color_loc", t)
+                    belief_color_xy = self._belief_color_locs(self.env, belief)
+                    if belief_color_xy is None:
+                        result = False
+                    else:
+                        loc_close = np.linalg.norm(belief[:, :2] - target_xy, axis=1) <= self.SUPPORT_RADIUS
+                        color_close = np.linalg.norm(belief_color_xy - target_color_xy, axis=1) <= self.SUPPORT_RADIUS
+                        support_frac = float(np.sum(loc_close & color_close)) / float(len(belief))
+                        result = support_frac >= self.MIN_SUPPORT_FRAC
+        if negated:
+            return not result
+        return result
+
+
 class DoorConnectsVantages(ExprPredicate):
     """Logical predicate: (Door, VantagePoint, VantagePoint) - door connects these two vantages."""
     def __init__(self, name, params, expected_param_types, env=None, sess=None, debug=False):
