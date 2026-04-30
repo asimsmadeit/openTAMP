@@ -63,9 +63,9 @@ def _surface_to_array(screen):
 
 
 # World size for procedural generation (15x15)
-WORLD_SIZE = 15.0
+WORLD_SIZE = 10.0
 MAP_CENTER = 5.0  # used for default rooms spawn
-MAP_VIEW_EXTENT = 15.0  # world-centered map view shows full 15x15 world
+MAP_VIEW_EXTENT = 10.0  # world-centered map view shows full 10x10 world
 EGO_MAP_EXTENT = 5.0  # room-centered ego map view extent (5x5 world units, zoomed on current room)
 
 # One-time success bonus when target is reached (withheld if wall hit before target seen)
@@ -87,7 +87,7 @@ _MAP_CANVAS_LO = 0.0
 _MAP_CANVAS_HI = WORLD_SIZE
 
 _PROC_DOOR_WIDTH = 1.0
-_PROC_MIN_DIM, _PROC_MAX_DIM = 3, 5
+_PROC_MIN_DIM, _PROC_MAX_DIM = 2, 4
 
 
 def _sample_single_room_placement(rng, rooms, w, h, max_placement_attempts):
