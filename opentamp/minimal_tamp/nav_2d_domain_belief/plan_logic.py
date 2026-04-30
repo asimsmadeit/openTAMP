@@ -254,6 +254,65 @@ def _belief_color_locs_for_possible_targ(belief, pln_ctx=None):
     return None
 
 
+def _symbolic_target_known_for_planning(state, belief, robot_xy=None):
+    """True when the planner should treat the hidden target as known (not search from scratch).
+
+    Matches env semantics: all prior particles visited, belief collapsed to a grid cell, or the
+    robot currently observes the true hidden target (same room + view range) — e.g. after
+    reset_to_state when is_visited flags lag behind what the observation already implies.
+
+    robot_xy: optional (2,) pose for the visibility check only; default uses state[:2].
+    Use the plan robot pose at the failure timestep when pln_ctx.state[:2] may be stale.
+    """
+    state = np.asarray(state, dtype=np.float64)
+    if len(state) < 4:
+        return False
+    is_visited = _extract_prior_is_visited_from_state(state)
+    if is_visited is not None and len(is_visited) > 0 and all(is_visited):
+        return True
+    if belief is not None and _belief_is_certain(np.asarray(belief, dtype=np.float64)):
+        return True
+    _, rooms, _, _ = _parse_rooms_doors_from_state(state)
+    if rooms:
+        if robot_xy is not None:
+            rp = np.asarray(robot_xy, dtype=np.float64).flatten()[:2]
+        else:
+            rp = state[:2].astype(np.float64).flatten()[:2]
+        ht = state[2:4].astype(np.float64).flatten()[:2]
+        if _target_observable_from_robot(rp, ht, rooms, VIEW_RANGE):
+            return True
+    return False
+
+
+def _collapse_belief_to_true_hypothesis(belief, state):
+    """Replace each particle with the true hidden pose (+ visible/color columns when present)."""
+    belief = np.asarray(belief, dtype=np.float64)
+    if belief.ndim == 1:
+        belief = belief.reshape(1, -1)
+    state = np.asarray(state, dtype=np.float64)
+    if len(belief) == 0 or len(state) < 4:
+        return belief
+    n, d = belief.shape
+    true_xy = state[2:4].astype(np.float64).flatten()[:2]
+    vis_xy = _true_visible_target_from_state(state)
+    if vis_xy is None and len(state) >= 6:
+        vis_xy = state[4:6].copy()
+    if d >= 4:
+        if vis_xy is not None:
+            v = np.asarray(vis_xy, dtype=np.float64).flatten()[:2]
+        else:
+            v = true_xy
+        row = np.concatenate([true_xy, v])
+        return np.tile(row, (n, 1))
+    if d == 3:
+        cidx = _extract_target_color_idx_from_state(state)
+        if cidx is None:
+            cidx = int(np.rint(belief[0, 2])) if n else 0
+        row = np.array([true_xy[0], true_xy[1], float(cidx)], dtype=np.float64)
+        return np.tile(row, (n, 1))
+    return np.tile(true_xy.reshape(1, 2), (n, 1))
+
+
 def _possible_targ_from_belief(belief, target_xy, color_xy, pln_ctx=None, radius=0.5, min_frac=0.01):
     """True if enough belief mass supports both ml_targ xy and color-location xy."""
     if belief is None or len(belief) == 0:
@@ -281,17 +340,29 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     is_visited = _extract_prior_is_visited_from_state(state)
     visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
     possible_locations = _extract_possible_locations_from_state(state)
+    robot_xy = np.asarray(robot_pos, dtype=np.float64).flatten()[:2]
+    geom_seen = (
+        len(state) >= 4
+        and bool(rooms)
+        and _target_observable_from_robot(robot_xy, state[2:4], rooms, VIEW_RANGE)
+    )
     target_seen = (
         (is_visited is not None and len(is_visited) > 0 and all(is_visited))
         or _belief_is_certain(belief)
+        or geom_seen
     )
-    true_visible_target = _true_visible_target_from_state(state)
-   
     if target_seen:
         possible_locations = None
     true_target = state[2:4].copy() if len(state) >= 4 else None
+    # When the target is treated as known, do not skip particles via prior_is_visited (often all
+    # True after resets while belief still encodes search), or ml_targ_from_belief yields no candidates.
     prior_is_visited = None
-    if is_visited is not None and belief is not None and len(is_visited) == len(belief):
+    if (
+        not target_seen
+        and is_visited is not None
+        and belief is not None
+        and len(is_visited) == len(belief)
+    ):
         prior_is_visited = is_visited
     visible_locs = _extract_visible_locations_from_state(state)
     return Nav2DRoomsEnv.ml_targ_from_belief(
@@ -452,14 +523,20 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             return
         _, rooms, _, _ = _parse_rooms_doors_from_state(state)
 
-        # Restrict belief to unseen particles only (subsample from unseen when building from state)
-        if hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
+        sym_target_known = _symbolic_target_known_for_planning(
+            state, getattr(pln_ctx, "belief", None)
+        )
+        # If the env state already implies the true target is known (e.g. robot sees it after
+        # reset_to_state), propagate that into the symbolic problem: keep / collapse belief to the
+        # true hypothesis instead of subsampling only "unseen" particles (which forces spurious search).
+        if sym_target_known and hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
+            pln_ctx.belief = _collapse_belief_to_true_hypothesis(pln_ctx.belief, state)
+        elif hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
             is_visited = _extract_prior_is_visited_from_state(state)
             if is_visited is not None and len(is_visited) == len(pln_ctx.belief):
                 unseen_mask = np.array([not v for v in is_visited])
                 unseen_particles = pln_ctx.belief[unseen_mask]
                 if len(unseen_particles) > 0:
-                    # Subsample from unseen only (bootstrap with replacement to maintain size)
                     n = len(pln_ctx.belief)
                     idx = self._rng.integers(0, len(unseen_particles), size=n)
                     pln_ctx.belief = unseen_particles[idx].copy()
@@ -510,6 +587,8 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "TargetInRoom",
                 "TargetColorLocInRoom",
                 "PossibleTarg",
+                "CertainTargLoc",
+                "TargetColorKnown",
                 "VantageInRoom",
                 "DoorIsBlocked",
             )
@@ -601,7 +680,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
             preds.append({"type": "TargetColorLocInRoom", "args": ["ml_targ", ml_targ_color_room]})
         if _possible_targ_from_belief(pln_ctx.belief, val_xy, color_xy, pln_ctx):
             preds.append({"type": "PossibleTarg", "args": ["ml_targ"]})
-
+        if sym_target_known:
+            preds.append({"type": "CertainTargLoc", "args": ["ml_targ"]})
+            bel = getattr(pln_ctx, "belief", None)
+            if bel is not None and np.asarray(bel).ndim == 2 and np.asarray(bel).shape[1] >= 4:
+                preds.append({"type": "TargetColorKnown", "args": ["ml_targ"]})
 
     def env_step(self, pln_ctx, plan, a_num):
         """Update belief after refinement step using true target in pln_ctx.state (matches env visibility)."""
@@ -700,13 +783,29 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         if not hasattr(pln_ctx, "belief") or pln_ctx.belief is None:
             return fail_info
         rob = plan.params.get("rob")
+        state = np.asarray(pln_ctx.state, dtype=np.float64)
+        robot_for_sym = None
+        if rob is not None and a_num < len(plan.actions):
+            ts0 = plan.actions[a_num].active_timesteps[0]
+            robot_for_sym = rob.pose[:, ts0].flatten()[:2]
+        sym_target_known = _symbolic_target_known_for_planning(
+            state, pln_ctx.belief, robot_xy=robot_for_sym
+        )
+        
         last_move = np.zeros(2)
         if rob is not None and a_num > 0:
             action = plan.actions[a_num]
             prev_action = plan.actions[a_num - 1]
             ts, prev_ts = action.active_timesteps, prev_action.active_timesteps
             last_move = (rob.pose[:, ts[0]] - rob.pose[:, prev_ts[1]]).flatten()
-        new_ml_targ = _ml_targ_from_belief_via_env(pln_ctx.belief, pln_ctx.state[:2], pln_ctx.state, last_move=last_move)
+        robot_for_ml = (
+            robot_for_sym
+            if robot_for_sym is not None
+            else state[:2].astype(np.float64).flatten()[:2]
+        )
+        new_ml_targ = _ml_targ_from_belief_via_env(
+            pln_ctx.belief, robot_for_ml, state, last_move=last_move
+        )
         if new_ml_targ is None:
             return fail_info
 
@@ -721,11 +820,17 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         if not rooms:
             return fail_info
 
-        # Remove all TargetInRoom predicates from fail_info
+        # Remove hl_state target-room and certainty preds so we can replace with current belief.
         fail_info[:] = [
             p
             for p in fail_info
-            if p["pred"].get_type() not in ["TargetInRoom", "TargetColorLocInRoom"]
+            if p["pred"].get_type()
+            not in [
+                "TargetInRoom",
+                "TargetColorLocInRoom",
+                "CertainTargLoc",
+                "TargetColorKnown",
+            ]
         ]
 
         # Add the correct TargetInRoom back
@@ -785,6 +890,42 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "active_timesteps": (a_num, a_num),
                 "hl_info": "hl_state",
             })
+
+        if sym_target_known and "ml_targ" in plan.params:
+            certain_schema = plan.domain.pred_schemas.get("CertainTargLoc")
+            if certain_schema is not None:
+                pred_cert = certain_schema.pred_class(
+                    name="certain_targ_loc_hl_state",
+                    params=[plan.params["ml_targ"]],
+                    expected_param_types=certain_schema.expected_params,
+                    env=pln_ctx,
+                )
+                fail_info.append({
+                    "pred": pred_cert,
+                    "negated": False,
+                    "active_timesteps": (a_num, a_num),
+                    "hl_info": "hl_state",
+                })
+            bel = getattr(pln_ctx, "belief", None)
+            if (
+                bel is not None
+                and np.asarray(bel).ndim == 2
+                and np.asarray(bel).shape[1] >= 4
+            ):
+                color_known_schema = plan.domain.pred_schemas.get("TargetColorKnown")
+                if color_known_schema is not None:
+                    pred_ck = color_known_schema.pred_class(
+                        name="target_color_known_hl_state",
+                        params=[plan.params["ml_targ"]],
+                        expected_param_types=color_known_schema.expected_params,
+                        env=pln_ctx,
+                    )
+                    fail_info.append({
+                        "pred": pred_ck,
+                        "negated": False,
+                        "active_timesteps": (a_num, a_num),
+                        "hl_info": "hl_state",
+                    })
 
         return fail_info
 
