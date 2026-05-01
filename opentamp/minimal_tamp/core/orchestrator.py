@@ -272,9 +272,18 @@ class TAMPOrchestrator:
         # 2. Train Servers
         train_servers = []
         for i, (policy, ds) in enumerate(self.shared_datasets.items()):
-            # All training processes use the first GPU (index 0).
+            # LSTM training on GPU 0; non-recurrent (e.g. MLP) training on GPU 1 when available.
             num_gpus = self.config.num_gpus
-            device_id = 0 if (isinstance(num_gpus, int) and num_gpus >= 1) else None
+            model = self.config.model_dict[policy]
+            if is_recurrent_model(model):
+                device_id = 0 if (isinstance(num_gpus, int) and num_gpus >= 1) else None
+            else:
+                if isinstance(num_gpus, int) and num_gpus >= 2:
+                    device_id = 1
+                elif isinstance(num_gpus, int) and num_gpus >= 1:
+                    device_id = 0
+                else:
+                    device_id = None
             
             ts = TrainServer(
                 self.config.model_dict[policy],
