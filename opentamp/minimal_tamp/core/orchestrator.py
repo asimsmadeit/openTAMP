@@ -20,6 +20,27 @@ from opentamp.minimal_tamp.servers import rollout_policy_hlrepredict
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method, get_env_kwargs
 
 
+def _smoke_nav2d_force_target_seen(env, obs):
+    """For Nav2DRoomsEnv with unseen_targ + prior block, set all prior is_visited True (matches post-sighting)."""
+    if not getattr(env, "unseen_targ", False):
+        return obs
+    get_state = getattr(env, "get_state", None)
+    reset_to_state = getattr(env, "reset_to_state", None)
+    if get_state is None or reset_to_state is None:
+        return obs
+    from opentamp.minimal_tamp.nav_2d_domain_belief.plan_logic import _prior_layout_from_state
+
+    state = np.asarray(get_state(), dtype=np.float64).copy()
+    layout = _prior_layout_from_state(state)
+    if layout is None:
+        return obs
+    map_end, n_prior, particle_dim, prior_end = layout
+    v0 = map_end + 1 + n_prior * particle_dim
+    state[v0:prior_end] = 1.0
+    new_obs, _ = reset_to_state(state)
+    return new_obs
+
+
 def _assert_no_nan_in_arrays(obj, path="root"):
     """Recursively assert that no numpy array in obj contains NaN. Raises AssertionError if any found."""
     if isinstance(obj, np.ndarray):
@@ -123,7 +144,7 @@ class TAMPOrchestrator:
         if vararg_config is not None:
             self.config.model_dict['hl'].vararg_config = vararg_config
         if memmap_dir is None:
-            memmap_dir = os.path.join(self.trial_path, "dataset_memmaps")
+            raise ValueError("memmap_dir must be set in config.training")
         memmap_dir = os.path.abspath(os.path.expanduser(memmap_dir))
         os.makedirs(memmap_dir, exist_ok=True)
         if os.listdir(memmap_dir):
@@ -251,9 +272,18 @@ class TAMPOrchestrator:
         # 2. Train Servers
         train_servers = []
         for i, (policy, ds) in enumerate(self.shared_datasets.items()):
-            # Logic for device_id from main.py
+            # LSTM training on GPU 0; non-recurrent (e.g. MLP) training on GPU 1 when available.
             num_gpus = self.config.num_gpus
-            device_id = (i % num_gpus)
+            model = self.config.model_dict[policy]
+            if is_recurrent_model(model):
+                device_id = 0 if (isinstance(num_gpus, int) and num_gpus >= 1) else None
+            else:
+                if isinstance(num_gpus, int) and num_gpus >= 2:
+                    device_id = 1
+                elif isinstance(num_gpus, int) and num_gpus >= 1:
+                    device_id = 0
+                else:
+                    device_id = None
             
             ts = TrainServer(
                 self.config.model_dict[policy],
@@ -278,8 +308,9 @@ class TAMPOrchestrator:
         # Half break early and push to trajectory_dataset; half do full rollouts for metrics
         rollout_servers = []
         for i in range(self.config.num_rollout_servers):
+            # All rollout processes use the second GPU (index 1) when available.
             num_gpus = self.config.num_gpus
-            device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
+            device_id = 1 if (isinstance(num_gpus, int) and num_gpus >= 2) else None
             break_early_for_trajectory = (i % 2 == 1)  # odd indices: break early + push to trajectory
 
             rs = RolloutServer(

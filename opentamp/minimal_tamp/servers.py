@@ -26,6 +26,7 @@ from opentamp.minimal_tamp.constants import (
     GLOBAL_MEMORY_FRACTION_ROLLOUT_HL,
     GLOBAL_MEMORY_FRACTION_ROLLOUT_LL,
     GLOBAL_MEMORY_FRACTION_TRAINING_HL,
+    GLOBAL_MEMORY_FRACTION_TRAINING_HL_PARAM,
     GLOBAL_MEMORY_FRACTION_TRAINING_LL,
     GLOBAL_MEMORY_FRACTION_ROLLOUT_HL as GLOBAL_MEMORY_FRACTION_ROLLOUT, # Fallback if just ROLLOUT is used
     DEBUG,
@@ -70,6 +71,17 @@ def is_recurrent_model(model):
     except Exception:
         pass
     return False
+
+
+def training_memory_fraction(policy_name, model):
+    """Per-process GPU memory cap for TrainServer: HL vs hl_param* vs low-level."""
+    if not is_recurrent_model(model):
+        return GLOBAL_MEMORY_FRACTION_TRAINING_LL
+    if policy_name == "hl":
+        return GLOBAL_MEMORY_FRACTION_TRAINING_HL
+    if policy_name.startswith("hl_param"):
+        return GLOBAL_MEMORY_FRACTION_TRAINING_HL_PARAM
+    return GLOBAL_MEMORY_FRACTION_TRAINING_HL_PARAM
 
 
 def _sample_snap_idx_geometric_back(n, p):
@@ -2475,16 +2487,11 @@ class TrainServer():
         # Move model to GPU if available
         try:
             if torch.cuda.is_available():
+                _frac = training_memory_fraction(self.policy_name, self.model)
                 if self.device_id is not None:
-                    if is_recurrent_model(self.model):
-                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_HL, device=self.device_id)
-                    else:
-                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_LL, device=self.device_id)
+                    torch.cuda.set_per_process_memory_fraction(_frac, device=self.device_id)
                 else:
-                    if is_recurrent_model(self.model):
-                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_HL, device=0)
-                    else:
-                        torch.cuda.set_per_process_memory_fraction(GLOBAL_MEMORY_FRACTION_TRAINING_LL, device=0)
+                    torch.cuda.set_per_process_memory_fraction(_frac, device=0)
         except Exception:
             pass
         cuda_is_available = torch.cuda.is_available()
@@ -2602,7 +2609,7 @@ class TrainServer():
                         else:
                             loss = self.model.loss_function(states, actions)
 
-                        accumulation_steps = 2 if self.policy_name == 'hl' else 1
+                        accumulation_steps = 4 if self.policy_name == 'hl' else 1
                         do_zero = (iter_num_total % accumulation_steps) == 0
                         if do_zero:
                             optimizer.zero_grad(set_to_none=True)
