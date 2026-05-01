@@ -826,11 +826,11 @@ class FDSolver(FFSolver):
                     "--sas-file",
                     sas_path,
                     "--overall-memory-limit",
-                     "128M", 
+                     "512M", 
                      "--translate-memory-limit",
-                     "128M",
+                     "512M",
                      "--search-memory-limit",
-                     "128M"] + FDSolver.FD_ARGS
+                     "512M"] + FDSolver.FD_ARGS
 
         pddl_files = ["%sdom.pddl"%(fprefix), 
                       "%sprob.pddl"%(fprefix)]
@@ -850,7 +850,7 @@ class FDSolver(FFSolver):
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
-                    preexec_fn=_limit_mem(0.25 * 1024 ** 3)  # 256 MiB cap for FD child
+                    preexec_fn=_limit_mem(1024 ** 3)  # 256 MiB cap for FD child
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:
