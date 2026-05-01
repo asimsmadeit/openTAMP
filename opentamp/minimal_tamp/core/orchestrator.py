@@ -272,9 +272,9 @@ class TAMPOrchestrator:
         # 2. Train Servers
         train_servers = []
         for i, (policy, ds) in enumerate(self.shared_datasets.items()):
-            # Logic for device_id from main.py
+            # All training processes use the first GPU (index 0).
             num_gpus = self.config.num_gpus
-            device_id = (i % num_gpus)
+            device_id = 0 if (isinstance(num_gpus, int) and num_gpus >= 1) else None
             
             ts = TrainServer(
                 self.config.model_dict[policy],
@@ -299,8 +299,9 @@ class TAMPOrchestrator:
         # Half break early and push to trajectory_dataset; half do full rollouts for metrics
         rollout_servers = []
         for i in range(self.config.num_rollout_servers):
+            # All rollout processes use the second GPU (index 1) when available.
             num_gpus = self.config.num_gpus
-            device_id = (i % num_gpus) if (isinstance(num_gpus, int) and num_gpus >= 2) else None
+            device_id = 1 if (isinstance(num_gpus, int) and num_gpus >= 2) else None
             break_early_for_trajectory = (i % 2 == 1)  # odd indices: break early + push to trajectory
 
             rs = RolloutServer(
