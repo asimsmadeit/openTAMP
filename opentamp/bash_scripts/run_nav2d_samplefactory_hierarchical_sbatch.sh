@@ -32,8 +32,8 @@ mkdir -p logs
 export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
 
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
-TRIAL_NAME="${TRIAL_NAME:-nav2d_sf_hierarchical_lstm}_${TIMESTAMP}"
-TRAIN_DIR="${TRAIN_DIR:-${ROOT}/train_dir_sf}"
+TRIAL_NAME="${TRIAL_NAME:-nav2d_sf_hierarchical_lstm_search}_${TIMESTAMP}"
+TRAIN_DIR="${TRAIN_DIR:-${ROOT}/train_dir_sf_search}"
 
 BOTTOM_HIDDEN=256
 TOP_HIDDEN=256
