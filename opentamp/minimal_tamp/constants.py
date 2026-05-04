@@ -2,7 +2,7 @@ from opentamp.minimal_tamp.rollout import BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 
 MAX_POLICY_HORIZON = 20
-MAX_POLICY_TIMESTEP = 250  # match simpler nav_2d domain horizon / rollout buffer
+MAX_POLICY_TIMESTEP = 150  # match simpler nav_2d domain horizon / rollout buffer
 GLOBAL_MEMORY_FRACTION_TRAINING_HL = 0.3
 GLOBAL_MEMORY_FRACTION_TRAINING_HL_PARAM = 0.13
 GLOBAL_MEMORY_FRACTION_TRAINING_LL = 0.1
@@ -12,10 +12,10 @@ CLASS_REBALANCE = False
 NORMALIZE_ACTIONS = True
 DEBUG = False
 CYCLE_MIN_LENGTH = 10
-TIME_TO_WARMUP = 15 * 60
+TIME_TO_WARMUP = 60 * 60
 FINAL_PROB_USE_TRAJECTORY = 0.8
 PROB_FAILURE_FEEDBACK = 0.1
-MAX_ACTION_TIMESTEPS_BEFORE_FAILURE = 20
+MAX_ACTION_TIMESTEPS_BEFORE_FAILURE = 40
 NO_NORM_VEC = False
 
 # min vs max value for training

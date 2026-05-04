@@ -6,7 +6,7 @@ import os
 import tempfile
 
 BACKWARD_SAMPLE = False  ## todo make this a config arg, determines order that frames are populated in
-BUFFER_SIZE = 250  # max rollout rows per episode (mmap cap; extra appends are dropped silently)
+BUFFER_SIZE = 150  # max rollout rows per episode (mmap cap; extra appends are dropped silently)
 ADD_NOOP = False
 DEBUG = False
 MAX_REPLAN_ATTEMPTS = 10
