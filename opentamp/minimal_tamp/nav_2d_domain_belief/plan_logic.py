@@ -332,13 +332,26 @@ def _possible_targ_from_belief(belief, target_xy, color_xy, pln_ctx=None, radius
     return (float(np.sum(loc_close & color_close)) / float(len(belief))) >= min_frac
 
 
+def _belief_rows_match_state_prior(belief, state):
+    """True only when belief is the full prior block from state (row i matches particle i)."""
+    prior_full = _extract_full_prior_particles_from_state(state)
+    if prior_full is None or belief is None:
+        return False
+    belief = np.asarray(belief, dtype=np.float64)
+    if belief.shape != prior_full.shape:
+        return False
+    return np.allclose(belief, prior_full)
+
+
 def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     """Call Nav2DRoomsEnv.ml_targ_from_belief with parsed state. Plan_logic entry point."""
     _, rooms, doors, door_connections = _parse_rooms_doors_from_state(state)
     map_diag = _map_diagonal_from_state(state)
-    prior = _extract_belief_from_state(state)
+    prior_full = _extract_full_prior_particles_from_state(state)
     is_visited = _extract_prior_is_visited_from_state(state)
-    visited_room_indices = _visited_room_indices_from_prior(prior, is_visited, rooms) if rooms else None
+    visited_room_indices = (
+        _visited_room_indices_from_prior(prior_full, is_visited, rooms) if rooms and prior_full is not None else None
+    )
     possible_locations = _extract_possible_locations_from_state(state)
     robot_xy = np.asarray(robot_pos, dtype=np.float64).flatten()[:2]
     geom_seen = (
@@ -362,6 +375,7 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
         and is_visited is not None
         and belief is not None
         and len(is_visited) == len(belief)
+        and _belief_rows_match_state_prior(belief, state)
     ):
         prior_is_visited = is_visited
     visible_locs = _extract_visible_locations_from_state(state)
@@ -376,8 +390,8 @@ def _ml_targ_from_belief_via_env(belief, robot_pos, state, last_move=None):
     )
 
 
-def _extract_belief_from_state(state):
-    """Extract prior particles (belief) from full nav_2d state."""
+def _extract_full_prior_particles_from_state(state):
+    """Full prior particle array (n_prior, particle_dim) from state; None if missing."""
     state = np.asarray(state, dtype=np.float64)
     _, rooms, _, _ = _parse_rooms_doors_from_state(state)
     if not rooms:
@@ -388,6 +402,29 @@ def _extract_belief_from_state(state):
     map_end, n_prior, particle_dim, _ = prior_layout
     prior_flat = state[map_end + 1 : map_end + 1 + n_prior * particle_dim]
     return prior_flat.reshape(n_prior, particle_dim).copy()
+
+
+def _extract_belief_from_state(state, rng=None):
+    """Prior particles for planning: same count as env, drawn from unseen particles when any exist.
+
+    Rows no longer align with ``is_visited`` indices after subsampling; callers that need the full
+    prior + flags should use ``_extract_full_prior_particles_from_state`` and
+    ``_extract_prior_is_visited_from_state``.
+    """
+    rng = rng or np.random.default_rng()
+    prior_full = _extract_full_prior_particles_from_state(state)
+    if prior_full is None:
+        return None
+    n_prior = len(prior_full)
+    is_visited = _extract_prior_is_visited_from_state(state)
+    if is_visited is None or len(is_visited) != n_prior:
+        return prior_full.copy()
+    unseen_mask = np.array([not v for v in is_visited], dtype=bool)
+    unseen = prior_full[unseen_mask]
+    if len(unseen) == 0:
+        return prior_full.copy()
+    idx = rng.integers(0, len(unseen), size=n_prior)
+    return unseen[idx].copy()
 
 
 def _extract_prior_is_visited_from_state(state):
@@ -474,10 +511,10 @@ def _update_belief(belief, robot_pos, target_pos, rng=None, rooms=None, view_ran
     return new_belief
 
 
-def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None, rng=None):
     """Create Nav2DBeliefPlnCtx from env state with belief from prior particles."""
     state = env.get_state()
-    belief = _extract_belief_from_state(state)
+    belief = _extract_belief_from_state(state, rng=rng)
     visible_locs = _extract_visible_locations_from_state(state)
     belief_visible_loc_xy = None
     if (
@@ -513,11 +550,11 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         self._rng = np.random.default_rng()
 
     def get_plan_ctx(self, env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
-        return get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks)
+        return get_plan_ctx(env, trajectory, model_save_path, acts, config, model_locks, rng=self._rng)
 
     def populate_problem_file(self, problem_file, pln_ctx):
         """Set rob pose, ml_targ from belief (best guess or 0th particle for RobotAtCertainTarget), rooms/doors, predicates.
-        Belief is subsampled from unseen particles only when building PlnCtx from state."""
+        Belief from state is already unseen-only subsample in ``_extract_belief_from_state`` / ``get_plan_ctx``."""
         state = np.asarray(pln_ctx.state, dtype=np.float64)
         if len(state) < 4:
             return
@@ -531,15 +568,6 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
         # true hypothesis instead of subsampling only "unseen" particles (which forces spurious search).
         if sym_target_known and hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
             pln_ctx.belief = _collapse_belief_to_true_hypothesis(pln_ctx.belief, state)
-        elif hasattr(pln_ctx, "belief") and pln_ctx.belief is not None and len(pln_ctx.belief) > 0:
-            is_visited = _extract_prior_is_visited_from_state(state)
-            if is_visited is not None and len(is_visited) == len(pln_ctx.belief):
-                unseen_mask = np.array([not v for v in is_visited])
-                unseen_particles = pln_ctx.belief[unseen_mask]
-                if len(unseen_particles) > 0:
-                    n = len(pln_ctx.belief)
-                    idx = self._rng.integers(0, len(unseen_particles), size=n)
-                    pln_ctx.belief = unseen_particles[idx].copy()
 
         goals = problem_file.get("goals", [])
         use_0th_particle = any(g.get("type") == "RobotAtCertainTarget" for g in goals)
@@ -830,6 +858,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "TargetColorLocInRoom",
                 "CertainTargLoc",
                 "TargetColorKnown",
+                "SuccessfulObserve",
             ]
         ]
 

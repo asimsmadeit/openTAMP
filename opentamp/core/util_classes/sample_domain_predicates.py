@@ -1074,7 +1074,9 @@ class SuccessfulObserve(ExprPredicate):
             debug=debug,
             priority=-1
         )
-    
+
+    def test(self, time, negated=False, tol=None):
+        return not negated
 
 class CertainTargPosition(ExprPredicate):
     """
