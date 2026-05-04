@@ -231,6 +231,8 @@ def _belief_is_certain(belief):
     return (
         float(np.max(belief[:, 0]) - np.min(belief[:, 0])) <= CERTAINTY_GRID_SIZE
         and float(np.max(belief[:, 1]) - np.min(belief[:, 1])) <= CERTAINTY_GRID_SIZE
+        and float(np.max(belief[:, 2]) - np.min(belief[:, 2])) <= CERTAINTY_GRID_SIZE
+        and float(np.linalg.norm(belief[:, 3] - belief[:, 3])) <= CERTAINTY_GRID_SIZE
     )
 
 
@@ -619,6 +621,7 @@ class Nav2DBeliefCustomPlanLogic(Nav2DCustomPlanLogic):
                 "TargetColorKnown",
                 "VantageInRoom",
                 "DoorIsBlocked",
+                "SuccessfulObserve",
             )
         ]
 
