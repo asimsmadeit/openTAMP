@@ -269,7 +269,7 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
 
     import time as _time
     _plan_start = _time.time()
-    plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, label=label, plan_lock=plan_lock)
+    plan, _ = run_planner(ot_objs, copy.deepcopy(pln_ctx), copy.deepcopy(custom_plan_logic), start_act=start_act, label=label, plan_lock=plan_lock)
     _plan_elapsed = _time.time() - _plan_start
     if plan is None:
         return None, env, {}, []
