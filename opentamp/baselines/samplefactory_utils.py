@@ -591,7 +591,7 @@ def nav2d_sf_override_defaults(_env: Optional[str], parser: argparse.ArgumentPar
         use_rnn=True,
         recurrence=128,
         rnn_size=512,
-        rnn_num_layers=2,
+        rnn_num_layers=1,
         # Synchronous PPO-style regime (less policy lag than async; closer to SB3 RecurrentPPO)
         async_rl=False,
         batched_sampling=False,
