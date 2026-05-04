@@ -2747,6 +2747,26 @@ class Nav2DRoomsEnv(gym.Env):
             return self._visible_location_colors[self._target_color_idx]
         return (200, 40, 40)
 
+    def _draw_target_exclamation_mark(self, screen, cx, cy, r):
+        """Draw '!' at pixel (cx, cy); r scales with map size (e.g. max(3, sx // 16))."""
+        import pygame
+
+        stem_w = max(2, r // 3)
+        stem_h = max(4, int(1.25 * r))
+        gap = max(2, r // 6)
+        dot_r = max(2, r // 3)
+        total_h = stem_h + gap + 2 * dot_r
+        y0 = cy - total_h // 2
+        dot_cy = y0 + stem_h + gap + dot_r
+        if self.is_manipulation:
+            stem_c, dot_c = (40, 180, 40), (0, 150, 0)
+        else:
+            stem_c = dot_c = self._target_render_color()
+        pygame.draw.rect(screen, (255, 255, 255), (cx - stem_w // 2 - 1, y0 - 1, stem_w + 2, stem_h + 2))
+        pygame.draw.circle(screen, (255, 255, 255), (cx, dot_cy), dot_r + 1)
+        pygame.draw.rect(screen, stem_c, (cx - stem_w // 2, y0, stem_w, stem_h))
+        pygame.draw.circle(screen, dot_c, (cx, dot_cy), dot_r)
+
     def _draw_visible_locations_on_surface(self, screen, world_to_pixel_fn, size=None, view_bounds=None):
         """Draw the final colored goal locations, independent of hidden-target particles."""
         import pygame
@@ -2854,26 +2874,11 @@ class Nav2DRoomsEnv(gym.Env):
 
         self._draw_visible_locations_on_surface(screen, ego_pixel, size=sx, view_bounds=(view_lo, view_hi))
 
-        # Target as "!" (only when in same room and within view_range - walls block vision)
+        # Target as "!" when in LOS (walls block vision); full map shows persistent "!" once seen
         r = max(3, sx // 16)
         if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
             pt = ego_pixel(self._target)
-            cx, cy = int(pt[0]), int(pt[1])
-            stem_w = max(2, r // 3)
-            stem_h = max(4, int(1.25 * r))
-            gap = max(2, r // 6)
-            dot_r = max(2, r // 3)
-            total_h = stem_h + gap + 2 * dot_r
-            y0 = cy - total_h // 2
-            dot_cy = y0 + stem_h + gap + dot_r
-            if self.is_manipulation:
-                stem_c, dot_c = (40, 180, 40), (0, 150, 0)
-            else:
-                stem_c = dot_c = self._target_render_color()
-            pygame.draw.rect(screen, (255, 255, 255), (cx - stem_w // 2 - 1, y0 - 1, stem_w + 2, stem_h + 2))
-            pygame.draw.circle(screen, (255, 255, 255), (cx, dot_cy), dot_r + 1)
-            pygame.draw.rect(screen, stem_c, (cx - stem_w // 2, y0, stem_w, stem_h))
-            pygame.draw.circle(screen, dot_c, (cx, dot_cy), dot_r)
+            self._draw_target_exclamation_mark(screen, int(pt[0]), int(pt[1]), r)
 
         # Robot position in room (agent moves within fixed room view)
         pr = ego_pixel(self._state)
@@ -3097,17 +3102,14 @@ class Nav2DRoomsEnv(gym.Env):
         if self.unseen_targ and (self._prior_draw_sample is not None or self._possible_locations):
             self._draw_prior_on_surface(screen, full_pixel, size=sx, view_bounds=None)
         self._draw_visible_locations_on_surface(screen, full_pixel, size=sx, view_bounds=None)
-        # if self._point_in_view_from(self._target, self._state) and _rect_contains_point((view_lo, view_hi), self._target):
-        #     pt = full_pixel(self._target)
-        #     if self.is_manipulation:
-        #         pygame.draw.circle(screen, (40, 180, 40), pt, r)
-        #         pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-        #         pygame.draw.circle(screen, (0, 150, 0), pt, max(1, r // 3))
-        #     else:
-        #         target_color = self._target_render_color()
-        #         pygame.draw.circle(screen, target_color, pt, r)
-        #         pygame.draw.circle(screen, (255, 255, 255), pt, r * 2 // 3)
-        #         pygame.draw.circle(screen, target_color, pt, max(1, r // 3))
+        # Hint / hidden goal: on full map, after first sighting stay visible without LOS (egocentric still LOS-gated).
+        if (
+            self.unseen_targ
+            and self._target_seen_this_episode
+            and _rect_contains_point((view_lo, view_hi), self._target)
+        ):
+            pt = full_pixel(self._target)
+            self._draw_target_exclamation_mark(screen, int(pt[0]), int(pt[1]), r)
 
         return _surface_to_array(screen)
 
