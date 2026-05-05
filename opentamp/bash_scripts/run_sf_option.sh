@@ -39,7 +39,7 @@ if [[ ! -x "$PY" ]]; then
 fi
 
 # Domain: 3-6 room procedural, unseen target, wall avoidance
-NAV2D_ENV="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid}"
+NAV2D_ENV="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoidNoSearch}"
 
 if [[ -z "${TRIAL_NAME:-}" ]]; then
   TRIAL_NAME="sf_options_$(date +%Y%m%d_%H%M%S)"

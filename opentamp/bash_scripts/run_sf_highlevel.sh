@@ -35,7 +35,7 @@ if [[ ! -x "$PY" ]]; then
   PY="python"
 fi
 
-NAV2D_ENV="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid}"
+NAV2D_ENV="${NAV2D_ENV_CLASS:-opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoidNoSearch}"
 
 if [[ -z "${TRIAL_NAME:-}" ]]; then
   echo "ERROR: TRIAL_NAME must be set (must match Phase 1 to find option checkpoints)."
