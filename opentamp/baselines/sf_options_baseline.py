@@ -77,79 +77,11 @@ from opentamp.baselines.samplefactory_utils import (
 #  Constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_WALL_PENALTY = 5.0
-CORRECT_GUESS_BONUS = 10.0
-WRONG_GUESS_PENALTY = -10.0
-WALL_HIT_PENALTY = -5.0
-GUESS_THRESHOLD = 0.5
 HL_EPISODE_BUDGET = 300
 
 SF_OPTION_ENV_NAME = "nav2d_option_sf_v1"
 SF_HL_ENV_NAME = "nav2d_hl_sf_v1"
 
-
-# ---------------------------------------------------------------------------
-#  HintGuessWrapper — adds guess flag to action space
-# ---------------------------------------------------------------------------
-
-class HintGuessWrapper(Wrapper):
-    """
-    Adds a guess flag (3rd action dim) to a Nav2D env.
-
-    Action: [dx, dy, guess_flag]
-      - guess_flag > 0.5 = agent commits to current position as target
-      - On correct guess (within success_threshold): +CORRECT_GUESS_BONUS, terminate
-      - On wrong guess: +WRONG_GUESS_PENALTY, terminate
-      - On wall hit: +WALL_HIT_PENALTY, terminate
-
-    The base env reward flows through unchanged (particle exploration, distance
-    shaping, etc.). Guess/wall bonuses are additive.
-    """
-
-    def __init__(self, env, **kwargs):
-        super().__init__(env, **kwargs)
-        orig = self.action_space
-        self.action_space = spaces.Box(
-            low=np.append(orig.low, 0.0).astype(np.float32),
-            high=np.append(orig.high, 1.0).astype(np.float32),
-            dtype=np.float32,
-        )
-
-    def step(self, action):
-        action = np.asarray(action, dtype=np.float32)
-        move_action = action[:2]
-        guess = bool(action[2] > GUESS_THRESHOLD)
-
-        base = self.unwrapped
-        prev_state = base._state.copy()
-
-        obs, reward, terminated, truncated, info = self.env.step(move_action)
-
-        # Wall hit detection
-        action_mag = float(np.linalg.norm(move_action))
-        wall_hit = action_mag > 0.05 and np.allclose(base._state, prev_state)
-
-        if wall_hit and not terminated:
-            reward += WALL_HIT_PENALTY
-            terminated = True
-            info["wall_hit_termination"] = True
-
-        # Guess logic
-        if guess and not terminated:
-            dist = float(np.linalg.norm(base._state - base._target))
-            correct = dist < base.success_threshold
-            if correct:
-                reward += CORRECT_GUESS_BONUS
-                info["is_success"] = True
-            else:
-                reward += WRONG_GUESS_PENALTY
-                info["is_success"] = False
-            info["guess_correct"] = correct
-            terminated = True
-
-        info["guess"] = guess
-        info["wall_hit"] = wall_hit
-        return obs, reward, terminated, truncated, info
 
 
 # ---------------------------------------------------------------------------
@@ -374,8 +306,7 @@ def make_option_sf_env(full_env_name, cfg=None, env_config=None, render_mode=Non
     del full_env_name, render_mode
     option_id = int(getattr(cfg, "option_id", 0))
     base = _make_base_env(cfg)
-    env = HintGuessWrapper(base)
-    env = OptionRewardWrapper(env, option_id=option_id)
+    env = OptionRewardWrapper(base, option_id=option_id)
     env = OptionGoalAugmentationWrapper(env)
     return Nav2DSampleFactoryWrapper(env, cfg=cfg, env_config=env_config)
 
@@ -589,8 +520,7 @@ def make_hl_sf_env(full_env_name, cfg=None, env_config=None, render_mode=None):
     """SF env factory for Phase 2 HL training."""
     del full_env_name, render_mode
     base = _make_base_env(cfg)
-    env = HintGuessWrapper(base)
-    env = OptionRewardWrapper(env, option_id=0)
+    env = OptionRewardWrapper(base, option_id=0)
     env = OptionGoalAugmentationWrapper(env)
 
     option_model_dirs = {}
