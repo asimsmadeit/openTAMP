@@ -2273,7 +2273,7 @@ class Nav2DRoomsEnv(gym.Env):
         """Require an adjacent room reachable via a door; optionally on the proposed wall (1–4)."""
         w = self._task_object_to_optional_wall_idx(task_object)
         if w is None:
-            return self._has_any_exit_to_other_room()
+            return False
         return self._has_exit_to_other_room_on_wall(w)
 
     def get_cond_dict(self):
