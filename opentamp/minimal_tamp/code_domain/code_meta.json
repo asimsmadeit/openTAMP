@@ -1,0 +1,42 @@
+{
+  "attribute_imports": {
+    "opentamp.core.util_classes.matrix": [
+      "Vector1d"
+    ]
+  },
+
+  "predicates_import_path": "opentamp.minimal_tamp.code_domain.code_predicates",
+
+  "samplers_import_path": "opentamp.minimal_tamp.code_domain.code_samplers",
+
+  "types": [
+    "CodeRepo",
+    "File",
+    "Test",
+    "Patch"
+  ],
+
+  "type_attrs": {
+    "CodeRepo": {
+      "value": "Vector1d"
+    },
+    "File": {
+      "value": "Vector1d"
+    },
+    "Test": {
+      "value": "Vector1d"
+    },
+    "Patch": {
+      "value": "Vector1d"
+    }
+  },
+
+  "predicates": {
+    "FileExists":          ["File"],
+    "CodeCompiles":        ["CodeRepo"],
+    "ReadyToValidate":     ["CodeRepo"],
+    "TestPasses":          ["Test"],
+    "AllTestsPass":        ["CodeRepo"],
+    "UserIntentSatisfied": ["CodeRepo"]
+  }
+}

@@ -4,8 +4,8 @@ from opentamp.pma.hl_solver import FDSolver
 from opentamp.pma.hl_solver import HLState
 from opentamp.core.internal_repr.problem import Problem
 from opentamp.core.internal_repr.state import State
-from opentamp.core.internal_repr.plan import Plan
 from opentamp.core.util_classes.matrix import Vector
+from opentamp.minimal_tamp.core.planner_strategy import FDPlannerStrategy
 import json
 import heapq
 import copy
@@ -49,19 +49,14 @@ class Node:
 
 
 class FDPlanner:
-    def plan(self, ot_objs, prefix=None, label='temp_plan', plan_lock=None):
-        if plan_lock is not None:
-            with plan_lock:
-                plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label=label)
-        else:
-            plan_str = ot_objs.hl_solver.run_planner(ot_objs.prob_str, ot_objs.dom_str, prefix=prefix, label=label)
-        
-        if plan_str == Plan.IMPOSSIBLE:
-            return None
-
-        plan = ot_objs.hl_solver.get_plan(plan_str, ot_objs.domain, ot_objs.problem)
-
-        return plan
+    def plan(self, ot_objs, prefix=None, label='temp_plan', plan_lock=None, start_act=0):
+        return FDPlannerStrategy().plan(
+            ot_objs,
+            prefix=prefix,
+            label=label,
+            plan_lock=plan_lock,
+            start_act=start_act,
+        )
     
 class OTObjs:
     def __init__(self, dom_str, prob_str, domain, problem, hl_solver):
@@ -272,7 +267,7 @@ def plan_present_in_queue(node, revised_plan, new_abstract_state, fail_step):
             return False
     return same_abstract_state(node.abstract_state, new_abstract_state)
 
-def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan', plan_lock=None):
+def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None, label='temp_plan', plan_lock=None, planner_strategy=None):
     """
     Implements a backtracking search to find a valid plan.
     
@@ -293,16 +288,22 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
             - plan: The refined plan if successful, None otherwise
             - pln_ctx: The updated planning context environment
     """
-    planner = FDPlanner()
+    planner = planner_strategy or FDPlanner()
     assert init_plan is not None or start_act == 0 # need to specify initial plan for non-zero start_act
     if init_plan is None:
-        plan = planner.plan(ot_objs, label=label, plan_lock=plan_lock)
+        plan = planner.plan(ot_objs, label=label, plan_lock=plan_lock, start_act=start_act)
     else:
-        plan = planner.plan(ot_objs, label = label, prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]), plan_lock=plan_lock)
-    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], pln_ctx, custom_plan_logic, epsilon=0.01, start_act=start_act)
+        plan = planner.plan(
+            ot_objs,
+            label=label,
+            prefix=init_plan.prefix(init_plan.actions[start_act].active_timesteps[1]),
+            plan_lock=plan_lock,
+            start_act=start_act,
+        )
     if plan is None:
         print('Plan unsolvable from initial state!')
         return None, pln_ctx
+    root_node = Node(plan, [p for p in ot_objs.problem.init_state.preds], pln_ctx, custom_plan_logic, epsilon=0.01, start_act=start_act)
     queue = []  # Priority queue
     heapq.heappush(queue, (root_node.heuristic, root_node))
     num_refine_steps = 0
@@ -327,7 +328,12 @@ def run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=0, init_plan=None
             new_prob_str = ot_objs.hl_solver.translate_problem(new_prob)
             ot_objs.prob_str = new_prob_str
             ot_objs.problem = new_prob
-            revised_plan = planner.plan(ot_objs, prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1]), plan_lock=plan_lock) 
+            revised_plan = planner.plan(
+                ot_objs,
+                prefix=plan.prefix(plan.actions[fail_step].active_timesteps[1]),
+                plan_lock=plan_lock,
+                start_act=fail_step,
+            )
             if revised_plan is None:
                 print('Task plan unsolvable from downstream state: ', new_abstract_state)
             else: # replan from failure point TODO add plan check for whether prefix + current abstract state is used

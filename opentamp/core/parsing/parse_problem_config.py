@@ -1,7 +1,7 @@
 import os
 
 # import pybullet as P
-from opentamp.core.util_classes.viewer import PyBulletViewer
+# PyBulletViewer imported locally in parse() when visual=True
 
 from opentamp.core.internal_repr import problem, state
 from opentamp.errors_exceptions import ProblemConfigException
@@ -46,6 +46,7 @@ class ParseProblemConfig(object):
                 # P.resetSimulation()
                 env = None
             else:
+                from opentamp.core.util_classes.viewer import PyBulletViewer
                 pbv = PyBulletViewer()
                 pbv = pbv.create_viewer()
                 env = pbv.env

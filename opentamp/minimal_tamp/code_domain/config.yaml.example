@@ -1,0 +1,64 @@
+# ============================================================
+# Code Domain Configuration
+# ============================================================
+# Set all credentials, paths, and settings here.
+# This file is loaded by CodeDomainConfig and passed to all
+# components (CodeEnv, LLM backend, Docker runner, DeepEval).
+#
+# NEVER commit this file with real API keys.
+# Add to .gitignore or use environment variable overrides.
+# ============================================================
+
+# --- LLM Backend (for fault localization + patch generation) ---
+llm:
+  provider: "anthropic"          # "anthropic", "openai", or "local"
+  model: "claude-sonnet-4-20250514"  # model name for the provider
+  api_key: ""                    # leave empty to read from env var
+  api_key_env_var: "ANTHROPIC_API_KEY"  # env var to read if api_key is empty
+  temperature: 0.0
+  max_tokens: 4096
+
+# --- DeepEval (LLM-as-judge for UserIntentSatisfied predicate) ---
+deepeval:
+  provider: "openai"             # DeepEval default provider
+  model: "gpt-4o"               # model for G-Eval judge
+  api_key: ""                    # leave empty to read from env var
+  api_key_env_var: "OPENAI_API_KEY"  # env var to read if api_key is empty
+  threshold: 0.7                 # score >= this means intent satisfied
+
+# --- Docker (for running tests in isolated containers) ---
+docker:
+  enabled: true
+  base_image: "python:3.10-slim"  # base image for SWE-bench tasks
+  swebench_image: ""              # custom SWE-bench image (leave empty for auto)
+  timeout: 120                    # seconds per test execution
+  memory_limit: "4g"              # container memory limit
+  network: false                  # disable network in containers (security)
+
+# --- SWE-bench Dataset ---
+dataset:
+  name: "princeton-nlp/SWE-bench_Lite"  # HuggingFace dataset or local JSON path
+  split: "test"
+  limit: null                     # null = all tasks, or int for subset
+  workdir: "/tmp/swebench"        # where to clone repos
+  cache_repos: true               # reuse cloned repos across runs
+
+# --- Planning ---
+planning:
+  num_plans: 5                    # tasks per experiment run
+  max_retries: 3                  # replanning attempts on failure
+  save_gifs: false
+
+# --- Training (planner distillation) ---
+training:
+  task_param_dim: 128             # user request embedding dimension
+  batch_size: 64
+  learning_rate: 0.001
+  max_iterations: 20000
+
+# --- Paths ---
+paths:
+  domain_file: "opentamp/minimal_tamp/code_domain/code_meta.json"
+  acts_file: "opentamp/minimal_tamp/code_domain/code_acts.json"
+  problem_file: "opentamp/minimal_tamp/code_domain/code_prob.json"
+  experiment_logs: "experiment_logs"

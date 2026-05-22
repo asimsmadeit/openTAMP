@@ -212,7 +212,10 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
         if record_data:
             task_param = controls_task_params[idx]
             hist_arr_dict['task_param_hist'].append(task_param)
-            hist_arr_dict['actions_hist'].append(controls_actions[idx])
+            action_for_hist = controls_actions[idx]
+            if hasattr(custom_rollout_logic, "encode_control_action"):
+                action_for_hist = custom_rollout_logic.encode_control_action(action_for_hist)
+            hist_arr_dict['actions_hist'].append(action_for_hist)
             # past_task_change_idx=1 when previous step was a task boundary; initial timesteps (first action) have no task changes
             if act_idx == 0:
                 past_task_change_idx = np.array([0.0], dtype=np.float32)
@@ -226,7 +229,9 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
             past_task_param = task_param
             past_acts_list_idx_onehot = np.zeros(len(acts)).astype(np.uint8)
             past_acts_list_idx_onehot[acts.index(plan.actions[act_idx].name)] = 1
-            past_task_object_onehot = task_object_select_arr[idx]
+            past_task_object_onehot = _task_object_onehot(
+                task_object_select_arr[idx], task_obj_size
+            )
             # Don't set prev_step_was_task_boundary for first action (initial timesteps have no task changes)
             prev_step_was_task_boundary = (idx == 0) if act_idx > 0 else False
         if save_frames and frames is not None:
@@ -253,7 +258,19 @@ def rollout_action(plan, env, pln_ctx, custom_plan_logic, custom_rollout_logic, 
 
     return observation, states_attained
 
-def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=False):
+
+def _task_object_onehot(value, size):
+    arr = np.asarray(value)
+    if arr.ndim >= 1 and arr.size == size:
+        return np.asarray(arr, dtype=np.float32).flatten()[:size]
+    idx = int(arr.item() if arr.size == 1 else arr)
+    idx = min(max(idx, 0), size - 1)
+    onehot = np.zeros(size, dtype=np.float32)
+    onehot[idx] = 1.0
+    return onehot
+
+
+def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=False, planner_strategy=None):
     """
     Executes a plan and handles failures through replanning.
 
@@ -269,10 +286,21 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
 
     import time as _time
     _plan_start = _time.time()
-    plan, _ = run_planner(ot_objs, copy.deepcopy(pln_ctx), copy.deepcopy(custom_plan_logic), start_act=start_act, label=label, plan_lock=plan_lock)
+    plan, planned_ctx = run_planner(
+        ot_objs,
+        copy.deepcopy(pln_ctx),
+        copy.deepcopy(custom_plan_logic),
+        start_act=start_act,
+        label=label,
+        plan_lock=plan_lock,
+        planner_strategy=planner_strategy,
+    )
     _plan_elapsed = _time.time() - _plan_start
     if plan is None:
         return None, env, {}, []
+    if planned_ctx is not None:
+        pln_ctx = planned_ctx
+    plan._pln_ctx = pln_ctx
 
     if record_data:
         sample_dict = (
@@ -327,14 +355,23 @@ def rollout_and_monitor_plan(ot_objs, env, pln_ctx, acts, init_obs, custom_plan_
             start_act = act_idx
             if DEBUG:
                 print('Replanning from failure point in execution monitoring: ', new_abstract_state)
-            plan, _ = run_planner(ot_objs, pln_ctx, custom_plan_logic, start_act=start_act, init_plan=plan, label=label, plan_lock=plan_lock)
+            plan, _ = run_planner(
+                ot_objs,
+                pln_ctx,
+                custom_plan_logic,
+                start_act=start_act,
+                init_plan=plan,
+                label=label,
+                plan_lock=plan_lock,
+                planner_strategy=planner_strategy,
+            )
             if plan is None:
                 return None, env, sample_dict, frame_hist_arr
             replan_attempts += 1
     finally:
         _close_mmap_hist_dict(hist_arr_dict)
 
-def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=None):
+def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, env, pln_ctx, init_obs, custom_rollout_logic=None, recur_hl=False, label='temp_plan', separate_hl_param=False, plan_lock=None, save_frames=False, record_data=None, planner_strategy=None):
     """
     Produces and executes a plan for the given problem.
 
@@ -347,7 +384,8 @@ def produce_plan(domain_file, acts_file, problem_file, acts, custom_plan_logic, 
     return rollout_and_monitor_plan(
         ot_objs, env, pln_ctx, acts, init_obs, custom_plan_logic, custom_rollout_logic,
         recur_hl=recur_hl, label=label, separate_hl_param=separate_hl_param,
-        plan_lock=plan_lock, save_frames=save_frames, record_data=record_data
+        plan_lock=plan_lock, save_frames=save_frames, record_data=record_data,
+        planner_strategy=planner_strategy
     )
 
 

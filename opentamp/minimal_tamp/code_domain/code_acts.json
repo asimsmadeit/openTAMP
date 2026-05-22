@@ -1,0 +1,90 @@
+{
+  "localize": {
+    "params": [
+      ["?code_repo", "CodeRepo"],
+      ["?target_file", "File"]
+    ],
+    "horizon": 3,
+    "pre": [],
+    "eff": [
+      {
+        "type": "FileExists",
+        "args": ["?target_file"],
+        "active_timesteps": [2, 2]
+      }
+    ],
+    "param_groups": [
+      {
+        "group_name": "file_group",
+        "params": ["?target_file"],
+        "sampler": "localize_sampler",
+        "prereqs": []
+      }
+    ]
+  },
+
+  "repair": {
+    "params": [
+      ["?code_repo", "CodeRepo"],
+      ["?target_file", "File"],
+      ["?patch", "Patch"]
+    ],
+    "horizon": 3,
+    "pre": [
+      {
+        "type": "FileExists",
+        "args": ["?target_file"],
+        "active_timesteps": [0, 0]
+      }
+    ],
+    "eff": [
+      {
+        "type": "ReadyToValidate",
+        "args": ["?code_repo"],
+        "active_timesteps": [2, 2]
+      }
+    ],
+    "param_groups": [
+      {
+        "group_name": "patch_group",
+        "params": ["?patch"],
+        "sampler": "repair_sampler",
+        "prereqs": []
+      }
+    ]
+  },
+
+  "validate": {
+    "params": [
+      ["?code_repo", "CodeRepo"]
+    ],
+    "horizon": 3,
+    "pre": [
+      {
+        "type": "ReadyToValidate",
+        "args": ["?code_repo"],
+        "active_timesteps": [0, 0]
+      }
+    ],
+    "eff": [
+      {
+        "type": "AllTestsPass",
+        "args": ["?code_repo"],
+        "active_timesteps": [2, 2]
+      },
+      {
+        "type": "UserIntentSatisfied",
+        "args": ["?code_repo"],
+        "active_timesteps": [2, 2]
+      }
+    ],
+    "param_groups": [
+      {
+        "group_name": "noop_group",
+        "params": ["?code_repo"],
+        "sampler": "validate_sampler",
+        "prereqs": []
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ ENV_REGISTRY = {
     "nav_2d_3to6_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6RoomProcUnseenWallAvoid",
     "nav_2d_6to12_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv6To12RoomProcUnseenWallAvoid",
     "nav_2d_3to6_4obs_wall_avoid": "opentamp.envs.nav_2d_rooms_env.Nav2DRoomsEnv3To6Room4ObsWallAvoid",
+    "code": "opentamp.minimal_tamp.code_domain.code_env.CodeEnv",
 }
 
 PLAN_LOGIC_REGISTRY = {
@@ -21,6 +22,7 @@ PLAN_LOGIC_REGISTRY = {
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomPlanLogic",
     "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.Nav2DCustomPlanLogic",
     "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.Nav2DBeliefCustomPlanLogic",
+    "code": "opentamp.minimal_tamp.code_domain.CodeCustomPlanLogic",
 }
 
 ROLLOUT_LOGIC_REGISTRY = {
@@ -29,6 +31,7 @@ ROLLOUT_LOGIC_REGISTRY = {
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.TestSpecCustomRolloutLogic",
     "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.rollout_logic.Nav2DCustomRolloutLogic",
     "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.rollout_logic.Nav2DBeliefCustomRolloutLogic",
+    "code": "opentamp.minimal_tamp.code_domain.rollout_logic.CodeCustomRolloutLogic",
 }
 
 PLAN_CONTEXT_REGISTRY = {
@@ -37,8 +40,11 @@ PLAN_CONTEXT_REGISTRY = {
     "test_spec": "opentamp.minimal_tamp.aux_test_newspec_domain.get_plan_ctx",
     "nav_2d": "opentamp.minimal_tamp.nav_2d_domain.get_plan_ctx",
     "nav_2d_belief": "opentamp.minimal_tamp.nav_2d_domain_belief.get_plan_ctx",
+    "code": "opentamp.minimal_tamp.code_domain.get_plan_ctx",
 }
 def get_plan_ctx(env, trajectory=None, model_save_path=None, acts=None, config=None, model_locks=None):
+    from collections import OrderedDict
+    from opentamp.minimal_tamp.env import NavEnv
     belief_dict = OrderedDict()
     x0_particles = env.get_state()[-10000:].reshape(5000, 2)
     belief_dict["rob"] = x0_particles
@@ -59,6 +65,13 @@ def load_env_class(env_type: str):
 def get_env_kwargs(env_config):
     """Return kwargs to pass when creating env (e.g. img_size, obs_size)."""
     kwargs = {}
+    if getattr(env_config, "env_type", "") == "code":
+        try:
+            from opentamp.minimal_tamp.code_domain.domain_config import CodeDomainConfig
+            kwargs["config"] = CodeDomainConfig.load()
+        except Exception:
+            pass
+        return kwargs
     if hasattr(env_config, "img_obs_size") and env_config.img_obs_size is not None:
         kwargs["obs_size"] = env_config.img_obs_size
     return kwargs

@@ -1,0 +1,32 @@
+{
+  "init_objs": [
+    {
+      "name": "code_repo",
+      "type": "CodeRepo",
+      "value": [0]
+    },
+    {
+      "name": "target_file",
+      "type": "File",
+      "value": [0]
+    },
+    {
+      "name": "patch0",
+      "type": "Patch",
+      "value": [0]
+    }
+  ],
+
+  "init_preds": [],
+
+  "goals": [
+    {
+      "type": "AllTestsPass",
+      "args": ["code_repo"]
+    },
+    {
+      "type": "UserIntentSatisfied",
+      "args": ["code_repo"]
+    }
+  ]
+}

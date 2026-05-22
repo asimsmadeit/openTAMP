@@ -1,6 +1,7 @@
 import re
 import subprocess
 import os
+import sys
 import time
 import opentamp
 import resource
@@ -820,17 +821,19 @@ class FDSolver(FFSolver):
         output_path = "%sprob.output"%(fprefix)
         sas_path = "%s_out.sas"%(fprefix)
         log_file = FDSolver.PDDL_DIR+"/fastdownward.log"
-        commands = [FDSolver.FD_EXEC, 
-                    "--plan-file", 
+        commands = [FDSolver.FD_EXEC,
+                    "--plan-file",
                     output_path,
                     "--sas-file",
-                    sas_path,
-                    "--overall-memory-limit",
-                     "128M", 
-                     "--translate-memory-limit",
-                     "128M",
-                     "--search-memory-limit",
-                     "128M"] + FDSolver.FD_ARGS
+                    sas_path]
+        if sys.platform != "darwin":
+            commands += ["--overall-memory-limit",
+                         "128M",
+                         "--translate-memory-limit",
+                         "128M",
+                         "--search-memory-limit",
+                         "128M"]
+        commands += FDSolver.FD_ARGS
 
         pddl_files = ["%sdom.pddl"%(fprefix), 
                       "%sprob.pddl"%(fprefix)]
@@ -850,7 +853,10 @@ class FDSolver(FFSolver):
                     commands+pddl_files,
                     stdout=f,
                     start_new_session=True,
-                    preexec_fn=_limit_mem(0.25 * 1024 ** 3)  # 256 MiB cap for FD child
+                    preexec_fn=(
+                        None if sys.platform == "darwin"
+                        else _limit_mem(0.25 * 1024 ** 3)
+                    )
                 )
                 proc.wait(timeout=300)
             except subprocess.TimeoutExpired:

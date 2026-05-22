@@ -1,7 +1,5 @@
 import numpy as np
 import copy
-from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
-from opentamp.minimal_tamp.rollout import ADD_NOOP
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, get_env_kwargs
 
 MAX_SEQ_LEN = 10
@@ -172,8 +170,9 @@ class FullobsNavCustomRolloutLogic(AbstractCustomRolloutLogic):
             return np.array([0.0, 0.0])
     
     def env_step_rollout(self, env, plan, a_num):
+        from opentamp.minimal_tamp.env import NavEnv
         return NavEnv(env.state, belief_dict=env.belief_dict, trajectory=env.trajectory)
-    
+
     def sample_pop_hook(self, plan, env, act_idx, acts, hist_arr_dict, sample_dict):
         obs_hist_arr = hist_arr_dict['obs_hist']
         task_hist_arr = hist_arr_dict['task_hist']
@@ -240,6 +239,7 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
             return np.array([-10., -10.])
 
     def env_step_rollout(self, env, plan, a_num):
+        from opentamp.minimal_tamp.env import NavEnvTworoom
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
@@ -286,6 +286,7 @@ class SimpleNavCustomRolloutLogicOneRoom(FullobsNavCustomRolloutLogic):
 
 class RandomFloorplanNavCustomRolloutLogic(SimpleNavCustomRolloutLogicOneRoom):
     def env_step_rollout(self, env, plan, a_num):
+        from opentamp.minimal_tamp.env import NavEnvNineRoomRandomFloorplan
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 

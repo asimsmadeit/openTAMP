@@ -27,3 +27,13 @@ MUJOCO_LOG.TXT
 *.err
 *.gif
 saved_baselines/*
+
+# Code domain secrets (API keys) — never commit
+opentamp/minimal_tamp/code_domain/config.yaml
+experiment_logs/
+logs/
+opentamp-code-agent*.json
+opentamp/minimal_tamp/code_domain/DISTILLATION_HOWTO.md
+ARCHITECTURE.md
+CONTRIBUTING.md
+opentamp/minimal_tamp/code_domain/QUICKSTART.md

@@ -6,6 +6,7 @@ import time
 import random
 import os
 import copy
+import itertools
 from collections import deque
 import glob
 import json
@@ -19,6 +20,8 @@ from matplotlib.animation import FuncAnimation
 
 from opentamp.minimal_tamp.core.config import TAMPConfig
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, load_plan_logic_class, load_plan_context_method, get_env_kwargs
+from opentamp.minimal_tamp.core.planner_strategy import load_planner_strategy_from_config
+from opentamp.minimal_tamp.core.task_loader import load_task_loader_from_config
 from opentamp.minimal_tamp.rollout import produce_plan, produce_symbolic_plan, BACKWARD_SAMPLE, BUFFER_SIZE
 from opentamp.minimal_tamp.custom_rollout_logic import HL_PARAM_CHANGE_THRESH
 from opentamp.minimal_tamp.constants import (
@@ -1819,6 +1822,9 @@ class PlanServer():
         self.model_locks = model_locks
         self.env = load_env_class(config.env.env_type)(**get_env_kwargs(config.env))
         self.get_plan_ctx = load_plan_context_method(config.env.plan_context_type)
+        self.task_loader = load_task_loader_from_config(config)
+        self.planner_strategy = load_planner_strategy_from_config(config)
+        self._task_cycle = None
         self.model_save_path = model_save_path
         self.running_flag = running_flag if running_flag is not None else mp.Value('b', True)
         
@@ -1836,6 +1842,15 @@ class PlanServer():
         # Planning time tracking (moving window)
         self._plan_durations = deque(maxlen=20)
         self._last_plan_time_print_ts = 0.0
+
+    def _next_task(self):
+        if self._task_cycle is None:
+            limit = getattr(self.config.env, "dataset_limit", None)
+            tasks = list(self.task_loader.iter_tasks(limit=limit))
+            if not tasks:
+                tasks = [None]
+            self._task_cycle = itertools.cycle(tasks)
+        return next(self._task_cycle)
 
     def run(self):
         """
@@ -1919,9 +1934,19 @@ class PlanServer():
                         # Continue to next loop iteration after injecting samples
                         continue
                 else:
-                    init_obs = self.env.reset()[0]
+                    task = self._next_task()
+                    init_obs = self.task_loader.reset_env_for_task(self.env, task)[0]
 
-                pln_ctx = self.get_plan_ctx(self.env, trajectory=trajectory, model_save_path=self.model_save_path, acts=self.acts, config=self.config, model_locks=self.model_locks)
+                pln_ctx = self.task_loader.build_plan_context(
+                    self.env,
+                    task if trajectory is None else None,
+                    self.get_plan_ctx,
+                    trajectory=trajectory,
+                    model_save_path=self.model_save_path,
+                    acts=self.acts,
+                    config=self.config,
+                    model_locks=self.model_locks,
+                )
 
                 _t0 = time.time()
                 plan, pln_ctx, samples, frames = produce_plan(
@@ -1938,6 +1963,7 @@ class PlanServer():
                     recur_hl=self.recur_hl,
                     separate_hl_param=self.separate_hl_param,
                     plan_lock=self.plan_lock,
+                    planner_strategy=self.planner_strategy,
                 )
                 # Record planning time
                 _dt = time.time() - _t0

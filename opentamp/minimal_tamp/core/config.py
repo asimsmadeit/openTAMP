@@ -48,6 +48,8 @@ class PlanningConfig:
     save_gifs: bool = True
     debug_breakpoint: bool = True  # If True, breakpoint() at start of plan_only mode
     record_data_for_debug: bool = False  # If True, enable data writing during planning (uses rollout_logic)
+    planner_strategy: str = "fd"
+    fixed_action_sequence: List[Dict[str, Any]] = field(default_factory=list)
     
     # Metrics specific to planning
     metrics: List[str] = field(default_factory=lambda: ["success_rate", "planning_time", "plan_length"])
@@ -63,6 +65,10 @@ class EnvironmentConfig:
     rollout_logic_type: str = "test_spec"  # Identifier for rollout logic registry
     plan_context_type: str = "test_spec"  # Identifier for plan context registry
     img_obs_size: Optional[int] = None  # Image/observation resolution (e.g. 64 or 128). None = env default.
+    task_loader_type: str = "none"
+    dataset_name: str = ""
+    dataset_split: str = "test"
+    dataset_limit: Optional[int] = None
     
 @dataclass
 class TAMPConfig:

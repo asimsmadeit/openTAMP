@@ -1,10 +1,6 @@
 from opentamp.minimal_tamp.common_utils import gather_failure_state_at_anum, gather_custom_fail_state_at_anum
-from opentamp.pma.custom_solvers.toy_solver import ToySolver
-from opentamp.minimal_tamp.env import NavEnv, NavEnvNineRoomRandomFloorplan, NavEnvTworoom
-from opentamp.minimal_tamp.servers import load_all_policy_normalizations
 import numpy as np
 import copy
-import torch
 import os
 import threading
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_rollout_logic_class, get_env_kwargs
@@ -90,6 +86,7 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
     def refine_op(self, plan, env, a_num):
         op = plan.actions[a_num]
         ts = op.active_timesteps
+        from opentamp.pma.custom_solvers.toy_solver import ToySolver
         ll_solver = ToySolver()
 
         # ensure current context is loaded for env objects
@@ -393,8 +390,9 @@ class SimpleNavCustomPlanLogic(AbstractCustomPlanLogic):
             # Check if 10% of belief samples are in room 4 (x < 8 and y >= 8)
             samples_in_room4 = np.sum((beliefs[:, 0] < 8) & (beliefs[:, 1] >= 8))
             return (samples_in_room4 / len(beliefs)) >= 0.05
-    
+
     def env_step(self, env, plan, a_num):
+        from opentamp.minimal_tamp.env import NavEnvTworoom
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 
@@ -703,6 +701,7 @@ class SimpleNavCustomPlanLogicTwoRoom(SimpleNavCustomPlanLogic):
     def refine_op(self, plan, env, a_num):
         op = plan.actions[a_num]
         ts = op.active_timesteps
+        from opentamp.pma.custom_solvers.toy_solver import ToySolver
         ll_solver = ToySolver()
 
         # Determine current room based on robot position (4 rooms)
@@ -951,6 +950,7 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
     def refine_op(self, plan, env, a_num):
         op = plan.actions[a_num]
         ts = op.active_timesteps
+        from opentamp.pma.custom_solvers.toy_solver import ToySolver
         ll_solver = ToySolver()
         rob_x = plan.params['rob'].pose[0, ts[0]]
         rob_y = plan.params['rob'].pose[1, ts[0]]
@@ -1015,6 +1015,7 @@ class RandomFloorplanNavCustomPlanLogic(SimpleNavCustomPlanLogic):
         return success, fail_info
 
     def env_step(self, env, plan, a_num):
+        from opentamp.minimal_tamp.env import NavEnvNineRoomRandomFloorplan
         # get state, roll out, then create new plan object and reset_to_state(x0)
         x0 = env.state.copy()
 

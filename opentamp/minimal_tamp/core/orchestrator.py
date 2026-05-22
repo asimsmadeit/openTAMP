@@ -18,6 +18,8 @@ from opentamp.minimal_tamp.servers import save_gif, is_recurrent_model, analyze_
 from opentamp.minimal_tamp.servers import rollout_policy_hlrepredict
 
 from opentamp.minimal_tamp.core.env_registry import load_env_class, load_plan_logic_class, load_rollout_logic_class, load_plan_context_method, get_env_kwargs
+from opentamp.minimal_tamp.core.planner_strategy import load_planner_strategy_from_config
+from opentamp.minimal_tamp.core.task_loader import load_task_loader_from_config
 
 
 def _smoke_nav2d_force_target_seen(env, obs):
@@ -543,14 +545,25 @@ class TAMPOrchestrator:
         custom_rollout_logic = None
         if record_data_for_debug:
             custom_rollout_logic = load_rollout_logic_class(self.config.env.rollout_logic_type)()
+        planner_strategy = load_planner_strategy_from_config(self.config)
+        task_loader = load_task_loader_from_config(self.config)
 
         results = []
         
-        for i in range(self.config.planning.num_plans):
+        for i, task in enumerate(task_loader.iter_tasks(limit=self.config.planning.num_plans)):
             print(f"Plan attempt {i+1}/{self.config.planning.num_plans}")
-            obs = env.reset()[0]
+            obs, _ = task_loader.reset_env_for_task(env, task)
             
-            pln_ctx = get_plan_ctx(env, trajectory=None, model_save_path=os.path.join(self.trial_path, "weights"), acts=acts, config=self.config, model_locks=None)
+            pln_ctx = task_loader.build_plan_context(
+                env,
+                task,
+                get_plan_ctx,
+                trajectory=None,
+                model_save_path=os.path.join(self.trial_path, "weights"),
+                acts=acts,
+                config=self.config,
+                model_locks=None,
+            )
             
             start_ts = time.time()
             plan, plan_ctx, samples, frames = produce_plan(
@@ -566,7 +579,8 @@ class TAMPOrchestrator:
                 recur_hl=self.config.recur_hl,
                 separate_hl_param=self.config.separate_hl_param,
                 save_frames=True,
-                record_data=record_data_for_debug
+                record_data=record_data_for_debug,
+                planner_strategy=planner_strategy
             )
             duration = time.time() - start_ts
 
